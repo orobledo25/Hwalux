@@ -6,6 +6,13 @@
 
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
+<p align="center">
+<img src="docs/en/home.jpg" width="190" alt="Your home screen, in glass">
+<img src="docs/en/light.jpg" width="190" alt="Immersive light: it moves as you tilt the phone">
+<img src="docs/en/folders.jpg" width="190" alt="Large folders, up to 4 × 2">
+<img src="docs/en/your-way.jpg" width="190" alt="Your size, your way">
+</p>
+
 ## What it does
 
 **Home screen**
@@ -25,7 +32,22 @@
 - Double tap on an empty spot to lock.
 - Music capsule around the front camera.
 
+<p align="center">
+<img src="docs/en/reorder.jpg" width="190" alt="Move one icon and the rest make room">
+<img src="docs/en/dust.jpg" width="190" alt="Uninstall an app and it turns to dust">
+<img src="docs/en/unlock.jpg" width="190" alt="Unlock and the light greets you">
+<img src="docs/en/gesture.jpg" width="190" alt="Let go and the app returns to its icon">
+<img src="docs/en/lock-screen.jpg" width="190" alt="Your lock screen, in glass">
+<img src="docs/en/music.jpg" width="190" alt="Your music, by the camera">
+</p>
+
+*The images are recreations with sample data.*
+
 Everything is free. There are no ads, accounts or analytics. The only connection it makes is to get the weather, and you can turn that off.
+
+### Icons
+
+**Hwalux does not include any icon packs.** It shows each app's own icon or, on Huawei, the ones from the theme you have applied. You can change their size and shape, and save the current theme's icons to keep them after switching themes. The colorful icons in the images are only illustrations.
 
 ## Requirements
 
@@ -46,6 +68,37 @@ Everything is free. There are no ads, accounts or analytics. The only connection
 
 To go back, open Hwalux settings → **System** → *Back to the phone's launcher*, or simply uninstall it.
 
+## How to use it
+
+**Everyday**
+
+| To… | Do this |
+|---|---|
+| Open the main menu | Press and hold an empty spot on the home screen |
+| Create a folder | Drag one app onto another |
+| Add apps to a folder | Open it and tap the glass **+** at the end |
+| Make a folder or widget larger | Press and hold it → **Size**, then drag a corner |
+| Stack widgets | Press and hold a widget → **Stack** |
+| Open the app drawer | Swipe on the home screen. Choose the direction in **Settings → Home screen** |
+| Tidy everything up | Main menu → **Organize apps**. It can be undone |
+| Change the light, photo or glass | **Settings → Look** |
+| Save or move your home screen | **Settings → System → Backup** |
+
+**Optional features**
+
+Most start off. Hwalux takes you to the phone setting that each one needs.
+
+| Feature | Where to turn it on |
+|---|---|
+| Lock screen clock | **Settings → Lock screen**. Swipe up to unlock |
+| Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
+| Music capsule | **Settings → Music**. Tap it to open the controls and swipe up to close it |
+| Gesture from the bar, and double tap to lock | **Settings → Home screen → Gestures** |
+| Badges on the icons | **Settings → Notifications** |
+| Weather | **Settings → Weather**, with your approximate location or a city you choose |
+
+**If something fails.** If the home screen crashes twice within two minutes, Hwalux sends you back to the phone's launcher. To turn it on again, open its settings → **System** → *Go to the Hwalux home screen*.
+
 ### About the permissions
 
 They are all optional, and you grant them yourself.
@@ -57,6 +110,12 @@ They are all optional, and you grant them yourself.
 | Approximate location | Weather in your area. You can also pick a city by hand |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.
+
+## Support the project
+
+- Star the repository: it helps other people find it.
+- [Report problems and ideas](../../issues), above all from phones we have not tested.
+- Donations are not open yet. When they are, the link will be here.
 
 ## Build it
 

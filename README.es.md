@@ -6,6 +6,13 @@
 
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
+<p align="center">
+<img src="docs/es/home.jpg" width="190" alt="Tu escritorio, de cristal">
+<img src="docs/es/light.jpg" width="190" alt="Luz inmersiva: se mueve al inclinar el teléfono">
+<img src="docs/es/folders.jpg" width="190" alt="Carpetas de hasta 4 × 2">
+<img src="docs/es/your-way.jpg" width="190" alt="A tu tamaño, a tu manera">
+</p>
+
 ## Qué hace
 
 **Escritorio**
@@ -25,7 +32,22 @@
 - Doble toque en un hueco vacío para bloquear.
 - Cápsula de música alrededor de la cámara frontal.
 
+<p align="center">
+<img src="docs/es/reorder.jpg" width="190" alt="Mueve uno y todos hacen sitio">
+<img src="docs/es/dust.jpg" width="190" alt="Desinstala una app y se hace polvo">
+<img src="docs/es/unlock.jpg" width="190" alt="Desbloquea y la luz te recibe">
+<img src="docs/es/gesture.jpg" width="190" alt="Suelta la app y vuelve a su icono">
+<img src="docs/es/lock-screen.jpg" width="190" alt="Tu bloqueo, de cristal">
+<img src="docs/es/music.jpg" width="190" alt="Tu música sobre la cámara">
+</p>
+
+*Las imágenes son recreaciones con datos de muestra.*
+
 Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conecta a internet para pedir el clima, y eso se puede apagar.
+
+### Iconos
+
+**Hwalux no incluye paquetes de iconos.** Muestra el icono de cada app o, en Huawei, los del tema que tengas aplicado. Puedes cambiar su tamaño y su forma, y guardar los del tema actual para conservarlos aunque cambies de tema. Los iconos de colores de las imágenes son solo ilustraciones.
 
 ## Requisitos
 
@@ -46,6 +68,37 @@ Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conect
 
 Para volver atrás, entra en los ajustes de Hwalux → **Sistema** y vuelve al launcher del teléfono, o simplemente desinstálalo.
 
+## Cómo se usa
+
+**En el día a día**
+
+| Para… | Haz esto |
+|---|---|
+| Abrir el menú principal | Mantén pulsado un hueco vacío del escritorio |
+| Crear una carpeta | Arrastra una app sobre otra |
+| Añadir apps a una carpeta | Ábrela y toca el **+** de cristal del final |
+| Agrandar una carpeta o un widget | Mantenlo pulsado → **Tamaño** y arrastra una esquina |
+| Apilar widgets | Mantén pulsado un widget → **Apilar** |
+| Abrir el cajón de apps | Desliza en el escritorio. La dirección se elige en **Ajustes → Escritorio** |
+| Ordenarlo todo | Menú principal → **Organizar apps**. Se puede deshacer |
+| Cambiar la luz, la foto o el cristal | **Ajustes → Aspecto** |
+| Guardar o pasar tu escritorio | **Ajustes → Sistema → Copia de seguridad** |
+
+**Funciones opcionales**
+
+La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita cada una.
+
+| Función | Dónde se enciende |
+|---|---|
+| Reloj del bloqueo | **Ajustes → Pantalla de bloqueo**. Desliza hacia arriba para desbloquear |
+| Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
+| Cápsula de música | **Ajustes → Música**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
+| Gesto desde la barra y doble toque para bloquear | **Ajustes → Escritorio → Gestos** |
+| Globos en los iconos | **Ajustes → Avisos** |
+| Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
+
+**Si algo falla.** Si el escritorio se cierra por error dos veces en dos minutos, Hwalux te devuelve al launcher del teléfono. Para volver a activarlo, abre sus ajustes → **Sistema** y entra al escritorio de Hwalux.
+
 ### Sobre los permisos
 
 Todos son opcionales y los das tú.
@@ -57,6 +110,12 @@ Todos son opcionales y los das tú.
 | Ubicación aproximada | El clima de tu zona. También puedes elegir una ciudad a mano |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.
+
+## Apoya el proyecto
+
+- Dale una estrella al repositorio: ayuda a que más gente lo encuentre.
+- [Cuenta problemas e ideas](../../issues), sobre todo desde teléfonos que no hemos probado.
+- Las donaciones aún no están abiertas. Cuando lo estén, el enlace irá aquí.
 
 ## Compilar
 
