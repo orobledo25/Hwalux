@@ -8,7 +8,7 @@
 
 <p align="center">
 <a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><img src="docs/es/preview.webp" width="800" alt="Hwalux en movimiento: luz, carpetas, polvo, gestos, bloqueo y música"></a><br>
-<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><b>⬇ Descargar el video completo (50 s, con sonido, 4 MB)</b></a>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><b>⬇ Descargar el video completo (55 s, con sonido, 5 MB)</b></a>
 </p>
 
 <p align="center">
@@ -23,14 +23,17 @@
 **Escritorio**
 - Carpetas, dock y widgets de cristal que desenfocan y refractan el fondo real que tienen detrás.
 - Fondo de luz inmersiva con nueve paletas, o tu propia foto.
-- Carpetas grandes, widgets apilables, cambio de tamaño arrastrando una esquina y cajón de apps con buscador.
+- Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
 - Widgets de reloj, clima, batería y «cristal vivo».
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
-- Reloj de cristal a pantalla completa con varias formas, avisos, música, linterna y cámara.
+- Reloj a pantalla completa en cuatro estilos (Columnas, Esbelto, Gotas y Bloque), de cristal o sólido, con avisos, música, linterna y cámara.
 - Efecto de profundidad: la persona de tu foto queda delante de los números. Se calcula en el teléfono, sin internet.
+
+> [!NOTE]
+> **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada. Para ver la de Huawei, mantén pulsado el reloj y se aparta.
 
 **Gestos y música** (opcional)
 - La ventana de la app sigue al dedo al subir desde la barra y vuelve a su icono. *Solo en teléfonos Huawei.*
@@ -62,14 +65,18 @@ Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conect
 | Teléfono | Estado |
 |---|---|
 | Huawei, EMUI 16 | En uso a diario. Todas las funciones |
-| Honor, MagicOS | Probado por encima. Sin el gesto de subir desde la barra |
+| Honor Magic 6 Lite, MagicOS | Probado por encima. Sin el gesto de subir desde la barra |
+| Huawei, EMUI 15 o anterior | Sin probar. Puede que no funcione bien |
 | Otras marcas | Sin probar. [Cuéntanos cómo te va](../../issues) |
+
+> [!WARNING]
+> Hwalux solo se ha probado en **EMUI 16** y en un **Honor Magic 6 Lite con MagicOS**. Con EMUI 15 o anterior puede que no funcione bien o que fallen algunas funciones, sobre todo el gesto desde la barra y el reloj del bloqueo. Si lo pruebas, ten a mano cómo volver a tu launcher (abajo) y [cuéntanos cómo te fue](../../issues).
 
 ## Instalar
 
 1. Descarga el APK desde [Releases](../../releases) y ábrelo en el teléfono.
 2. Abre **Hwalux Launcher** y sigue la presentación.
-3. Si te convence, elígelo como launcher predeterminado desde sus ajustes (**Sistema**).
+3. Si te convence, elígelo como launcher predeterminado desde sus ajustes: **Sistema** → *Elegir launcher predeterminado*.
 
 Para volver atrás, entra en los ajustes de Hwalux → **Sistema** y vuelve al launcher del teléfono, o simplemente desinstálalo.
 
@@ -82,7 +89,8 @@ Para volver atrás, entra en los ajustes de Hwalux → **Sistema** y vuelve al l
 | Abrir el menú principal | Mantén pulsado un hueco vacío del escritorio |
 | Crear una carpeta | Arrastra una app sobre otra |
 | Añadir apps a una carpeta | Ábrela y toca el **+** de cristal del final |
-| Agrandar una carpeta o un widget | Mantenlo pulsado → **Tamaño** y arrastra una esquina |
+| Agrandar una carpeta | Arrastra una de sus esquinas |
+| Agrandar un widget | Mantenlo pulsado → **Tamaño** y arrastra una esquina |
 | Apilar widgets | Mantén pulsado un widget → **Apilar** |
 | Abrir el cajón de apps | Desliza en el escritorio. La dirección se elige en **Ajustes → Escritorio** |
 | Ordenarlo todo | Menú principal → **Organizar apps**. Se puede deshacer |

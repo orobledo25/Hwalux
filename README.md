@@ -8,7 +8,7 @@
 
 <p align="center">
 <a href="https://github.com/orobledo25/Hwalux/raw/main/docs/en/hwalux.mp4"><img src="docs/en/preview.webp" width="800" alt="Hwalux in motion: light, folders, dust, gestures, lock screen and music"></a><br>
-<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/en/hwalux.mp4"><b>⬇ Download the full video (50 s, with sound, 4 MB)</b></a>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/en/hwalux.mp4"><b>⬇ Download the full video (55 s, with sound, 5 MB)</b></a>
 </p>
 
 <p align="center">
@@ -23,14 +23,17 @@
 **Home screen**
 - Glass folders, dock and widgets that blur and refract the real wallpaper behind them.
 - Immersive light wallpaper with nine palettes, or your own photo.
-- Large folders, stackable widgets, resizing by dragging a corner, and an app drawer with search.
+- Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
 - Clock, weather, battery and "living glass" widgets.
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)
-- Full-screen glass clock with several shapes, notifications, music, flashlight and camera.
+- Full-screen clock in four styles (Columns, Slim, Drops and Block), in glass or solid, with notifications, music, flashlight and camera.
 - Depth effect: the person in your photo stands in front of the digits. It is worked out on the phone, offline.
+
+> [!NOTE]
+> **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call. To see Huawei's lock screen, press and hold the clock and it moves aside.
 
 **Gestures and music** (optional)
 - The app window follows your finger when you swipe up from the bar, and returns to its icon. *Huawei phones only.*
@@ -62,14 +65,18 @@ Everything is free. There are no ads, accounts or analytics. The only connection
 | Phone | Status |
 |---|---|
 | Huawei, EMUI 16 | Used every day. All features |
-| Honor, MagicOS | Tested briefly. The swipe-up gesture is not available |
+| Honor Magic 6 Lite, MagicOS | Tested briefly. The swipe-up gesture is not available |
+| Huawei, EMUI 15 or earlier | Not tested. It may not work properly |
 | Other brands | Not tested yet. [Tell us how it goes](../../issues) |
+
+> [!WARNING]
+> Hwalux has only been tested on **EMUI 16** and on an **Honor Magic 6 Lite with MagicOS**. On EMUI 15 or earlier it may not work properly, or some features may fail, above all the swipe-up gesture and the lock screen clock. If you try it, keep in mind how to go back to your launcher (below) and [tell us how it went](../../issues).
 
 ## Install
 
 1. Download the APK from [Releases](../../releases) and open it on the phone.
 2. Open **Hwalux Launcher** and follow the introduction.
-3. If you like it, choose it as your default launcher from its settings (**System**).
+3. If you like it, choose it as your default launcher from its settings: **System** → *Choose default launcher*.
 
 To go back, open Hwalux settings → **System** → *Back to the phone's launcher*, or simply uninstall it.
 
@@ -82,7 +89,8 @@ To go back, open Hwalux settings → **System** → *Back to the phone's launche
 | Open the main menu | Press and hold an empty spot on the home screen |
 | Create a folder | Drag one app onto another |
 | Add apps to a folder | Open it and tap the glass **+** at the end |
-| Make a folder or widget larger | Press and hold it → **Size**, then drag a corner |
+| Make a folder larger | Drag one of its corners |
+| Make a widget larger | Press and hold it → **Size**, then drag a corner |
 | Stack widgets | Press and hold a widget → **Stack** |
 | Open the app drawer | Swipe on the home screen. Choose the direction in **Settings → Home screen** |
 | Tidy everything up | Main menu → **Organize apps**. It can be undone |
