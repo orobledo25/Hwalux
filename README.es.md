@@ -7,6 +7,11 @@
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
 <p align="center">
+<a href="docs/es/hwalux.mp4"><img src="docs/es/preview.webp" width="800" alt="Hwalux en movimiento: luz, carpetas, polvo, gestos, bloqueo y música"></a><br>
+<a href="docs/es/hwalux.mp4"><b>▶ Ver el video completo (50 s, con sonido)</b></a>
+</p>
+
+<p align="center">
 <img src="docs/es/home.jpg" width="190" alt="Tu escritorio, de cristal">
 <img src="docs/es/light.jpg" width="190" alt="Luz inmersiva: se mueve al inclinar el teléfono">
 <img src="docs/es/folders.jpg" width="190" alt="Carpetas de hasta 4 × 2">
