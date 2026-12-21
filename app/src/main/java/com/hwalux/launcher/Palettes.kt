@@ -1,0 +1,112 @@
+package com.hwalux.launcher
+
+import android.content.Context
+import android.graphics.RuntimeShader
+
+/**
+ * Paletas de la luz inmersiva. Colores propios de Hwalux, pensados con la
+ * estética de las interfaces actuales (degradados suaves, tonos vivos en oscuro).
+ * Cada color tiene versión clara y oscura: {r,g,b claro, r,g,b oscuro}.
+ */
+object Palettes {
+    class Palette(private val es: String, private val en: String, val bg: FloatArray, val c: Array<FloatArray>) { val name: String get() = L(es, en) }
+
+    private fun p(es: String, en: String, bg: FloatArray, vararg c: FloatArray) = Palette(es, en, bg, arrayOf(*c))
+    private fun f(vararg v: Float) = v
+
+    val all: List<Palette> = listOf(
+        p("Aurora", "Aurora", f(0.78f, 0.84f, 0.96f, 0.02f, 0.03f, 0.08f),
+            f(0.30f, 0.50f, 1.00f, 0.10f, 0.28f, 0.95f), f(0.68f, 0.45f, 1.00f, 0.42f, 0.16f, 0.85f),
+            f(0.25f, 0.85f, 0.85f, 0.00f, 0.50f, 0.58f), f(1.00f, 0.66f, 0.50f, 0.85f, 0.32f, 0.22f),
+            f(1.00f, 0.52f, 0.78f, 0.70f, 0.14f, 0.48f)),
+        p("Amanecer", "Sunrise", f(0.98f, 0.90f, 0.86f, 0.08f, 0.03f, 0.04f),
+            f(1.00f, 0.45f, 0.40f, 0.75f, 0.18f, 0.20f), f(1.00f, 0.70f, 0.40f, 0.80f, 0.38f, 0.10f),
+            f(1.00f, 0.86f, 0.50f, 0.70f, 0.52f, 0.12f), f(1.00f, 0.55f, 0.70f, 0.65f, 0.15f, 0.38f),
+            f(0.80f, 0.62f, 1.00f, 0.40f, 0.22f, 0.70f)),
+        p("Océano", "Ocean", f(0.80f, 0.90f, 0.98f, 0.01f, 0.04f, 0.10f),
+            f(0.20f, 0.55f, 1.00f, 0.05f, 0.25f, 0.80f), f(0.30f, 0.85f, 1.00f, 0.00f, 0.45f, 0.70f),
+            f(0.45f, 0.45f, 1.00f, 0.18f, 0.16f, 0.65f), f(0.45f, 0.95f, 0.80f, 0.00f, 0.50f, 0.42f),
+            f(0.65f, 0.80f, 1.00f, 0.15f, 0.30f, 0.60f)),
+        p("Lavanda", "Lavender", f(0.93f, 0.88f, 0.99f, 0.05f, 0.02f, 0.09f),
+            f(0.62f, 0.42f, 1.00f, 0.38f, 0.14f, 0.80f), f(1.00f, 0.60f, 0.85f, 0.70f, 0.18f, 0.52f),
+            f(0.50f, 0.62f, 1.00f, 0.20f, 0.26f, 0.78f), f(1.00f, 0.78f, 0.70f, 0.70f, 0.35f, 0.30f),
+            f(0.80f, 0.50f, 0.95f, 0.50f, 0.10f, 0.60f)),
+        p("Bosque", "Forest", f(0.88f, 0.96f, 0.90f, 0.01f, 0.06f, 0.04f),
+            f(0.30f, 0.85f, 0.55f, 0.02f, 0.48f, 0.25f), f(0.20f, 0.75f, 0.80f, 0.00f, 0.40f, 0.45f),
+            f(0.75f, 0.95f, 0.45f, 0.35f, 0.55f, 0.05f), f(0.55f, 0.85f, 1.00f, 0.10f, 0.35f, 0.55f),
+            f(1.00f, 0.92f, 0.55f, 0.55f, 0.45f, 0.10f)),
+        p("Atardecer", "Sunset", f(0.98f, 0.86f, 0.90f, 0.04f, 0.02f, 0.08f),
+            f(0.95f, 0.35f, 0.70f, 0.60f, 0.08f, 0.45f), f(1.00f, 0.55f, 0.30f, 0.80f, 0.28f, 0.10f),
+            f(0.35f, 0.40f, 0.95f, 0.10f, 0.12f, 0.50f), f(0.70f, 0.40f, 1.00f, 0.38f, 0.12f, 0.75f),
+            f(1.00f, 0.80f, 0.45f, 0.70f, 0.45f, 0.10f)),
+        p("Grafito", "Graphite", f(0.90f, 0.91f, 0.93f, 0.03f, 0.03f, 0.04f),
+            f(0.75f, 0.78f, 0.85f, 0.14f, 0.15f, 0.20f), f(0.62f, 0.68f, 0.80f, 0.10f, 0.14f, 0.24f),
+            f(0.85f, 0.82f, 0.80f, 0.20f, 0.17f, 0.16f), f(0.70f, 0.75f, 0.95f, 0.12f, 0.16f, 0.35f),
+            f(0.95f, 0.95f, 0.97f, 0.25f, 0.26f, 0.30f)),
+        // Al final, para no cambiar la que ya tenga elegida cada uno.
+        // Todo de la familia del oro: oro, ámbar, oro rosa, champán y cobre.
+        p("Dorado", "Gold", f(0.98f, 0.94f, 0.85f, 0.06f, 0.04f, 0.03f),
+            f(1.00f, 0.80f, 0.35f, 0.80f, 0.56f, 0.08f), f(1.00f, 0.60f, 0.28f, 0.82f, 0.36f, 0.06f),
+            f(1.00f, 0.70f, 0.60f, 0.72f, 0.34f, 0.24f), f(1.00f, 0.90f, 0.62f, 0.66f, 0.52f, 0.20f),
+            f(0.92f, 0.56f, 0.30f, 0.58f, 0.28f, 0.08f)),
+        // Brasa: rojo y coral con su fuego (ámbar dorado) y la parte fría del fuego (magenta y violeta).
+        p("Brasa", "Ember", f(0.98f, 0.88f, 0.86f, 0.08f, 0.02f, 0.03f),
+            f(1.00f, 0.32f, 0.32f, 0.74f, 0.05f, 0.10f), f(1.00f, 0.72f, 0.30f, 0.82f, 0.44f, 0.04f),
+            f(1.00f, 0.40f, 0.72f, 0.68f, 0.06f, 0.42f), f(0.62f, 0.40f, 1.00f, 0.32f, 0.10f, 0.66f),
+            f(1.00f, 0.56f, 0.44f, 0.82f, 0.24f, 0.14f)),
+    )
+
+    /** Claridad media de la paleta [i] en tema claro (0..1), con la intensidad elegida. */
+    fun lightness(i: Int): Float {
+        val c = colors(i, false, level)
+        fun l(k: Int) = 0.2126f * c[k] + 0.7152f * c[k + 1] + 0.0722f * c[k + 2]
+        var sum = 0f
+        for (k in 1..5) sum += l(k * 3)
+        return l(0) * 0.3f + sum / 5 * 0.7f
+    }
+
+    const val MAX_LEVEL = 150
+
+    /** Intensidad de la luz: 0 deja solo el color de fondo, 1 es la paleta tal cual, 1,5 la aviva. */
+    @Volatile var level = 1f
+        private set
+
+    fun levelPct(ctx: Context): Int = prefs(ctx).getInt("light_level", 100).coerceIn(0, MAX_LEVEL)
+
+    fun setLevelPct(ctx: Context, pct: Int) {
+        prefs(ctx).edit().putInt("light_level", pct).apply()
+        level = pct.coerceIn(0, MAX_LEVEL) / 100f
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("hwalux_wallpaper", Context.MODE_PRIVATE)
+
+    /** Paleta elegida. Todo el que pinta la luz pasa por aquí antes: de paso carga la intensidad. */
+    fun index(ctx: Context): Int {
+        level = levelPct(ctx) / 100f
+        return prefs(ctx).getInt("palette", 0).coerceIn(0, all.size - 1)
+    }
+
+    /** Fondo y las 5 manchas (r, g, b seguidos), más cerca o más lejos del fondo según [lvl]. */
+    fun colors(idx: Int, dark: Boolean, lvl: Float): FloatArray {
+        val pal = all[idx.coerceIn(0, all.size - 1)]
+        val o = if (dark) 3 else 0
+        val out = FloatArray(18)
+        for (k in 0 until 3) {
+            val bg = pal.bg[o + k]
+            out[k] = bg
+            for (i in 0 until 5) out[3 + i * 3 + k] = (bg + (pal.c[i][o + k] - bg) * lvl).coerceIn(0f, 1f)
+        }
+        return out
+    }
+
+    fun setIndex(ctx: Context, i: Int) =
+        prefs(ctx).edit().putInt("palette", i).apply()
+
+    fun apply(shader: RuntimeShader, idx: Int, dark: Boolean, lvl: Float = level) {
+        val c = colors(idx, dark, lvl)
+        shader.setFloatUniform("iLevel", lvl)
+        for (i in NAMES.indices) shader.setFloatUniform(NAMES[i], c[i * 3], c[i * 3 + 1], c[i * 3 + 2])
+    }
+
+    private val NAMES = arrayOf("iBg", "iC1", "iC2", "iC3", "iC4", "iC5")
+}

@@ -1,0 +1,375 @@
+package com.hwalux.launcher
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.BitmapShader
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.view.KeyEvent
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+/** Una carátula y su color: ella misma muy desenfocada, para llenar la pantalla. */
+/** [print]: huella de la imagen (no es un color). [tone] y [tone2]: el color que domina la carátula y otro que lo acompaña. */
+internal class Cover(val art: Bitmap, val back: Bitmap, val print: Int, val tone: Int, val tone2: Int) {
+    private fun shader(b: Bitmap) = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
+    val artShader = shader(art)
+    val backShader = shader(back)
+}
+
+/** Lo que suena, tal como se enseña. */
+internal class LockTrack(val title: String, val artist: String, val cover: Cover?, val length: Long, val playing: Boolean,
+                         private val position: Long, private val at: Long, private val speed: Float, val seeks: Boolean, val open: PendingIntent?) {
+    fun now(): Long {
+        val p = if (playing) position + ((SystemClock.elapsedRealtime() - at) * speed).toLong() else position
+        return if (length > 0) p.coerceIn(0L, length) else max(0L, p)
+    }
+    fun with(playing: Boolean = this.playing, position: Long = now()) = LockTrack(title, artist, cover, length, playing, position, SystemClock.elapsedRealtime(), speed, seeks, open)
+}
+
+/**
+ * Qué suena en el teléfono, para el reloj del bloqueo. Solo escucha con esa pantalla encendida y delante. Se apoya en el
+ * acceso a notificaciones, que es el que deja verlo; la carátula vive en memoria y no se guarda ni sale del teléfono.
+ */
+internal object LockMusic {
+    var track: LockTrack? = null
+        private set
+    /** Si la persona lo dejó con el álbum a toda la pantalla. */
+    var wide = false
+    var listener: Runnable? = null
+    /** La cápsula de música: escucha aunque el reloj del bloqueo no esté, y mientras ella esté no se deja de escuchar. */
+    var island: Runnable? = null
+    /** La app de lo que suena. */
+    val playingApp: String? get() = now?.packageName
+
+    private class Info(val title: String, val artist: String, val cover: Cover?, val length: Long)
+    private val main = Handler(Looper.getMainLooper())
+    private val work = Executors.newSingleThreadExecutor()
+    private val heard = HashMap<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
+    private var order: List<MediaSession.Token> = emptyList()
+    private var sessions: MediaSessionManager? = null
+    private var app: Context? = null
+    private var now: MediaController? = null
+    private var info: Info? = null
+    private var asked = 0
+    /** Ya se esperó por la imagen de esta canción. */
+    private var waited = false
+    /** Al encender se vuelve a leer todo: con la pantalla apagada no se escuchaba. */
+    private var fresh = false
+    private val changed = MediaSessionManager.OnActiveSessionsChangedListener { l -> listen(l ?: emptyList()) }
+    private val again = Runnable { read() }
+
+    fun wanted(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("lock_music", true)
+
+    // ---- Qué apps salen en el bloqueo: solo música; las de video (series, películas) se quedan fuera. La cápsula muestra todo. ----
+    private val kinds = HashMap<String, Boolean>()
+    private var lockApp: String? = null
+    private var lockOk = true
+
+    /** Una app de video: por su categoría en Android o por ser una de las conocidas. */
+    fun video(ctx: Context, pkg: String): Boolean = kinds.getOrPut(pkg) {
+        pkg in VIDEO || try { ctx.packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_VIDEO } catch (_: Throwable) { false }
+    }
+
+    /** Si [pkg] sale en el bloqueo: lo elegido en Ajustes → Música y, si no se eligió nada, que no sea de video. */
+    fun shownOnLock(ctx: Context, pkg: String): Boolean {
+        val sp = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
+        if (pkg in (sp.getStringSet(LOCK_OFF, null) ?: emptySet())) return false
+        if (pkg in (sp.getStringSet(LOCK_ON, null) ?: emptySet())) return true
+        return !video(ctx, pkg)
+    }
+
+    /** Lo que suena, si puede salir en el bloqueo (se mira solo cuando cambia de app). */
+    fun lockTrack(ctx: Context): LockTrack? {
+        val t = track ?: return null
+        val pkg = now?.packageName ?: return t
+        if (pkg != lockApp) { lockApp = pkg; lockOk = shownOnLock(ctx, pkg) }
+        return if (lockOk) t else null
+    }
+
+    /** Cambió la lista en Ajustes: se vuelve a mirar. */
+    fun rulesChanged() { lockApp = null; listener?.run() }
+
+    /** Las apps que han sonado alguna vez, para poder elegir en Ajustes. */
+    fun seen(ctx: Context): Set<String> = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getStringSet(SEEN, null) ?: emptySet()
+
+    private fun remember(list: List<MediaController>) {
+        val ctx = app ?: return
+        val old = seen(ctx)
+        val add = list.map { it.packageName }.filter { it !in old && it != ctx.packageName }
+        if (add.isNotEmpty()) ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).edit().putStringSet(SEEN, HashSet(old + add)).apply()
+    }
+
+    fun start(ctx: Context) {
+        halt()
+        if (!(wanted(ctx) || island != null) || !Badges.hasAccess(ctx)) { forget(); return }
+        val c = ctx.applicationContext; app = c
+        val me = ComponentName(c, BadgeService::class.java)
+        try {
+            val s = c.getSystemService(MediaSessionManager::class.java)
+            s.addOnActiveSessionsChangedListener(changed, me, main); sessions = s
+            listen(s.getActiveSessions(me))
+        } catch (_: Throwable) { halt(); forget() }
+    }
+
+    /** Deja de escuchar, salvo que la cápsula siga a la vista. */
+    fun stop() { if (island == null) halt() }
+
+    private fun halt() {
+        main.removeCallbacks(again)
+        sessions?.let { try { it.removeOnActiveSessionsChangedListener(changed) } catch (_: Throwable) { } }
+        sessions = null
+        for ((c, cb) in heard.values) c.unregisterCallback(cb)
+        heard.clear()
+    }
+
+    private fun forget() { now = null; info = null; asked++; if (track != null) { track = null; listener?.run(); island?.run() } }
+
+    private fun listen(list: List<MediaController>) {
+        if (sessions == null) return
+        val live = list.associateBy { it.sessionToken }
+        for (t in heard.keys.toList()) if (t !in live) heard.remove(t)?.let { (c, cb) -> c.unregisterCallback(cb) }
+        for ((t, c) in live) if (t !in heard) {
+            val cb = object : MediaController.Callback() {
+                override fun onMetadataChanged(m: MediaMetadata?) { if (now?.sessionToken == t) { stamp++; read() } else choose() }
+                override fun onPlaybackStateChanged(s: PlaybackState?) { if (now?.sessionToken == t) stamp++; choose() }
+                override fun onSessionDestroyed() { heard.remove(t); choose() }
+            }
+            c.registerCallback(cb, main); heard[t] = c to cb
+        }
+        order = list.map { it.sessionToken }
+        remember(list)
+        fresh = true
+        choose()
+    }
+
+    private fun state(c: MediaController) = try { c.playbackState } catch (_: Throwable) { null }
+    private fun playing(s: PlaybackState?) = when (s?.state) {
+        PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING, PlaybackState.STATE_FAST_FORWARDING, PlaybackState.STATE_REWINDING,
+        PlaybackState.STATE_SKIPPING_TO_NEXT, PlaybackState.STATE_SKIPPING_TO_PREVIOUS, PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM -> true
+        else -> false
+    }
+
+    /** Lo que suena; si no suena nada, lo que se haya pausado hace poco. */
+    private fun choose() {
+        if (sessions == null) return
+        val all = order.mapNotNull { heard[it]?.first }
+        val ago = SystemClock.elapsedRealtime() - RECENT_MS
+        val c = all.firstOrNull { playing(state(it)) }
+            ?: all.firstOrNull { val s = state(it); s?.state == PlaybackState.STATE_PAUSED && s.lastPositionUpdateTime > ago }
+            ?: all.firstOrNull { !fresh && it.sessionToken == now?.sessionToken && state(it)?.state == PlaybackState.STATE_PAUSED }
+        if (c == null) { fresh = false; forget(); return }
+        val same = c.sessionToken == now?.sessionToken
+        now = c
+        if (!same) info = null
+        publish()
+        if (!same || fresh || info == null) read()
+        fresh = false
+    }
+
+    private fun read() {
+        main.removeCallbacks(again)
+        val c = now ?: return; val ctx = app ?: return; val id = ++asked; val old = info?.cover
+        work.execute {
+            val i = try { load(ctx, c, old) } catch (_: Throwable) { null }
+            main.post {
+                if (id != asked || now !== c || i == null) return@post
+                // El título llega antes que la imagen: se espera un momento con la anterior en vez de quedarse sin ella.
+                if (i.cover == null && old != null && !waited) { waited = true; info = Info(i.title, i.artist, old, i.length); main.postDelayed(again, 700L) }
+                else { waited = false; info = i }
+                publish()
+            }
+        }
+    }
+
+    private fun load(ctx: Context, c: MediaController, old: Cover?): Info {
+        val m = c.metadata
+        fun word(vararg keys: String): String { for (k in keys) m?.getText(k)?.toString()?.trim()?.let { if (it.isNotEmpty()) return it }; return "" }
+        val pm = ctx.packageManager
+        val from = try { pm.getApplicationLabel(pm.getApplicationInfo(c.packageName, 0)).toString() } catch (_: Throwable) { "" }
+        val title = word(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE).ifEmpty { from }
+        val artist = word(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_ALBUM).ifEmpty { if (title == from) "" else from }
+        val art = m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) ?: fromNotice(ctx, c)
+        val cover = if (art == null || min(art.width, art.height) < MIN_PX) null else cover(ctx, art, old)
+        return Info(title, artist, cover, m?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+    }
+
+    /** Algunas apps solo ponen la imagen en su aviso. */
+    private fun fromNotice(ctx: Context, c: MediaController): Bitmap? {
+        val n = LockNotices.service?.activeNotifications?.firstOrNull { it.packageName == c.packageName && it.notification?.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true } ?: return null
+        return (n.notification.getLargeIcon()?.loadDrawable(ctx) as? BitmapDrawable)?.bitmap
+    }
+
+    private fun publish() {
+        val i = info ?: return; val c = now ?: return; val s = state(c)
+        val can = s?.actions ?: 0L
+        val old = track
+        val t = LockTrack(i.title, i.artist, i.cover, i.length, playing(s), max(0L, s?.position ?: 0L),
+            s?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), if (s?.state == PlaybackState.STATE_PLAYING) s.playbackSpeed else 0f,
+            can and PlaybackState.ACTION_SEEK_TO != 0L, c.sessionActivity)
+        track = t
+        // La app repite su estado a menudo sin que cambie nada visible: entonces no se despierta el reloj (se lee en el siguiente cuadro).
+        if (old != null && old.title == t.title && old.artist == t.artist && old.cover === t.cover && old.length == t.length &&
+            old.playing == t.playing && old.seeks == t.seeks && kotlin.math.abs(old.now() - t.now()) < 1500L) return
+        listener?.run(); island?.run()
+    }
+
+    // Se enseña al momento; si la app contesta otra cosa, manda ella.
+    fun toggle() {
+        val t = track ?: return; val c = now ?: return; val want = !t.playing
+        if (want) c.transportControls.play() else c.transportControls.pause()
+        track = t.with(playing = want); listener?.run(); island?.run()
+        later(c, if (want) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE) { playing(state(c)) == want }
+    }
+    fun next() { val c = now ?: return; val s = stamp; c.transportControls.skipToNext(); later(c, KeyEvent.KEYCODE_MEDIA_NEXT) { stamp != s } }
+    fun previous() { val c = now ?: return; val s = stamp; c.transportControls.skipToPrevious(); later(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { stamp != s } }
+
+    /**
+     * Algunas apps (las hechas con media3, como Apple Music) no hacen caso a las órdenes de un mando que no conocen y
+     * las tiran sin decir nada. Si al rato no hubo respuesta, la orden se repite como una tecla multimedia, la de unos
+     * auriculares, que el sistema entrega como suya. Si tampoco, la tarjeta vuelve a enseñar lo que de verdad pasa.
+     */
+    private var stamp = 0
+    private val nudge = Runnable { val c = asking ?: return@Runnable; asking = null; if (now?.sessionToken == c.sessionToken && !answered()) press(keyAsked); main.postDelayed(recheck, RECHECK_MS) }
+    private val recheck = Runnable { publish() }
+    private var asking: MediaController? = null
+    private var keyAsked = 0
+    private var answered: () -> Boolean = { true }
+    private fun later(c: MediaController, key: Int, done: () -> Boolean) {
+        main.removeCallbacks(nudge); main.removeCallbacks(recheck)
+        asking = c; keyAsked = key; answered = done
+        main.postDelayed(nudge, NUDGE_MS)
+    }
+    private fun press(key: Int) {
+        val a = app?.getSystemService(android.media.AudioManager::class.java) ?: return
+        try { a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)); a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)) } catch (_: Throwable) { }
+    }
+    fun seek(ms: Long) { val t = track ?: return; now?.transportControls?.seekTo(ms); track = t.with(position = ms); listener?.run() }
+
+    /** Para la muestra del editor: una carátula con los colores de Hwalux. */
+    fun sample(ctx: Context): LockTrack {
+        val n = 420; val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        p.shader = LinearGradient(0f, 0f, n.toFloat(), n.toFloat(), intArrayOf(0xFF2E5BFF.toInt(), 0xFF8A5CF6.toInt(), 0xFFFF9FD6.toInt()), null, Shader.TileMode.CLAMP); c.drawPaint(p)
+        p.shader = RadialGradient(n * 0.34f, n * 0.30f, n * 0.62f, 0xB3FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP); c.drawCircle(n * 0.52f, n * 0.54f, n * 0.30f, p)
+        return LockTrack(L("Canción de ejemplo", "Sample song"), L("Así se ve lo que suena", "This is how what’s playing looks"), cover(ctx, b, null), 214_000L, true, 72_000L, SystemClock.elapsedRealtime(), 1f, true, null)
+    }
+
+    private fun cover(ctx: Context, from: Bitmap, old: Cover?): Cover {
+        val src = if (from.config == Bitmap.Config.HARDWARE) from.copy(Bitmap.Config.ARGB_8888, false) else from
+        val side = min(src.width, src.height); val size = min(side, MAX_PX)
+        val px = IntArray(144); Bitmap.createScaledBitmap(src, 12, 12, true).getPixels(px, 0, 12, 0, 0, 12, 12)
+        val print = px.contentHashCode()
+        // Otra canción del mismo disco: no cambia nada en pantalla.
+        if (old != null && old.print == print && old.art.width >= size) return old
+        val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        val x = (src.width - side) / 2; val y = (src.height - side) / 2
+        Canvas(art).drawBitmap(src, Rect(x, y, x + side, y + side), Rect(0, 0, size, size), p)
+        art.prepareToDraw()
+        val b = ctx.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        val two = tones(px)
+        return Cover(art, back(art, b.width() / SCALE + 1, b.height() / SCALE + 1, p), print, two[0], two[1])
+    }
+
+    /**
+     * Los colores de la carátula para los efectos: el tono que más pesa (por saturación y luz, en 12 franjas de color) y
+     * el segundo, si hay otro bastante distinto; si no, un vecino del primero. Vivos, para leerse sobre el cristal.
+     * Una carátula casi gris da un plateado.
+     */
+    private fun tones(px: IntArray): IntArray {
+        val hsv = FloatArray(3)
+        val w = FloatArray(12); val r = FloatArray(12); val g = FloatArray(12); val b = FloatArray(12)
+        for (c in px) {
+            android.graphics.Color.colorToHSV(c, hsv)
+            if (hsv[2] < 0.12f) continue
+            val k = hsv[1] * hsv[1] * (0.25f + hsv[2]); val i = (hsv[0] / 30f).toInt().coerceIn(0, 11)
+            w[i] += k; r[i] += (c shr 16 and 255) * k; g[i] += (c shr 8 and 255) * k; b[i] += (c and 255) * k
+        }
+        var top = 0; for (i in 1..11) if (w[i] > w[top]) top = i
+        if (w[top] < 0.6f) return intArrayOf(0xFFC4CCDD.toInt(), 0xFFF2F4F8.toInt())
+        var next = -1
+        for (i in 0..11) { val far = kotlin.math.abs(i - top).let { min(it, 12 - it) }; if (far >= 2 && w[i] > 0.18f * w[top] && (next < 0 || w[i] > w[next])) next = i }
+        fun vivid(i: Int): Int {
+            android.graphics.Color.colorToHSV(android.graphics.Color.rgb((r[i] / w[i]).toInt(), (g[i] / w[i]).toInt(), (b[i] / w[i]).toInt()), hsv)
+            hsv[1] = hsv[1].coerceIn(0.45f, 0.85f); hsv[2] = max(hsv[2], 0.85f)
+            return android.graphics.Color.HSVToColor(hsv)
+        }
+        val a = vivid(top)
+        val z = if (next >= 0) vivid(next) else { android.graphics.Color.colorToHSV(a, hsv); hsv[0] = (hsv[0] + 28f) % 360f; hsv[1] *= 0.7f; hsv[2] = 1f; android.graphics.Color.HSVToColor(hsv) }
+        return intArrayOf(a, z)
+    }
+
+    /** Muy pequeña y muy desenfocada, algo más viva, con luz arriba y la sombra justa para leer encima en blanco. */
+    private fun back(art: Bitmap, w: Int, h: Int, p: Paint): Bitmap {
+        val soft = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val tiny = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 96, 96, true), 24, 24, true)
+        Canvas(soft).drawBitmap(tiny, null, RectF((w - h) / 2f, 0f, (w + h) / 2f, h.toFloat()), p)
+        repeat(3) { soften(soft, 9) }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(out)
+        p.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.35f) }); c.drawBitmap(soft, 0f, 0f, p); p.colorFilter = null
+        val shade = 0.16f + 0.34f * Wallpaper.lightness(soft)
+        fun black(a: Float) = (a.coerceIn(0f, 1f) * 255).toInt() shl 24
+        p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(black(shade), black(shade * 0.55f), black(shade + 0.10f)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP); c.drawPaint(p)
+        p.shader = RadialGradient(w * 0.18f, h * 0.04f, h * 0.5f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP); c.drawPaint(p)
+        p.shader = null
+        return out
+    }
+
+    /** Desenfoque de caja en las dos direcciones; repetido tres veces parece gaussiano. */
+    private fun soften(b: Bitmap, r: Int) {
+        val w = b.width; val h = b.height; val a = IntArray(w * h); val o = IntArray(w * h)
+        b.getPixels(a, 0, w, 0, 0, w, h)
+        pass(a, o, w, h, 1, w, r); pass(o, a, h, w, w, 1, r)
+        b.setPixels(a, 0, w, 0, 0, w, h)
+    }
+
+    /** [n] píxeles por línea, separados [step]; [lines] líneas, separadas [jump]. */
+    private fun pass(src: IntArray, dst: IntArray, n: Int, lines: Int, step: Int, jump: Int, r: Int) {
+        val count = 2 * r + 1
+        for (l in 0 until lines) {
+            val base = l * jump
+            var sr = 0; var sg = 0; var sb = 0
+            for (k in -r..r) { val c = src[base + k.coerceIn(0, n - 1) * step]; sr += c shr 16 and 255; sg += c shr 8 and 255; sb += c and 255 }
+            for (i in 0 until n) {
+                dst[base + i * step] = (255 shl 24) or (sr / count shl 16) or (sg / count shl 8) or (sb / count)
+                val add = src[base + min(i + r + 1, n - 1) * step]; val sub = src[base + (i - r).coerceAtLeast(0) * step]
+                sr += (add shr 16 and 255) - (sub shr 16 and 255); sg += (add shr 8 and 255) - (sub shr 8 and 255); sb += (add and 255) - (sub and 255)
+            }
+        }
+    }
+
+    const val SCALE = 16
+    private const val MIN_PX = 96
+    private const val MAX_PX = 1000
+    private const val RECENT_MS = 10 * 60_000L
+    const val LOCK_ON = "lock_music_on"
+    const val LOCK_OFF = "lock_music_off"
+    private const val SEEN = "music_seen"
+    /** Apps de series, películas y video que no siempre lo declaran en Android. */
+    private val VIDEO = setOf("com.crunchyroll.crunchyroid", "com.netflix.mediaclient", "com.disney.disneyplus", "com.amazon.avod.thirdpartyclient",
+        "com.hbo.hbonow", "com.wbd.stream", "tv.twitch.android.app", "com.google.android.youtube", "com.google.android.apps.youtube.kids",
+        "com.huawei.himovie", "com.mxtech.videoplayer.ad", "org.videolan.vlc", "com.vix.android", "com.plexapp.android", "com.apple.atve.androidtv.appletv",
+        "com.paramountplus.android", "com.pluto.tv", "tv.pluto.android", "com.star.plus")
+    private const val NUDGE_MS = 700L
+    private const val RECHECK_MS = 1200L
+}

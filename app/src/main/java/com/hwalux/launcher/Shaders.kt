@@ -1,0 +1,450 @@
+package com.hwalux.launcher
+
+/**
+ * Shaders AGSL de Hwalux.
+ *
+ * LIGHT: fondo de "luz inmersiva" procedural (manchas de color suaves que se
+ * mueven despacio, con parallax por inclinación y por página del launcher).
+ *
+ * GLASS: material de cristal aplicado como RenderEffect sobre el fondo ya
+ * desenfocado. Une las tarjetas con un smooth-min (se funden como líquido al
+ * acercarlas), refracta en el bisel, añade aberración cromática, tinte,
+ * borde iluminado que sigue a la luz (giroscopio) y sombra suave.
+ */
+object Shaders {
+
+    const val LIGHT = """
+uniform float2 iResolution;
+uniform float iTime;
+uniform float2 iTilt;
+uniform float iPage;
+uniform float iDark;
+// Recorrido al desbloquear: cuánto está desplazada la luz, altura de la franja y su brillo (todo 0 = en reposo).
+uniform float3 iWave;
+uniform float iLevel; // intensidad de la luz (1 = normal); los colores ya la llevan aplicada
+// Paleta (ya resuelta para claro/oscuro): fondo y 5 manchas de luz.
+uniform float3 iBg;
+uniform float3 iC1;
+uniform float3 iC2;
+uniform float3 iC3;
+uniform float3 iC4;
+uniform float3 iC5;
+
+float hash(float2 p) {
+    return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+half3 blob(half3 col, float2 uv, float2 c, float r, half3 tint, float k) {
+    float2 d = uv - c;
+    float w = exp(-dot(d, d) / (r * r));
+    return mix(col, tint, half(w * k));
+}
+
+half4 main(float2 fragCoord) {
+    float aspect = iResolution.x / iResolution.y;
+    float2 uv = fragCoord / iResolution.y;
+    uv.y += iWave.x;
+    float t = iTime * 0.12;
+    float2 par = float2(iTilt.x * 0.05 - iPage * 0.16, iTilt.y * 0.04);
+    half dk = half(iDark);
+
+    half3 col    = half3(iBg);
+    half3 blue   = half3(iC1);
+    half3 violet = half3(iC2);
+    half3 teal   = half3(iC3);
+    half3 peach  = half3(iC4);
+    half3 pink   = half3(iC5);
+
+    col = blob(col, uv + par * 1.0, float2(aspect * (0.25 + 0.14 * sin(t * 1.1)), 0.20 + 0.08 * cos(t * 0.9)), 0.36, blue, 0.90);
+    col = blob(col, uv + par * 0.6, float2(aspect * (0.85 + 0.12 * cos(t * 0.8)), 0.42 + 0.10 * sin(t * 1.3)), 0.30, violet, 0.85);
+    col = blob(col, uv + par * 1.4, float2(aspect * (0.40 + 0.18 * sin(t * 0.7 + 2.0)), 0.68 + 0.08 * sin(t * 1.1)), 0.34, teal, 0.80);
+    col = blob(col, uv + par * 0.8, float2(aspect * (0.90 + 0.08 * sin(t * 1.5 + 1.0)), 0.88 + 0.06 * cos(t)), 0.28, peach, 0.80);
+    col = blob(col, uv + par * 1.2, float2(aspect * (0.10 + 0.10 * cos(t * 1.2 + 3.0)), 0.98), 0.26, pink, 0.70);
+
+    // Barrido de luz diagonal que se desplaza al inclinar el teléfono.
+    float2 dir = normalize(float2(0.55, 1.0));
+    float band = dot(uv, dir) - (0.55 + iTilt.x * 0.35 + iTilt.y * 0.15);
+    float sweep = exp(-band * band * 18.0);
+    col += half3(sweep * iLevel * mix(0.10, 0.06, iDark));
+
+    // Franja de luz que cruza la pantalla al desbloquear: se ensancha y se aclara a mitad de camino.
+    if (iWave.z > 0.0) {
+        float ex = fragCoord.x / iResolution.x - 0.5;
+        float wy = fragCoord.y / iResolution.y - iWave.y - 0.16 * ex * ex;
+        float wr = 0.08 + 0.14 * iWave.z;
+        // De azul a violeta y a melocotón según baja, más encendidos que la propia luz.
+        half3 c = iWave.y < 0.5 ? mix(blue, violet, half(iWave.y * 2.0)) : mix(violet, peach, half(iWave.y * 2.0 - 1.0));
+        half3 lit = mix(c + (half3(1.0) - c) * 0.45, c * 1.30 + 0.10, dk);
+        col = mix(col, lit, half(exp(-wy * wy / (wr * wr)) * iWave.z * 0.85));
+    }
+
+    // Grano mínimo para evitar bandas en los degradados.
+    col += half3((hash(fragCoord) - 0.5) * (2.0 / 255.0));
+    return half4(clamp(col, half3(0.0), half3(1.0)), 1.0);
+}
+"""
+
+    /**
+     * Fondos de cristal quietos, en los colores de la paleta elegida: un horizonte de luz, cristal acanalado y seda. Se calculan una vez
+     * y se guardan como imagen; en reposo no cuestan nada.
+     */
+    const val SCENE = """
+uniform float2 iResolution;
+uniform float iAspect; // ancho entre alto de lo que se ve
+uniform float iKind;
+uniform float iDark;
+uniform float iLevel;
+uniform float3 iBg;
+uniform float3 iC1;
+uniform float3 iC2;
+uniform float3 iC3;
+uniform float3 iC4;
+uniform float3 iC5;
+
+float3 hash3(float2 p) {
+    float3 q = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+}
+float3 spot(float3 col, float2 p, float2 c, float r, float3 tint, float k) {
+    float2 d = p - c;
+    return mix(col, tint, exp(-dot(d, d) / (r * r)) * k);
+}
+float3 grad(float2 p) {
+    float a = iAspect;
+    float3 col = iBg;
+    col = spot(col, p, float2(a * 0.22, 0.16), 0.36, iC1, 0.92);
+    col = spot(col, p, float2(a * 0.92, 0.38), 0.32, iC2, 0.90);
+    col = spot(col, p, float2(a * 0.30, 0.64), 0.34, iC3, 0.85);
+    col = spot(col, p, float2(a * 0.95, 0.86), 0.30, iC4, 0.88);
+    col = spot(col, p, float2(a * 0.08, 0.98), 0.28, iC5, 0.78);
+    return col;
+}
+// Un arco de luz visto a través de láminas de cristal, casi a oscuras.
+float3 horizon(float2 p) {
+    float a = iAspect; float n = 7.0;
+    float u = p.x / a * n; float i = floor(u); float f = fract(u) - 0.5;
+    // Cada lámina encoge un poco lo que hay detrás: el arco da un salto mínimo en cada junta.
+    float x = ((i + 0.5) / n + f / n * 0.80 - 0.5) * a;
+    float r = 0.275; float dy = max(p.y - (0.4515 - r), -0.02);
+    float d = length(float2(x, dy)) - r;
+    float sx = x / (a * 0.60);
+    float side = exp(-sx * sx) * smoothstep(-0.02, 0.20, p.y);
+    float band = d < 0.0 ? d / 0.105 : d / 0.040;
+    float ins = exp(-band * band);
+    float halo = exp(-max(d, 0.0) / 0.085) * exp(-max(-d - 0.05, 0.0) / 0.16);
+    float k = clamp(x / a + 0.5, 0.0, 1.0);
+    float3 tone = mix(mix(iC1, iC3, smoothstep(0.0, 0.5, k)), iC2, smoothstep(0.45, 1.0, k));
+    float cx = x / (a * 0.26);
+    float3 core = mix(tone, iC4, exp(-cx * cx) * 0.55);
+    // Los cantos cogen la luz cerca del arco.
+    float ey = (p.y - 0.38) / 0.26; float right = (f + 0.5) / n * a; float left = (0.5 - f) / n * a;
+    float edge = i > 0.5 ? (exp(-right / 0.0012) * 0.75 + exp(-right / 0.010) * 0.28 + exp(-left / 0.006) * 0.14) * exp(-ey * ey) : 0.0;
+    float hd = d / 0.0042; float h1 = x / (a * 0.20); float h2 = x / (a * 0.30);
+    float hot = exp(-hd * hd - h1 * h1) + 0.35 * exp(-abs(d) / 0.018 - h2 * h2);
+    float l1 = p.x / a / 0.45; float l2 = (p.x / a - 1.0) / 0.45; float m1 = (p.y - 0.86) / 0.22; float m2 = (p.y - 0.78) / 0.24;
+    // Abajo no se apaga del todo: queda algo de luz y de color en las esquinas.
+    float low = (p.y - 1.02) / 0.30;
+    float3 col = iBg * mix(0.75, 0.36, smoothstep(0.35, 0.95, p.y)) + iC5 * 0.32 * (exp(-l1 * l1 - m1 * m1) + exp(-l2 * l2 - m2 * m2)) + mix(iC1, iC3, 0.5) * 0.09 * exp(-low * low);
+    col += tone * halo * side * 0.42;
+    col = mix(col, clamp(core * 1.35 + 0.06, 0.0, 1.0), ins * side * 0.92);
+    col += mix(core, float3(1.0), 0.55) * hot * 0.75;
+    col += mix(tone * 1.2, float3(1.0), 0.25) * edge * 0.75;
+    return col;
+}
+float3 ribs(float2 p) {
+    float n = 11.0; float u = p.x / iAspect * n; float i = floor(u); float f = fract(u) - 0.5;
+    float bend = f * 2.0;
+    float2 q = float2((i + 0.5) / n * iAspect + bend * pow(abs(bend), 0.6) * 0.17, p.y + 0.02 * bend * bend);
+    float3 col = grad(q);
+    col = mix(col, clamp(col * 1.04, 0.0, 1.0), 0.5);
+    col *= 1.0 - smoothstep(0.30, 0.5, f) * mix(0.17, 0.42, iDark);
+    float a = (f + 0.36) / 0.055; float m = (f + 0.02) / 0.22;
+    col += exp(-a * a) * mix(0.24, 0.16, iDark) * (0.55 + 0.45 * sin(p.y * 2.3 + i * 0.13 + 0.6));
+    col += exp(-m * m) * mix(0.03, 0.03, iDark);
+    return col;
+}
+float3 silk(float2 p) {
+    float x = p.x / iAspect; float y = p.y;
+    float u = x * 0.75 + y * 1.15; float v = y * 0.9 - x * 0.8;
+    float w = 0.16 * sin(v * 3.1 + 0.6) + 0.09 * sin(v * 6.3 + u * 2.0 + 1.7) + 0.05 * sin(u * 5.0 + v * 3.0 + 0.4);
+    float s = (u + w) * 3.2 + 0.35 * sin(v * 2.2 + 1.0);
+    float k = fract(s); float i = floor(s);
+    float3 col = grad(float2(p.x + 0.10 * sin(s * 1.9 + i * 1.3), y + 0.16 * (k - 0.5) + 0.05 * sin(i * 2.1)));
+    float t = smoothstep(0.0, 0.9, k);
+    float3 lit = mix(col * (0.90 + 0.08 * iC1), clamp(col + (1.0 - col) * 0.30, 0.0, 1.0), t);
+    col = mix(lit, col * (0.42 + 0.95 * t), iDark);
+    float hi = mix(0.20, 0.22, iDark); float a = (k - 0.91) / 0.028; float m = (k - 0.62) / 0.16;
+    return col + exp(-a * a) * hi + exp(-m * m) * hi * 0.22;
+}
+float3 scene(float2 p) { return iKind < 0.5 ? horizon(p) : iKind < 1.5 ? ribs(p) : silk(p); }
+
+half4 main(float2 fragCoord) {
+    float2 p = fragCoord / iResolution.y;
+    // Cuatro muestras por punto: los pliegues y las juntas acaban de golpe y sin esto harían escalones.
+    float e = 0.25 / iResolution.y;
+    float3 col = (clamp(scene(p + float2(-e, -e)), 0.0, 1.0) + clamp(scene(p + float2(e, -e)), 0.0, 1.0)
+        + clamp(scene(p + float2(-e, e)), 0.0, 1.0) + clamp(scene(p + float2(e, e)), 0.0, 1.0)) * 0.25;
+    col += (hash3(fragCoord + 11.0).x - 0.5) * (2.0 / 255.0);
+    return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
+}
+"""
+
+    /** Aclara lo oscuro sin color (letras negras o grises) y deja los colores como están. */
+    const val INK = """
+uniform shader content;
+half4 main(float2 p) {
+    half4 c = content.eval(p);
+    if (c.a <= 0.0) return c;
+    half3 s = c.rgb / c.a;
+    half hi = max(s.r, max(s.g, s.b)); half lo = min(s.r, min(s.g, s.b));
+    half gray = 1.0 - smoothstep(0.10, 0.28, hi - lo);
+    half3 o = mix(s, 0.3 + 0.7 * max(s, 1.0 - s), gray);
+    return half4(o * c.a, c.a);
+}
+"""
+
+    /** Las estrellas del cristal espacial; las usan el cristal y las letras del reloj. */
+    const val STARS = """
+uniform float4 iSpace;  // cristal espacial: x 1 si lo es, yz inclinación, w fase de los destellos
+uniform float2 iFrom;   // esquina de la capa en pantalla: las estrellas no se mueven con la capa
+uniform float iDp;
+
+float3 rnd(float2 p) {
+    float3 q = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+}
+
+// Una capa de estrellas: como mucho una por celda. Las más vivas llevan cuatro puntas.
+half3 stars(float2 p, float cell, float far, float seed) {
+    float2 q = (p + iFrom) / cell + iSpace.yz * far;
+    float2 id = floor(q);
+    float3 k = rnd(id * 1.7 + seed + 19.0);
+    if (k.x < 0.50) {
+        return half3(0.0);
+    }
+    float3 h = rnd(id + seed);
+    float2 v = (fract(q) - 0.22 - 0.56 * h.xy) * cell / iDp;
+    float big = h.z * h.z * h.z;
+    float s = 0.42 + 0.55 * big;
+    float r2 = dot(v, v);
+    // Casi todo el cristal queda lejos de una estrella: ahí se acaba aquí.
+    float fade = 1.0 - r2 / (34.0 + 190.0 * big);
+    if (fade <= 0.0) {
+        return half3(0.0);
+    }
+    // Cada una destella a su tiempo, con la inclinación del teléfono y muy despacio por su cuenta.
+    float tw = 0.5 + 0.5 * sin(k.y * 6.283 + iSpace.w * (0.5 + k.z) + dot(iSpace.yz, k.zy * 14.0 - 4.0));
+    float lit = 0.22 + 0.78 * tw * tw;
+    float core = exp(-r2 / (s * s));
+    float halo = 0.16 * exp(-r2 / (9.0 + 20.0 * big));
+    float2 a = abs(v);
+    float arm = 1.6 + 3.4 * tw * big;
+    float cross = smoothstep(0.35, 0.95, big) * tw * tw * 0.8 * (exp(-a.x / arm - a.y * a.y * 9.0) + exp(-a.y / arm - a.x * a.x * 9.0));
+    half3 hue = mix(half3(0.88, 0.94, 1.0), half3(1.0, 0.94, 0.90), half(k.y));
+    return hue * half((core + halo * (0.4 + big) + cross) * lit * min(fade * 1.6, 1.0));
+}
+"""
+
+    const val GLASS = """
+uniform shader content;
+uniform float4 iRect0;
+uniform float4 iRect1;
+uniform float4 iRect2;
+uniform float4 iRect3;
+uniform float4 iRect4;
+uniform float4 iRect5;
+uniform float4 iRect6;
+uniform float4 iRect7;
+uniform float4 iRadA;
+uniform float4 iRadB;
+uniform float iMerge;
+uniform float iRefract;
+uniform float iBezel;
+uniform float iTint;
+uniform float iDim;     // 0..1: oscurece el fondo y aviva sus colores (paneles sobre un escritorio oscurecido)
+uniform float iChroma;
+uniform float iDark;
+uniform float iShadow;
+uniform float2 iLight;
+uniform float4 iGlow;   // xy: punto de luz, z: radio, w: intensidad
+uniform float iBulge;   // px: cuánto se estira el cristal hacia el punto (liquid glass)
+uniform float4 iDrop;   // onda de algo que entró en el cristal: xy centro, z radio del anillo, w fuerza
+uniform float iDropW;   // ancho del anillo, px
+$STARS
+float sdRR(float2 p, float4 r, float rad) {
+    float2 c = (r.xy + r.zw) * 0.5;
+    float2 b = (r.zw - r.xy) * 0.5;
+    float2 q = abs(p - c) - b + rad;
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - rad;
+}
+
+float smin(float a, float b, float k) {
+    if (k < 0.5) {
+        return min(a, b);
+    }
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float scene(float2 p) {
+    float d = sdRR(p, iRect0, iRadA.x);
+    d = smin(d, sdRR(p, iRect1, iRadA.y), iMerge);
+    d = smin(d, sdRR(p, iRect2, iRadA.z), iMerge);
+    d = smin(d, sdRR(p, iRect3, iRadA.w), iMerge);
+    d = smin(d, sdRR(p, iRect4, iRadB.x), iMerge);
+    d = smin(d, sdRR(p, iRect5, iRadB.y), iMerge);
+    d = smin(d, sdRR(p, iRect6, iRadB.z), iMerge);
+    d = smin(d, sdRR(p, iRect7, iRadB.w), iMerge);
+    // Liquid glass: el borde se estira hacia el dedo o el icono cercano.
+    if (iBulge > 0.0 && iGlow.w > 0.001) {
+        float2 gv = p - iGlow.xy;
+        float r = iGlow.z * 0.55;
+        d -= iBulge * min(iGlow.w, 1.0) * exp(-dot(gv, gv) / (r * r));
+    }
+    return d;
+}
+
+half4 main(float2 p) {
+    float d = scene(p);
+
+    // Sombra suave desplazada hacia abajo.
+    float sh = 0.0;
+    // Dentro del cristal (d < -0.8) la sombra queda tapada: no se calcula.
+    if (iShadow > 0.0 && d < 60.0 && d > -0.8) {
+        float ds = scene(p - float2(0.0, 14.0));
+        sh = 1.0 - smoothstep(-12.0, 42.0, ds);
+        sh = sh * sh * mix(0.14, 0.32, iDark) * iShadow;
+    }
+
+    float inside = 1.0 - smoothstep(-0.8, 0.8, d);
+    if (inside <= 0.0) {
+        return half4(0.0, 0.0, 0.0, half(sh));
+    }
+
+    // La normal solo influye en el bisel y en la línea del borde (2.2 px). En el interior
+    // plano todos los términos que la usan valen 0: nos ahorramos 4 evaluaciones de la escena.
+    float2 n = float2(0.0);
+    if (d > -max(iBezel, 2.2)) {
+        float e = 1.0;
+        n = float2(scene(p + float2(e, 0.0)) - scene(p - float2(e, 0.0)),
+                   scene(p + float2(0.0, e)) - scene(p - float2(0.0, e)));
+        n = n / max(length(n), 0.0001);
+    }
+
+    // Perfil del bisel: 0 en el interior plano, 1 en el borde.
+    float edge = clamp(1.0 + d / iBezel, 0.0, 1.0);
+    float bend = 1.0 - sqrt(max(1.0 - edge * edge, 0.0));
+    float2 off = -n * iRefract * bend;
+    // Lente bajo el dedo: magnifica un poco el fondo cerca del punto de luz.
+    if (iGlow.w > 0.001) {
+        float2 gv = p - iGlow.xy;
+        float lg = min(iGlow.w, 1.2) * exp(-dot(gv, gv) / (iGlow.z * iGlow.z));
+        off -= gv * 0.18 * lg;
+    }
+    // Onda en la superficie: dobla el fondo a su paso y la pendiente del anillo coge la luz.
+    float ring = 0.0; float slope = 0.0;
+    if (iDrop.w > 0.001) {
+        float2 dv = p - iDrop.xy;
+        float r = length(dv);
+        float2 dir = dv / max(r, 1.0);
+        float q = (r - iDrop.z) / iDropW; float q2 = q + 2.1;
+        float e1 = exp(-q * q); float e2 = 0.45 * exp(-q2 * q2);
+        ring = iDrop.w * (e1 + e2);
+        slope = iDrop.w * 2.33 * (q * e1 + q2 * e2) * dot(dir, iLight);
+        off += dir * iRefract * 1.3 * iDrop.w * (e1 - e2);
+    }
+
+    half3 c = half3(content.eval(p + off * (1.0 + iChroma)).r,
+                    content.eval(p + off).g,
+                    content.eval(p + off * (1.0 - iChroma)).b);
+
+    if (iDim > 0.0) {
+        half lum = dot(c, half3(0.2126, 0.7152, 0.0722));
+        c = max(mix(half3(lum), c, half(1.0 + iDim)), half3(0.0)) * half(1.0 - iDim);
+    }
+
+    // Tinte esmerilado (blanco en claro, ahumado en oscuro).
+    half3 tintCol = mix(half3(1.0), half3(0.06, 0.07, 0.11), half(iDark));
+    c = mix(c, tintCol, half(iTint));
+
+    half3 rimCol = half3(1.0);
+    if (iSpace.x > 0.5) {
+        // Cristal espacial: sin color propio, un poco más oscuro para que se vean sus dos capas de estrellas.
+        c = c * half(mix(0.97, 0.87, iDark)) + half3(0.0, 0.0, 0.006);
+        float calm = smoothstep(2.0, 9.0, -d / iDp);
+        c += (stars(p, 30.0 * iDp, 0.12, 3.0) * 0.42 + stars(p, 104.0 * iDp, 0.09, 71.0) * 0.80) * half(calm);
+        rimCol = mix(half3(0.86, 0.98, 1.06), half3(1.06, 0.92, 1.04), half(0.5 + 0.5 * n.x));
+    }
+
+    // Borde iluminado: fuerte del lado que mira a la luz, tenue del opuesto.
+    float facing = dot(n, iLight);
+    float spec = pow(max(facing, 0.0), 2.5);
+    float back = pow(max(-facing, 0.0), 2.5) * 0.45;
+    float rimLine = 1.0 - smoothstep(0.0, 2.2, -d);
+    float rim = rimLine * (0.22 + 0.78 * (spec + back));
+    float glow = edge * edge * (0.05 + 0.20 * spec);
+    c += rimCol * half(rim * mix(0.85, 0.65, iDark) + glow);
+    // Un destello que corre por el borde con la luz.
+    if (iSpace.x > 0.5) {
+        c += half3(rimLine * pow(max(facing, 0.0), 40.0) * 0.6);
+    }
+
+    // Luz inmersiva local: un punto de luz (p. ej. el icono arrastrado) que
+    // ilumina el interior y enciende el borde más cercano.
+    if (iGlow.w > 0.001) {
+        float2 gv = p - iGlow.xy;
+        float g = iGlow.w * exp(-dot(gv, gv) / (iGlow.z * iGlow.z));
+        float2 toLight = -gv / max(length(gv), 0.0001);
+        float face = max(dot(n, toLight), 0.0);
+        half3 lightCol = mix(half3(0.80, 0.92, 1.0), half3(0.55, 0.75, 1.0), half(iDark));
+        c += lightCol * half(g * 0.45);
+        c += half3(rimLine * g * (0.6 + 1.4 * face));
+        c += half3(edge * edge * g * 0.35 * face);
+    }
+
+    c += half3(0.13 * ring + 0.50 * slope);
+
+    c = clamp(c, half3(0.0), half3(1.0));
+    half a = half(inside);
+    half4 glass = half4(c * a, a);
+    return glass + half4(0.0, 0.0, 0.0, half(sh)) * (1.0 - a);
+}
+"""
+
+    /** GLASS para una sola superficie: misma imagen, una distancia por punto en lugar de ocho. */
+    val GLASS_ONE: String by lazy {
+        val sb = StringBuilder()
+        for (line in GLASS.lineSequence()) if (!line.startsWith("    d = smin(d, sdRR(")) sb.append(line).append('\n')
+        sb.toString()
+    }
+
+    /** GLASS para dos superficies que se funden: la carpeta que se abre y el icono del que sale. */
+    val GLASS_TWO: String by lazy {
+        val sb = StringBuilder()
+        for (line in GLASS.lineSequence()) if (!line.startsWith("    d = smin(d, sdRR(") || "iRect1" in line) sb.append(line).append('\n')
+        sb.toString()
+    }
+
+    /**
+     * GLASS para superficies iguales colocadas en cuadrícula (las carpetas de una página): cada
+     * punto solo mide la de su celda, así que cuesta lo mismo con 2 que con 35.
+     */
+    val GLASS_GRID: String by lazy {
+        GLASS_ONE.replace("uniform float4 iRadA;", """uniform float4 iGrid;   // xy: esquina de la celda 0, zw: tamaño de celda
+uniform float2 iCells;  // columnas, filas
+uniform float2 iHalf;   // medio ancho y alto de la superficie
+uniform float4 iRowsA;  // por fila, un bit por columna ocupada
+uniform float4 iRowsB;
+uniform float4 iRadA;""").replace("    float d = sdRR(p, iRect0, iRadA.x);", """    float2 g = clamp(floor((p - iGrid.xy) / iGrid.zw), float2(0.0), iCells - 1.0);
+    float2 gc = iGrid.xy + (g + 0.5) * iGrid.zw;
+    float d = sdRR(p, float4(gc - iHalf, gc + iHalf), iRadA.x);""").replace("    float d = scene(p);", """    float2 cell = clamp(floor((p - iGrid.xy) / iGrid.zw), float2(0.0), iCells - 1.0);
+    float row = dot(iRowsA, max(1.0 - abs(float4(0.0, 1.0, 2.0, 3.0) - cell.y), float4(0.0))) +
+                dot(iRowsB, max(1.0 - abs(float4(4.0, 5.0, 6.0, 7.0) - cell.y), float4(0.0)));
+    if (mod(floor(row / exp2(cell.x) + 0.01), 2.0) < 0.5) {
+        return half4(0.0);
+    }
+    float d = scene(p);""")
+    }
+}

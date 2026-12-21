@@ -1,0 +1,17 @@
+# Builds
+relases/
+build/
+.gradle/
+*.apk
+# Signing: never in the repository
+.firma/
+*.keystore
+*.jks
+*.p12
+# Editors and systems
+.idea/
+.vscode/
+local.properties
+.DS_Store
+Thumbs.db
+__pycache__/

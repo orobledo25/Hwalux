@@ -1,0 +1,1569 @@
+package com.hwalux.launcher
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.SizeF
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowInsets
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import java.text.Collator
+import java.util.Collections
+import java.util.Comparator
+import kotlin.math.ceil
+
+/**
+ * Hwalux Launcher: launcher con cuadrícula libre, carpetas (normales o grandes),
+ * widgets y dock de cristal sobre el fondo de luz inmersiva.
+ *
+ * Seguridad: si se cierra por error dos veces en 2 minutos entra en "modo
+ * seguro" y reenvía al launcher de Huawei hasta que se vuelva a probar desde
+ * Hwalux Launcher.
+ */
+class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
+
+    private lateinit var root: FrameLayout
+    private lateinit var tilt: TiltSensor
+    private lateinit var home: HomeView
+    private lateinit var drawer: AppDrawer
+    private var drawerMode = false
+    private var needPage = true
+    private lateinit var anchor: View
+    private lateinit var widgetHost: AppWidgetHost
+    private lateinit var awm: AppWidgetManager
+    private var model: HomeModel? = null
+    /** El reloj, como widget, arriba en la primera página. */
+    val clockOnTop: Boolean get() = model?.items?.any { it is WidgetItem && it.page == 0 && it.row == 0 && it.provider.className == ClockWidget::class.java.name } == true
+    private var loading = false
+    /** Se pidió otra recarga mientras había una en curso (solo hilo principal). */
+    private var reloadPending = false
+    private var launchedApp = false
+    private var lastSpecKey = ""
+    private val createdAt = android.os.SystemClock.elapsedRealtime()
+    private var iconsChecked = false
+
+    // Widget en proceso de añadirse (permiso / configuración).
+    private var pendingWidgetId = -1
+    private var pendingProvider: ComponentName? = null
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Al actualizar una app también se avisa de que se quitó la versión vieja: esa no cuenta.
+            if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false))
+                intent.data?.schemeSpecificPart?.let { uninstalled.add(it) }
+            reload()
+        }
+    }
+    /** Paquetes desinstalados cuyo icono aún no se ha quitado del escritorio. */
+    private val uninstalled = HashSet<String>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Copia del fondo que dejaba el antiguo reloj de bloqueo.
+        Thread { java.io.File(filesDir, "lock.png").delete() }.start()
+        if (Safety.isSafeMode(this)) {
+            Toast.makeText(this, L("Hwalux Launcher está en modo seguro. Ábrelo desde sus ajustes para probarlo de nuevo.", "Hwalux Launcher is in safe mode. Open it from its settings to try it again."), Toast.LENGTH_LONG).show()
+            Safety.openStockLauncher(this)
+            finish()
+            return
+        }
+        Safety.install(this)
+        if (savedInstanceState == null && Tour.pending(this)) Tour.open(this)
+        Badges.listener = Runnable { runOnUiThread { home.invalidate() } }
+
+        window.setDecorFitsSystemWindows(false)
+        // El teclado no mueve el escritorio: el cajón sube su buscador él mismo.
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
+        window.setWindowAnimations(0)
+        awm = AppWidgetManager.getInstance(this)
+        widgetHost = SafeWidgetHost(applicationContext, WIDGET_HOST_ID)
+        WidgetGuard.rebuild = rebuildWidget
+        pendingWidgetId = savedInstanceState?.getInt("pw_id", -1) ?: -1
+        stackTarget = savedInstanceState?.getInt("pw_stack", -1) ?: -1
+        pendingProvider = savedInstanceState?.getString("pw_provider")?.let { s -> ComponentName.unflattenFromString(s) }
+
+        tilt = TiltSensor(this)
+        home = HomeView(this, tilt, this)
+        home.dark = Prefs.isDark(this)
+        home.applySettings(HomeSettings.load(this))
+
+        root = FrameLayout(this)
+        fast = FastRoll(this); root.addView(fast, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(home, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        drawer = AppDrawer(this, this)
+        drawer.dark = home.dark
+        home.searchGlass = { r -> drawer.searchGlass(r) }
+        drawer.overlay = { c -> home.drawLaunchOverDrawer(c) }
+        home.drawerIcon = { app, r -> drawer.iconRect(app, r) }
+        home.onWindowFrame = {
+            if (home.isLaunching != openFast) { openFast = home.isLaunching; askFast() }
+            if (drawer.launching != null) {
+                if (home.windowShown) drawer.zoom = home.homeScale else drawer.launching = null
+                drawer.invalidate()
+            }
+            RecentsGesture.frame()
+            if (!home.isLaunching) RecentsGesture.coverDone()
+        }
+        root.addView(drawer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        drawerMode = HomeSettings.load(this).drawer
+        iconShape = iconLook()
+        anchor = View(this)
+        root.addView(anchor, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            // Medidas de las barras aunque otra pantalla las oculte ahora (el reloj del bloqueo esconde la de abajo):
+            // si no, la cuadrícula se coloca sin ella y, al volver, el icono se mueve justo cuando llega la ventana.
+            val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            home.insetTop = bars.top
+            home.screenRadius = insets.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+            home.insetBottom = bars.bottom
+            barsTop = bars.top
+            drawer.insetTop = if (splitWaiting) (home.height * SPLIT_FREE).toInt() else bars.top
+            drawer.insetBottom = bars.bottom
+            val keys = insets.getInsets(WindowInsets.Type.ime()).bottom
+            drawer.keyboard(keys)
+            if (namingOf != null) { if (keys > 0) nameKeys = true else if (nameKeys) root.post { endNaming() } }
+            home.invalidate()
+            insets
+        }
+        setContentView(root)
+        current = this
+
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            when {
+                lockAway.on -> lockAway.leave()
+                namingOf != null -> endNaming()
+                drawer.isOpen -> drawer.close()
+                home.isMenuOpen -> home.dismissMenu()
+                home.isFolderOpen -> home.closeFolder()
+                else -> { home.stopResize(); home.goToPage(0) }
+            }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
+        registerReceiver(homeChanged, IntentFilter(Safety.HOME_CHANGED), Context.RECEIVER_EXPORTED)
+        lastSpecKey = specKey()
+        // Si el proceso sigue vivo, el escritorio aparece al instante con el último modelo
+        // (iconos y widgets) y se actualiza en segundo plano.
+        val c = cachedModel
+        if (c != null) { model = c; home.model = c; bindWidgetViews(c); drawer.setApps(c.allApps); home.refresh(); home.restorePage(lastPage); needPage = false }
+        reload()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("pw_id", pendingWidgetId)
+        outState.putInt("pw_stack", stackTarget)
+        pendingProvider?.let { p -> outState.putString("pw_provider", p.flattenToString()) }
+    }
+
+    private fun specKey(): String { val g = home.gridSpec; return "${g.cols}x${g.rows}x${g.clockRows}" }
+    /** Lo que se está cargando viene de una copia de seguridad. */
+    private var restored = false
+
+    private fun modeKey(): Boolean = HomeSettings.load(this).drawer
+
+    private fun reload() {
+        if (loading) { reloadPending = true; return }
+        loading = true
+        reloadPending = false
+        val revision = HomeModel.revision
+        val iconPx = home.loadIconPx
+        val spec = home.gridSpec
+        val dm = drawerMode
+        Thread {
+            val m = HomeModel(applicationContext).load(iconPx, spec, dm)
+            runOnUiThread { finishReload(m, revision) }
+        }.start()
+    }
+
+    /** Aplica lo cargado, salvo que el escritorio haya cambiado entretanto: entonces recarga. */
+    private fun finishReload(m: HomeModel, revision: Int) {
+        if (isDestroyed) return
+        // No interrumpir un arrastre ni un cambio de tamaño: esperar a que termine.
+        if (home.isEditing) { home.postDelayed({ finishReload(m, revision) }, 300L); return }
+        loading = false
+        if (HomeModel.revision != revision) { reload(); return }
+        if (restored) { restored = false; Backup.dropUnused(widgetHost, m.widgets().flatMapTo(HashSet()) { it.allIds() }) }
+        if (uninstalled.isNotEmpty()) {
+            val kept = m.allApps.mapTo(HashSet()) { it.component }
+            model?.let { old ->
+                val shown = old.dock + old.items.filterIsInstance<AppItem>().map { it.app } + old.folders().flatMap { it.apps }
+                for (a in shown) if (a.component.packageName in uninstalled && a.component !in kept) home.dissolve(a, true)
+                if (drawer.isOpen) for (a in old.allApps) if (a.component.packageName in uninstalled && a.component !in kept) drawer.dissolve(a)
+            }
+            uninstalled.clear()
+        }
+        clockToWidget(m)
+        cachedModel = m
+        model = m
+        home.model = m
+        m.save()
+        bindWidgetViews(m)
+        drawer.setApps(m.allApps)
+        home.refresh()
+        if (needPage) { needPage = false; home.restorePage(lastPage) }
+        // Marca para medir el arranque (logcat: "Fully drawn").
+        try { reportFullyDrawn() } catch (_: Throwable) { }
+        if (reloadPending) reload() else prepareInBackground(m)
+    }
+
+    /** Con el escritorio ya visible: colores de apertura y, una vez, repaso de los iconos. */
+    private fun prepareInBackground(m: HomeModel) {
+        val night = isNight
+        val apps = ArrayList<AppInfo>(m.dock)
+        for (a in m.allApps) if (!m.dock.contains(a)) apps.add(a)
+        val ctx = applicationContext
+        val check = !iconsChecked
+        iconsChecked = true
+        Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            LaunchColors.prepare(ctx, apps, night)
+            if (check && IconStore.revalidate(ctx, createdAt)) runOnUiThread { if (!isDestroyed) reload() }
+        }.start()
+    }
+
+    /**
+     * El reloj de la primera página pasa a ser un widget, en el mismo sitio y del mismo tamaño. Si el
+     * sistema no deja ponerlo sin preguntar, se queda dibujado como antes.
+     */
+    private fun clockToWidget(m: HomeModel) {
+        val g = home.gridSpec
+        if (g.clockRows == 0 || clockTried) return
+        clockTried = true
+        val cn = ComponentName(this, ClockWidget::class.java)
+        val id = widgetHost.allocateAppWidgetId()
+        if (!try { awm.bindAppWidgetIdIfAllowed(id, cn) } catch (_: Throwable) { false }) {
+            try { widgetHost.deleteAppWidgetId(id) } catch (_: Throwable) { }
+            return
+        }
+        m.items.add(0, WidgetItem(id, cn, g.cols, g.clockRows).apply { page = 0; col = 0; row = 0 })
+        HomeSettings.putBool(this, "clock", false)
+        home.applySettings(HomeSettings.load(this))
+        lastSpecKey = specKey()
+        m.normalize(home.gridSpec)
+        m.save()
+    }
+    private var clockTried = false
+
+    private fun bindWidgetViews(m: HomeModel) {
+        val keep = HashSet<Int>()
+        for (w in m.widgets()) for (id in w.allIds()) {
+            keep.add(id)
+            if (!home.rebindWidget(w, id)) createWidgetView(w, id)
+        }
+        for (id in home.widgetIds()) if (!keep.contains(id)) home.removeWidgetView(id)
+    }
+
+    override fun recreateWidget(id: Int) = rebuildWidget(id)
+
+    private val rebuildWidget: (Int) -> Unit = { id ->
+        val w = model?.widgets()?.firstOrNull { it.allIds().contains(id) }
+        if (w != null && !isDestroyed) { createWidgetView(w, id); home.refresh() }
+    }
+
+    private fun createWidgetView(w: WidgetItem, id: Int = w.widgetId) {
+        val info = awm.getAppWidgetInfo(id) ?: return
+        try {
+            val v = widgetHost.createView(applicationContext, id, info)
+            home.setWidgetView(w, id, v)
+        } catch (_: Throwable) {
+            home.setWidgetView(w, id, WidgetGuard.errorView(this))
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (LockActivity.backFromCamera(this)) return
+        splitAt = 0L
+        // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
+        // nos quedamos en la página desde la que se abrió.
+        // Inicio pulsado desde otra pantalla (app, Información de la app, ajustes…): volvemos
+        // a la página donde estabas. Solo si ya estabas en el escritorio va a la página 1.
+        // (Estando delante, Android pausa la actividad justo antes de llamar aquí: cuenta si llegó a pararse.)
+        if (launchedApp || away || RecentsGesture.browsing) return
+        if (lockAway.on) { lockAway.leave(); return }
+        endNaming(); addSheet?.close()
+        val menu = home.isMenuOpen
+        if (menu) home.dismissMenu()
+        when {
+            drawer.isOpen -> drawer.close()
+            home.isFolderOpen -> home.closeFolder()
+            !menu -> { home.stopResize(); home.goToPage(0) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Al volver de una app, los widgets se actualizan después de la animación de vuelta
+        // (si no, todos se redibujan a la vez justo durante la animación).
+        // Al desbloquear, igual: primero la entrada del escritorio y luego los widgets.
+        home.removeCallbacks(stopWidgets)
+        fromLock = lockedAway && !launchedApp; lockedAway = false
+        if (launchedApp || home.held) home.postDelayed(startWidgets, 480L)
+        else if (fromLock) home.postDelayed(startWidgets, 1250L)
+        else startWidgets.run()
+        arrived = false
+        if (fromLock && LockActivity.parting) arrive()
+        if (launchedApp || home.held) {
+            if (android.os.Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    // ---------------- Gesto de subir desde la barra (lo recoge RecentsGesture) ----------------
+
+    val inFront: Boolean get() = resumedNow
+    private var shownAt = 0L
+    /** El escritorio ha estado delante en algún momento después de [t]. */
+    fun shownSince(t: Long) = shownAt >= t
+
+    /** Lo que se dibuja mientras el dedo lleva la app: el escritorio con su ventana encima; null si no se puede. */
+    /** El icono de una app, como se ve en el escritorio. */
+    fun iconOf(pkg: String, door: android.content.ComponentName?) = model?.allApps?.let { l -> l.firstOrNull { it.component == door } ?: l.firstOrNull { it.component.packageName == pkg } }?.icon
+    fun holdApp(pkg: String?, shot: android.graphics.Bitmap): View? {
+        val m = model ?: return null
+        if (resumedNow || home.width == 0 || home.isMenuOpen) return null
+        if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
+        home.hold(pkg, shot, m.allApps)
+        if (drawer.isOpen) drawer.launching = home.windowApp
+        return root
+    }
+    fun dragApp(dx: Float, up: Float) = home.dragHeld(dx, up)
+    fun releaseApp(vx: Float, vy: Float) = home.releaseHeld(vx, vy)
+    fun cancelApp(done: Runnable) = home.cancelHeld(done)
+    fun dropApp() = home.dropHeld()
+    /** Hacia la vista de recientes: la ventana va a su tarjeta; luego el escritorio se desvanece y ella no. */
+    fun cardApp(centered: Boolean, response: Float = 0.36f) = home.toCard(centered, response)
+    fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate() }
+    fun drawApart(c: android.graphics.Canvas) = home.drawApart(c)
+    /** Hacia las recientes desde el escritorio: lo que dibuja el escenario mientras llegan, y cuánto se aleja el escritorio. */
+    val homeRoot: View get() = root
+    fun windowHole(out: RectF) = home.windowHole(out)
+    val windowRadius: Float get() = home.windowRadius
+    fun windowGone() = home.windowGone()
+    val barHeight: Int get() = home.insetTop
+    val lifted: Float get() = home.lift
+    fun liftHome(p: Float) = home.liftTo(p)
+    fun dropLift() = home.liftDone()
+    fun dropToHome() { if (home.held && home.windowStill) { launchedApp = false; home.playReturn() } }
+
+    private val recentRow = Runnable { if (!drawer.isOpen) drawer.refreshRecent() }
+
+    /**
+     * EMUI puede apagar el servicio de accesibilidad al reiniciar o al actualizarse. Si estaba encendido y no lo apagó la persona,
+     * se avisa una vez por arranque.
+     */
+    private val serviceCheck = Runnable {
+        if (!resumedNow || isFinishing || Tour.pending(this) || !Edition.huawei) return@Runnable
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        if (!sp.getBoolean(RecentsGesture.EXPECTED, false) || RecentsGesture.isOn(this)) return@Runnable
+        val boot = try { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT) } catch (_: Throwable) { 0 }
+        if (sp.getInt("service_warned", -1) == boot) return@Runnable
+        sp.edit().putInt("service_warned", boot).apply()
+        GlassConfirm.show(this, home.dark, L("El servicio de Hwalux se apagó", "Hwalux’s service is off"),
+            L("Estaba encendido y el teléfono lo apagó, quizá al reiniciar. Sin él no funcionan el gesto de la barra, las apps recientes del cajón ni lo demás que lo usa (reloj del bloqueo, doble toque, cápsula de música).\n\nEnciéndelo en Accesibilidad → Apps instaladas → Hwalux Launcher. No lee textos ni lo que escribes.",
+              "It was on and the phone turned it off, maybe on restart. Without it the bar gesture, the recent apps in the drawer and everything else that uses it (lock clock, double tap, music capsule) don’t work.\n\nTurn it on in Accessibility → Installed apps → Hwalux Launcher. It doesn’t read text or what you type."),
+            L("Ir a Accesibilidad", "Go to Accessibility"), false,
+            other = L("No volver a avisar", "Don’t remind me") to { sp.edit().putBoolean(RecentsGesture.EXPECTED, false).apply() }) {
+            try { RecentsGesture.openSettings(this) } catch (_: Throwable) { }
+        }
+    }
+
+    private val startWidgets = Runnable { try { widgetHost.startListening() } catch (_: Throwable) { } }
+
+    private val stopWidgets = Runnable { try { widgetHost.stopListening() } catch (_: Throwable) { } }
+    override fun onStop() {
+        away = true; splitAt = 0L
+        lockAway.drop()
+        lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
+            getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        home.removeCallbacks(notCovered)
+        if (aside) { aside = false; home.stepBack() }
+        else if (leftFrom >= 0 && !launchedApp && !lockedAway) { home.openedFrom(leftFrom, windowColor(null)); launchedApp = home.windowShown }
+        leftFrom = -1
+        home.removeCallbacks(startWidgets); home.removeCallbacks(stopWidgets)
+        // La app ya nos tapa, pero su ventana aún crece en el escenario: soltar los widgets espera a que acabe.
+        if (home.isLaunching) home.postDelayed(stopWidgets, 750L) else stopWidgets.run()
+        super.onStop()
+    }
+
+    private var resumedNow = false
+    /** Otra pantalla nos tapó del todo desde la última vez que estuvimos delante. */
+    private var away = false
+    /** Nos tapó el bloqueo (no otra app), y se acaba de volver de él. */
+    private var lockedAway = false
+    /** El reloj del bloqueo se está desvaneciendo encima: el escritorio ya ha empezado a salir, aún sin ser lo de delante. */
+    private var arrived = false
+    private fun arrive() {
+        arrived = true
+        fast.roll(true); home.removeCallbacks(calm); home.postDelayed(calm, 1500L)
+        val held = home.holdRise()
+        LockActivity.homeComing()
+        waitedFrom = SystemClock.uptimeMillis(); litAfter = if (waitedFrom - leftAt < 1200L) 340L else 120L
+        val meet = object : Runnable {
+            override fun run() {
+                // Con la huella directa el panel aún se está encendiendo: que no empiece sin que se vea.
+                val waited = SystemClock.uptimeMillis() - waitedFrom
+                if (LockActivity.quick && waited < 400L && !(display?.state == android.view.Display.STATE_ON && waited > litAfter)) { home.postDelayed(this, 16L); return }
+                // Si entretanto se abrió una app (un aviso tocado en el reloj) y ya está volviendo, la entrada y la luz
+                // del desbloqueo se quedaron sin su momento: aquí cruzarían la pantalla al terminar la vuelta.
+                if (held && !home.returning) { home.playRise(); if (waveOn) home.playWave() }
+                LockActivity.homeDrawn()
+            }
+        }
+        home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                home.viewTreeObserver.removeOnPreDrawListener(this)
+                // Con el primer cuadro hecho empiezan los dos a la vez. El margen es para el sistema: al enseñar el escritorio
+                // pone un momento su fondo casi blanco, y el reloj aún tiene que taparlo del todo.
+                home.viewTreeObserver.registerFrameCommitCallback { home.postDelayed(meet, 40L) }
+                return true
+            }
+        })
+        home.invalidate()
+    }
+    private var fromLock = false
+    /** Con la huella el escritorio está listo unas décimas antes de que el panel se encienda: la luz espera a que se vea. */
+    private var waitedFrom = 0L
+    /** Bloquear y desbloquear enseguida: el panel aún se estaba apagando y tarda más en volver (unos 370 ms frente a 90). */
+    private var litAfter = 120L
+    private lateinit var fast: FastRoll
+    private val calm = Runnable { fast.roll(false) }
+    private val whenLit = object : Runnable {
+        override fun run() {
+            if (!resumedNow) return
+            val waited = SystemClock.uptimeMillis() - waitedFrom
+            val lit = display?.state == android.view.Display.STATE_ON && waited > litAfter
+            if (home.returning) return
+            if (lit || waited > 400L) { home.playRise(); if (waveOn) home.playWave() } else home.postDelayed(this, 16L)
+        }
+    }
+    private val waveOn: Boolean get() = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("unlock_wave", true)
+
+    /** Forma y origen de los iconos con los que se cargó el escritorio. */
+    private var iconShape = ""
+    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}"
+
+    /** Barras del sistema: 0 integradas (transparentes), 1 translúcidas (bandera de EMUI), 2 del sistema. */
+    private fun applySystemBars() {
+        val ink = home.darkInk
+        if (drawer.dark == ink) drawer.dark = !ink
+        SystemBars.apply(this, home.dark, !ink)
+        // La barra de abajo no se ve en el escritorio, solo dentro de las apps. El sitio que ocupa se sigue respetando.
+        val hide = RecentsGesture.leads(this) && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("nav_hide_home", true)
+        if (hide != barHidden) window.insetsController?.let { c ->
+            barHidden = hide
+            c.systemBarsBehavior = if (hide) android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE else android.view.WindowInsetsController.BEHAVIOR_DEFAULT
+            if (hide) c.hide(WindowInsets.Type.navigationBars()) else c.show(WindowInsets.Type.navigationBars())
+        }
+    }
+    private var barHidden = false
+    /** El servicio que lleva el gesto se encendió o se apagó: la barra se oculta o vuelve. */
+    fun serviceChanged() { if (resumedNow) applySystemBars() }
+
+    private val warmUp = object : Runnable {
+        override fun run() {
+            if (!resumedNow) return
+            if (!home.isIdle || drawer.isOpen) { home.postDelayed(this, 700); return }
+            warmed = true
+            home.warmUp(); drawer.prewarm()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        home.removeCallbacks(warmUp); if (!warmed) home.postDelayed(warmUp, 700)
+        resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
+        home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
+        home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
+        wasHome = Safety.isHome(this)
+        home.removeCallbacks(notCovered); leftFrom = -1
+        if (aside) { aside = false; launchedApp = false }
+        home.dark = Prefs.isDark(this)
+        home.palette = Palettes.index(this)
+        val hs = HomeSettings.load(this)
+        home.applySettings(hs)
+        home.badgesOn = Badges.enabled(this)
+        Badges.ensureConnected(this)
+        applySystemBars()
+        val sc = when (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("anim_speed", 1)) { 0 -> 1f; 2 -> 0.6f; else -> 0.75f }
+        home.animScale = sc; drawer.animScale = sc
+        home.pageFx = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("page_fx", 0)
+        drawer.iconPx = home.iconPx
+        drawer.cols = hs.cols
+        val dp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        drawer.searchBelow = dp.getInt("drawer_search", 1) == 1
+        drawer.keyboardFirst = dp.getInt("drawer_keyboard", 0) == 1
+        drawer.suggest = dp.getBoolean("drawer_suggest", true)
+        val way = HomeSettings.drawerWay(dp); home.drawerUp = way != 1; home.drawerDown = way != 0; home.hasDrawer = drawerMode
+        drawer.recent = dp.getBoolean("drawer_recent", true)
+        // Después de la vuelta al escritorio: rehacer la lista en plena animación daría un tirón.
+        home.removeCallbacks(recentRow); home.postDelayed(recentRow, 900L)
+        home.removeCallbacks(serviceCheck); home.postDelayed(serviceCheck, 2500L)
+        val shape = iconLook()
+        if (hs.drawer != drawerMode || shape != iconShape) {
+            if (shape != iconShape && iconShape.isNotEmpty()) cachedModel = null
+            drawerMode = hs.drawer; home.hasDrawer = hs.drawer; iconShape = shape; reload()
+        }
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        if (HomeModel(this).takeRestored()) {
+            sp.edit().remove("reset_layout").remove("suggest_layout").commit()
+            cachedModel = null; restored = true
+            wallVer = -2L
+            lastSpecKey = specKey()
+            reload()
+        } else if (sp.getBoolean("reset_layout", false) || sp.getBoolean("suggest_layout", false)) {
+            sp.edit().remove("reset_layout").remove("suggest_layout").commit()
+            cachedModel = null
+            HomeModel(this).resetLayout()
+            lastSpecKey = specKey()
+            reload()
+        } else {
+            val key = specKey()
+            if (key != lastSpecKey) {
+                lastSpecKey = key
+                val m = model
+                clockTried = false
+                if (m != null) { m.normalize(home.gridSpec); m.save(); clockToWidget(m); bindWidgetViews(m); home.refresh() }
+            }
+        }
+        if (sp.getBoolean("ask_organize", false)) {
+            sp.edit().remove("ask_organize").apply()
+            home.post { organizeApps() }
+        }
+        home.paused = false
+        home.palette = Palettes.index(this)
+        syncWallpaper()
+        home.weather = Weather.current(this)
+        // Cuando ya se ha visto la vuelta al escritorio: leer el pronóstico y rehacer el widget daba un tirón en plena animación.
+        home.removeCallbacks(weatherTick); home.postDelayed(weatherTick, 1800L)
+        // La primera vez, pedir la ubicación aproximada para el clima (se puede usar ciudad manual).
+        val wp = getSharedPreferences(Weather.FILE, MODE_PRIVATE)
+        if (!Tour.pending(this) && Weather.enabled(this) && !Weather.manual(this) && !Weather.hasPermission(this) && !wp.getBoolean("asked", false)) {
+            wp.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOC)
+        }
+        // Desde la vista de recientes la app ya no está a pantalla completa: solo se acerca el escritorio.
+        val fromRecents = RecentsGesture.browsing
+        RecentsGesture.homeShown(home.held)
+        if (home.held) {
+            // La ventana ya viene de camino, dibujada por el gesto: aquí solo se toma el relevo.
+            launchedApp = false
+            takeOver()
+        } else if (launchedApp || fromRecents) {
+            launchedApp = false
+            // Se vuelve al cajón, a su icono; tras un buen rato fuera, al escritorio.
+            if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
+            home.playReturn(!fromRecents)
+        } else if (arrived) {
+            // Ya está saliendo, bajo el reloj del bloqueo.
+        } else if (fromLock) { if (home.holdRise()) { fast.roll(true); home.removeCallbacks(calm); home.postDelayed(calm, 1500L); waitedFrom = SystemClock.uptimeMillis(); litAfter = if (waitedFrom - leftAt < 1200L) 340L else 120L; whenLit.run() } else home.playReturn(false) }
+        fromLock = false
+        PowerSave.watch(this) { if (home.saver) tilt.stop() else tilt.start(); home.invalidate() }
+        if (!home.saver) tilt.start()
+        home.invalidate()
+    }
+
+    /**
+     * El gesto sigue dibujando la vuelta en su ventana mientras el sistema reserva la memoria de esta, en otro
+     * hilo. Pintar antes de que acabe deja parados a los dos: tras la cámara eran hasta 150 ms, en plena animación.
+     */
+    private fun takeOver() {
+        val tree = home.viewTreeObserver
+        tree.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            private var since = 0L
+            override fun onPreDraw(): Boolean {
+                val now = SystemClock.uptimeMillis()
+                if (since == 0L) since = now
+                if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
+                home.viewTreeObserver.removeOnPreDrawListener(this)
+                home.viewTreeObserver.registerFrameCommitCallback { home.post { RecentsGesture.homeDrawn() } }
+                return true
+            }
+        })
+    }
+
+    private var wallVer = -1L
+
+    /** Carga la foto de fondo si cambió (o vuelve a la luz inmersiva). */
+    private fun syncWallpaper(done: (() -> Unit)? = null) {
+        home.roam = Wallpaper.roams(this)
+        home.removeCallbacks(pushWall); if (Wallpaper.stale(this)) home.postDelayed(pushWall, 1600L)
+        if (Wallpaper.mode(this) == Wallpaper.MODE_LIGHT) { wallVer = -1L; home.photo = null; applySystemBars(); done?.invoke(); return }
+        val v = Wallpaper.version(this)
+        if (v == wallVer && home.photo != null) { done?.invoke(); return }
+        wallVer = v
+        val scene = Wallpaper.mode(this) == Wallpaper.MODE_SCENE
+        if (!scene) Wallpaper.takeReady(v)?.let { b -> Wallpaper.share(v, b); home.made = false; home.photo = b; applySystemBars(); done?.invoke(); return }
+        Thread {
+            val b = Wallpaper.picture(applicationContext); Wallpaper.share(v, b)
+            // Si mientras tanto se eligió otro, este ya no vale.
+            runOnUiThread { if (wallVer != v) return@runOnUiThread; home.made = scene; home.photo = b; applySystemBars(); done?.invoke() }
+        }.start()
+    }
+
+    private val recolor = Runnable { syncWallpaper() }
+
+    /** El principal es también el que el teléfono enseña detrás de las apps recientes: se le da cuando ya no se mueve nada. */
+    private val pushWall = object : Runnable {
+        override fun run() {
+            if (!resumedNow) return
+            if (home.held) { home.postDelayed(this, 800L); return }
+            Thread { Wallpaper.push(applicationContext) }.start()
+        }
+    }
+
+    private fun chooseWallpaper(x: Float, y: Float) {
+        val list = ArrayList<HomeView.MenuEntry>()
+        list.add(e(1, L("Colores de la luz…", "Light colors…")))
+        list.add(e(5, L("Fondos de cristal…", "Glass wallpapers…")))
+        list.add(e(2, L("Elegir una foto…", "Choose a photo…")))
+        if (Wallpaper.mode(this) == Wallpaper.MODE_PHOTO) list.add(e(6, L("Encuadrar la foto…", "Frame the photo…")))
+        list.add(e(3, L("Fondo del bloqueo…", "Lock screen wallpaper…")))
+        menu(x, y, L("Fondo de pantalla", "Wallpaper"), list) { id ->
+            when (id) {
+                1 -> PalettePicker.show(this, home.dark, Palettes.index(this), { home.invalidate(); applySystemBars(); home.removeCallbacks(recolor); home.postDelayed(recolor, 160L) }) { i ->
+                    Palettes.setIndex(this, i); home.palette = i
+                    // Un fondo de cristal se queda y toma los colores nuevos.
+                    if (Wallpaper.mode(this) != Wallpaper.MODE_SCENE) Wallpaper.setMode(this, Wallpaper.MODE_LIGHT); syncWallpaper()
+                }
+                5 -> PalettePicker.scenes(this, home.dark) { i -> if (i < 0) Wallpaper.setMode(this, Wallpaper.MODE_LIGHT) else Wallpaper.setScene(this, i); syncWallpaper() }
+                2 -> pickPhoto()
+                6 -> FramingActivity.start(this, null, REQ_FRAME)
+                3 -> startSafely(Intent(this, HomeSettingsActivity::class.java).putExtra(HomeSettingsActivity.LOCK_WALL, true))
+            }
+        }
+    }
+
+    private fun pickPhoto() {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent.createChooser(i, L("Elige una foto", "Choose a photo")), REQ_PHOTO)
+        } catch (_: Throwable) { toast(L("No hay galería disponible", "No gallery available")) }
+    }
+
+    private val weatherTick = object : Runnable {
+        override fun run() {
+            home.removeCallbacks(this)
+            // Sin el escritorio delante el teléfono no da la ubicación; al volver se ejecuta de nuevo.
+            if (!resumedNow) return
+            Weather.refreshIfNeeded(this@HomeActivity, Runnable {
+                runOnUiThread { home.weather = Weather.current(this@HomeActivity); home.invalidate() }
+            })
+            WeatherWidget.update(this@HomeActivity)
+            home.postDelayed(this, 15 * 60 * 1000L)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOC) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
+                weatherTick.run()
+            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Bloqueo y clima", "No location: choose your city in Settings → Lock & weather"))
+        }
+    }
+
+    /** Cuándo se salió del escritorio por última vez. */
+    private var leftAt = 0L
+    private val TAKE_OVER_MS = 60L
+    private val DRAWER_KEEP_MS = 10 * 60 * 1000L
+
+    // ---------------- Apps abiertas desde un widget ----------------
+
+    /** Acaban de tocar un widget: lo que se abra ahora es suyo. */
+    val widgetTapped: Boolean get() = resumedNow && home.tappedWidget(TAP_MS) >= 0
+
+    /** Un widget quiere abrir algo: sale de él con la misma animación que un icono. False si debe abrirse sin más. */
+    fun openFromWidget(pkg: String?, options: Bundle?, send: (Bundle?) -> Unit): Boolean {
+        if (!widgetTapped || home.isLaunching || splitOpen || drawer.isOpen || home.isMenuOpen) return false
+        if (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1) return false
+        // El clima nuestro abre la app del tiempo de Huawei: cuál es se sabrá al verla.
+        val app = if (pkg == packageName) null else pkg
+        // Sin datos, el clima abre nuestros ajustes: su mismo color de partida.
+        val color = if (pkg == packageName && Weather.current(this) == null) 0xFF8CA8FA.toInt() else windowColor(app)
+        home.playWidget(home.tappedWidget(TAP_MS), app, color, Runnable {
+            try {
+                val o = Bundle(); if (options != null) o.putAll(options)
+                o.putAll(ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+                send(o)
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+                launchedApp = true
+                home.removeCallbacks(neverOpened); home.postDelayed(neverOpened, 3000)
+            } catch (t: Throwable) {
+                android.util.Log.w("Hwalux", "El widget no pudo abrir", t)
+                home.cancelLaunch()
+                toast(L("No se pudo abrir", "Couldn’t open it"))
+            }
+        })
+        return true
+    }
+
+    private fun windowColor(pkg: String?): Int =
+        model?.allApps?.firstOrNull { it.component.packageName == pkg }?.let { LaunchColors.known(it, isNight) }
+            ?: if (isNight) 0xFF121316.toInt() else Color.WHITE
+
+    /** Lo que se ve delante, según el servicio del gesto. */
+    fun appInFront(pkg: String) = home.appInFront(pkg)
+    /** La app que se abrió desde aquí después de [since]; null si no fue así. */
+    fun opening(since: Long): String? = if (launchedApp && leftAt > since) home.windowPkg else null
+    /** Para el desbloqueo: las cifras del reloj del escritorio en pantalla, y cuánto se ve mientras llega la hora del bloqueo. */
+    fun clockDigits(out: android.graphics.RectF, fits: (Int, Int) -> Boolean = { _, _ -> true }) = home.clockDigits(out, fits)
+    fun holdClock(a: Float) = home.holdClock(a)
+
+    /** Widget que se tocó justo antes de que algo nos pausara, sin haberlo abierto nosotros. */
+    private var leftFrom = -1
+    /** Lo que se abrió no nos tapa: la ventana ya se recogió. */
+    private var aside = false
+    private val notCovered = Runnable {
+        if (launchedApp && !resumedNow && !away && home.windowShown) { aside = true; home.stepAside() }
+    }
+
+    // ---------------- ¿Seguimos siendo el launcher? ----------------
+
+    private var wasHome = false
+    private val homeChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { if (!resumedNow) leaveIfReplaced() }
+    }
+
+    /** Otro launcher ocupa nuestro lugar: este escritorio se cierra, o el sistema pasaría por los dos. */
+    fun leaveIfReplaced() {
+        if (!wasHome || isFinishing || Safety.isHome(this)) return
+        wasHome = false
+        finishAndRemoveTask()
+    }
+
+    /**
+     * Última defensa: el escritorio está delante y la ventana de una app (su color o su imagen) sigue
+     * llenando la pantalla, quieta. Pasara lo que pasara, se recoge, y queda anotado para buscar la causa.
+     */
+    /** Recién vuelto al escritorio, con la ventana de la app parada encima y sin abrirse nada: sobra. */
+    private val uncover = Runnable {
+        if (resumedNow && !launchedApp && home.windowStill) {
+            note("tapado")
+            drawer.launching = null; home.playReturn()
+        }
+    }
+    /** Lo último que se atascó, para saber luego por qué. Sin datos de la persona. */
+    fun note(what: String) {
+        val s = "${System.currentTimeMillis()} $what resumed=$resumedNow launched=$launchedApp aside=$aside ${home.windowState()}"
+        android.util.Log.w("Hwalux", s)
+        getSharedPreferences("diag", MODE_PRIVATE).edit().putString("stuck", s).apply()
+    }
+
+    private val unstick = object : Runnable {
+        private var seen = 0
+        override fun run() {
+            if (!resumedNow) { seen = 0; return }
+            seen = if (home.windowStill) seen + 1 else 0
+            if (seen >= 3) {
+                seen = 0
+                val what = "${System.currentTimeMillis()} launched=$launchedApp aside=$aside ${home.windowState()}"
+                android.util.Log.w("Hwalux", "Ventana atascada: $what")
+                getSharedPreferences("diag", MODE_PRIVATE).edit().putString("stuck", what).apply()
+                launchedApp = false; aside = false; drawer.launching = null
+                home.playReturn()
+            }
+            home.postDelayed(this, 1200L)
+        }
+    }
+
+    /** Si la app pedida nunca llega a aparecer, no quedarse con la pantalla de su color. */
+    private val neverOpened = Runnable {
+        if (launchedApp && resumedNow) { launchedApp = false; home.playReturn() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Con la ventana delante no hay nada encima; sin ella y aún a la vista, sí.
+        home.underWindow = !hasFocus && !isFinishing
+    }
+
+    /**
+     * EMUI destruye su vista de recientes al apagar la pantalla. La primera vez que se vuelve a pedir desde el escritorio, la crea y
+     * ella misma se manda al fondo antes de enseñarse (medido: 44 ms, siempre); el sistema deja entonces oculto casi siempre también
+     * el escritorio, que sigue «delante» sin ventana: pantalla negra, y ni Inicio la arregla. Aquí se nota porque dejamos de ser los de
+     * arriba y volvemos a serlo enseguida sin pausa (medido: de 34 a 61 ms): abrir cualquier otra cosa sí nos pausa. Pedir las
+     * recientes otra vez, ya creadas, las enseña bien.
+     */
+    private var underAt = 0L
+    private var darkTries = 0
+    override fun onTopResumedActivityChanged(top: Boolean) {
+        super.onTopResumedActivityChanged(top)
+        val now = SystemClock.uptimeMillis()
+        if (!top) { underAt = now; return }
+        if (!resumedNow || underAt == 0L || now - underAt > 250L) return
+        underAt = 0L
+        darkTries = 0; home.removeCallbacks(relight); home.postDelayed(relight, 60L)
+    }
+    private val relight = object : Runnable {
+        override fun run() {
+            if (!resumedNow || darkTries > 0 && hasWindowFocus()) return
+            if (!getSystemService(android.os.PowerManager::class.java).isInteractive || getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+            darkTries++
+            val focus = hasWindowFocus(); val asked = RecentsGesture.openRecents()
+            note("recientes otra vez=$asked foco=$focus")
+            // Si se enseñan, esto queda en pausa y no se repite.
+            if (darkTries < 5) home.postDelayed(this, if (asked) 900L else 250L)
+        }
+    }
+
+    override fun onPause() {
+        // Pulsar Inicio en el propio escritorio también quita y devuelve el mando, pero pasando por aquí, a veces en el mismo milisegundo.
+        home.removeCallbacks(relight); underAt = 0L
+        resumedNow = false; leftAt = SystemClock.uptimeMillis()
+        lockAway.paused()
+        endNaming()
+        home.removeCallbacks(neverOpened); home.removeCallbacks(unstick); home.removeCallbacks(uncover)
+        leftFrom = if (launchedApp) -1 else home.tappedWidget(TAP_MS)
+        if (launchedApp) home.postDelayed(notCovered, 900L)
+        lastPage = home.currentPageIndex
+        home.removeCallbacks(weatherTick)
+        home.paused = true
+        if (!LockActivity.parting) { home.endRise(); calm.run() }
+        tilt.stop(); PowerSave.unwatch(this)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        addSheet?.close()
+        try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
+        try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
+        Badges.listener = null
+        if (WidgetGuard.rebuild === rebuildWidget) WidgetGuard.rebuild = null
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    // ---------------- HomeView.Host ----------------
+
+    override fun launch(app: AppInfo, bounds: RectF) = launch(app, bounds, false)
+
+    private fun launch(app: AppInfo, bounds: RectF, fromDrawer: Boolean) {
+        if (home.isLaunching) return
+        if (splitOpen) {
+            if (fromDrawer) drawer.close(false)
+            openWindowed(app, WINDOW_SPLIT_LOW)
+            return
+        }
+        Usage.record(this, app.key)
+        val useSystem = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1
+
+        if (useSystem) {
+            if (fromDrawer) drawer.close(false)
+            startApp(app, bounds, true)
+        } else {
+            // EMUI ignora las animaciones personalizadas de launchers de terceros, así que
+            // la dibujamos nosotros (con el fondo real de la app) y abrimos sin animación. La app
+            // se pide a mitad del crecimiento: mientras arranca, la animación termina.
+            if (fromDrawer) { if (drawer.isFullyOpen) drawer.launching = app else drawer.close(false) }
+            // Con el servicio encendido, el crecimiento se dibuja por encima de todo y la app se pide ya: carga mientras tanto.
+            val go = Runnable { startApp(app, bounds, false) }
+            val early = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("open_early", true) && RecentsGesture.cover(this, go)
+            home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) Runnable { } else go)
+        }
+    }
+
+    private val isNight: Boolean get() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun startApp(app: AppInfo, bounds: RectF, systemAnim: Boolean) {
+        val r = Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(app.component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (!systemAnim) intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        intent.sourceBounds = r
+        val opts = if (systemAnim) ActivityOptions.makeScaleUpAnimation(home, r.left, r.top, r.width(), r.height())
+            else ActivityOptions.makeCustomAnimation(this, 0, 0)
+        try {
+            startActivity(intent, opts.toBundle())
+            if (!systemAnim) {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+            launchedApp = true
+            home.removeCallbacks(neverOpened); home.postDelayed(neverOpened, 3000)
+        } catch (t: Throwable) {
+            home.cancelLaunch()
+            Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}"))
+        }
+    }
+
+    /**
+     * Hay una app en la mitad de arriba y el escritorio espera debajo la segunda. EMUI no avisa si se
+     * deshace la división: se da por terminada al volver a Inicio, al taparnos o si se toca arriba.
+     */
+    private var splitAt = 0L
+        set(v) { field = v; if (v == 0L && splitWaiting) endSplitWait() }
+    private val splitOpen: Boolean get() = splitAt != 0L && SystemClock.uptimeMillis() - splitAt < 60_000L
+    private var barsTop = 0
+    /** El cajón ocupa la mitad libre para elegir la segunda app. */
+    private var splitWaiting = false
+    private fun splitWait() {
+        if (splitAt == 0L || isFinishing) return
+        splitWaiting = true
+        endNaming(); if (home.isMenuOpen) home.dismissMenu(); if (home.isFolderOpen) home.closeFolder()
+        drawer.insetTop = (home.height * SPLIT_FREE).toInt()
+        drawer.banner(L("Elige la app de abajo", "Choose the bottom app"), L("Ahora no", "Not now")) { splitAt = 0L }
+        drawer.open()
+    }
+    private fun endSplitWait() {
+        splitWaiting = false
+        drawer.banner(null); drawer.insetTop = barsTop
+        if (drawer.isOpen) drawer.close()
+    }
+
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (splitAt != 0L && e.actionMasked == android.view.MotionEvent.ACTION_DOWN && e.y < home.height * 0.45f &&
+            SystemClock.uptimeMillis() - splitAt > 1500L) splitAt = 0L
+        // Tocar fuera del nombre termina de escribirlo, sin cerrar la carpeta ni abrir nada.
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val box = nameBox
+            nameTouch = namingOf != null && box != null && !(e.x >= box.left && e.x <= box.right && e.y >= box.top && e.y <= box.bottom)
+            if (nameTouch) endNaming()
+        }
+        if (nameTouch) return true
+        return super.dispatchTouchEvent(e)
+    }
+
+    /** Abre la app en ventana flotante o en la mitad de arriba; las dos las gestiona EMUI. */
+    private fun openWindowed(app: AppInfo, mode: Int) {
+        Usage.record(this, app.key)
+        splitAt = if (mode == WINDOW_SPLIT) SystemClock.uptimeMillis() else 0L
+        // La de arriba ya está puesta: abajo, en vez del escritorio cortado, la lista para elegir la otra.
+        if (mode == WINDOW_SPLIT) home.postDelayed({ splitWait() }, 450L)
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(app.component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opts = ActivityOptions.makeBasic().toBundle() ?: Bundle()
+        opts.putInt("android.activity.windowingMode", mode)
+        try { startActivity(intent, opts) } catch (_: Throwable) { Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}")) }
+    }
+
+    override fun stackRotated() { model?.save() }
+
+    override fun widgetResized(widgetId: Int, wPx: Int, hPx: Int) {
+        val d = resources.displayMetrics.density
+        // Solo avisar al widget si su tamaño cambió de verdad (cada aviso lo hace redibujarse).
+        val sp = getSharedPreferences("hwalux_widget_sizes", MODE_PRIVATE)
+        val k = "w${widgetId}"
+        val v = "${wPx}x$hPx"
+        if (sp.getString(k, null) == v) return
+        sp.edit().putString(k, v).apply()
+        try {
+            val sizes = ArrayList<SizeF>()
+            sizes.add(SizeF(wPx / d, hPx / d))
+            val opts = Bundle()
+            opts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, (wPx / d).toInt())
+            opts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, (wPx / d).toInt())
+            opts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, (hPx / d).toInt())
+            opts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, (hPx / d).toInt())
+            opts.putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes)
+            awm.updateAppWidgetOptions(widgetId, opts)
+        } catch (_: Throwable) { }
+    }
+
+    private fun menu(x: Float, y: Float, title: String?, entries: List<HomeView.MenuEntry>, onPick: (Int) -> Unit) {
+        home.showMenu(x, y, title, entries, onPick)
+    }
+
+    private fun e(id: Int, label: String, danger: Boolean = false, icon: Int = 0) = HomeView.MenuEntry(id, label, danger, icon)
+    private fun tile(id: Int, label: String, icon: Int, danger: Boolean = false) = HomeView.MenuEntry(id, label, danger, icon, true)
+
+    /** Accesos directos de la app (solo disponibles si somos el launcher predeterminado). */
+    private fun shortcutsOf(app: AppInfo): List<android.content.pm.ShortcutInfo> {
+        return try {
+            val la = getSystemService(android.content.pm.LauncherApps::class.java)
+            if (!la.hasShortcutHostPermission()) return emptyList()
+            val q = android.content.pm.LauncherApps.ShortcutQuery()
+                .setPackage(app.component.packageName)
+                .setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+            val all = la.getShortcuts(q, android.os.Process.myUserHandle()) ?: return emptyList()
+            val out = ArrayList<android.content.pm.ShortcutInfo>()
+            for (s in all) if (s.isEnabled && (s.activity == null || s.activity == app.component)) out.add(s)
+            out.sortWith(Comparator { a, b -> a.rank - b.rank })
+            if (out.size > 4) out.subList(0, 4) else out
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    override fun longPressApp(app: AppInfo, x: Float, y: Float) {
+        val m = model ?: return
+        val inFolder = m.folderOf(app)
+        val list = ArrayList<HomeView.MenuEntry>()
+        list.add(tile(5, L("Información", "Info"), G_INFO))
+        if (m.isInDock(app)) list.add(tile(1, L("Quitar dock", "Off dock"), G_DOCK)) else list.add(tile(2, L("Al dock", "To dock"), G_DOCK))
+        list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
+        list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
+        if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
+        val sc = shortcutsOf(app)
+        for (i in sc.indices) list.add(e(100 + i, (sc[i].shortLabel ?: sc[i].longLabel ?: "").toString(), false, G_OUT))
+        if (inFolder != null) list.add(e(4, L("Sacar de la carpeta", "Remove from folder"), false, G_OUT))
+        if (drawerMode) list.add(e(7, L("Quitar del escritorio", "Remove from home screen"), false, G_REMOVE))
+        menu(x, y, app.label, list) { id ->
+            if (id >= 100) {
+                try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, null) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
+                return@menu
+            }
+            when (id) {
+                8 -> { openWindowed(app, WINDOW_FLOAT); return@menu }
+                9 -> { openWindowed(app, WINDOW_SPLIT); return@menu }
+                1 -> m.unpinFromDock(app, home.currentPageIndex)
+                2 -> if (!m.pinToDock(app)) toast(L("El dock admite ${HomeModel.MAX_DOCK} apps", "The dock holds ${HomeModel.MAX_DOCK} apps"))
+                3 -> chooseFolder(m, app, x, y)
+                4 -> m.takeOutOfFolder(app)
+                7 -> { home.dissolve(app, false); m.removeFromDesktop(app) }
+                5 -> startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
+                6 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
+            }
+            home.refresh()
+        }
+    }
+
+    override fun longPressFolder(folder: FolderItem, x: Float, y: Float) {
+        val m = model ?: return
+        val list = ArrayList<HomeView.MenuEntry>()
+        if (folder.big) list.add(tile(4, L("Abrir", "Open"), G_FOLDER))
+        list.add(tile(1, L("Renombrar", "Rename"), G_EDIT))
+        list.add(tile(3, L("Tamaño", "Size"), G_RESIZE))
+        list.add(tile(2, L("Deshacer", "Ungroup"), G_REMOVE, true))
+        menu(x, y, folder.name, list) { id ->
+            when (id) {
+                1 -> { renameFolder(folder); return@menu }
+                2 -> m.dissolveFolder(folder)
+                3 -> home.startResize(folder)
+                4 -> { home.openFolder(folder); return@menu }
+            }
+            m.compactPages()
+            home.refresh()
+        }
+    }
+
+    // ---------------- Cajón ----------------
+
+    override fun drawerDrag(dy: Float, down: Boolean) {
+        if (model == null) return
+        drawer.dragTo(dy / (home.height * 0.45f), down)
+    }
+
+    override fun drawerRelease(open: Boolean, velocity: Float) {
+        if (!drawer.isOpen && !open) { drawer.close(false); return }
+        drawer.settle(open, velocity / (home.height * 0.45f))
+    }
+
+    /** El escritorio se desenfoca y se aleja un poco detrás del cajón de cristal. */
+    override fun openDrawer() { if (model != null && drawerMode) drawer.open() }
+    override fun drawerProgress(p: Float) { home.drawerAmt = p.coerceIn(0f, 1f) }
+
+    override fun drawerGlassMoved() = home.invalidate()
+
+    /** Sin el dedo en la pantalla el teléfono baja a 60 Hz a media animación (al cerrar con Atrás): se piden 120 a la ventana mientras dura. */
+    override fun drawerMoving(on: Boolean) {
+        drawerFast = on
+        // Dejar de pedirlos recoloca la ventana: un poco después, y no en el último cuadro de la animación.
+        home.removeCallbacks(slowDown)
+        if (on) askFast() else home.postDelayed(slowDown, 250L)
+    }
+
+    private var drawerFast = false
+    private val slowDown = Runnable { askFast() }
+    private var openFast = false
+    /** También al abrir una app: sin pedirlos, el teléfono dibujaba la apertura a 90 Hz. */
+    private fun askFast() {
+        val want = if (drawerFast || openFast) 120f else 0f
+        val lp = window.attributes
+        if (lp.preferredRefreshRate != want) { lp.preferredRefreshRate = want; window.attributes = lp }
+    }
+
+    override fun drawerClosed() { drawerProgress(0f); if (splitWaiting) { splitWaiting = false; drawer.banner(null); drawer.insetTop = barsTop } }
+
+    override fun drawerLaunch(app: AppInfo, screenRect: RectF) {
+        launch(app, screenRect, true)
+    }
+
+    override fun drawerDragStart(app: AppInfo, rawX: Float, rawY: Float) {
+        drawer.close()
+        home.startExternalDrag(app, rawX, rawY)
+    }
+
+    override fun drawerDragMove(rawX: Float, rawY: Float) = home.externalDragMove(rawX, rawY)
+
+    override fun drawerDragEnd(cancel: Boolean) = home.externalDragEnd(cancel)
+
+    override fun drawerLongPress(app: AppInfo) {
+        val m = model ?: return
+        val onDesk = m.isOnDesktop(app)
+        val opts = ArrayList<String>()
+        opts.add(if (onDesk) L("Ya está en el escritorio", "Already on the home screen") else L("Añadir al escritorio", "Add to home screen"))
+        if (Edition.huawei) { opts.add(L("Ventana flotante", "Floating window")); opts.add(L("Pantalla dividida", "Split screen")) }
+        opts.add(L("Información de la app", "App info"))
+        opts.add(L("Desinstalar", "Uninstall"))
+        GlassChoice.show(this, home.dark, app.label, opts, setOf(opts.size - 1)) { i ->
+            when (if (i > 0 && !Edition.huawei) i + 2 else i) {
+                0 -> if (!onDesk) {
+                    if (m.addToDesktop(app, home.currentPageIndex)) { toast(L("Añadida al escritorio", "Added to the home screen")); home.refresh() }
+                    else toast(L("No hay espacio", "No room"))
+                }
+                1, 2 -> { drawer.close(false); openWindowed(app, if (i == 1) WINDOW_FLOAT else WINDOW_SPLIT) }
+                3 -> startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
+                4 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
+            }
+        }
+    }
+
+    // ---------------- Nombre de carpeta, escrito en su sitio ----------------
+
+    private var nameBox: android.widget.EditText? = null
+    private var namingOf: FolderItem? = null
+    /** El teclado ya salió: cuando se vaya, se terminó de escribir. */
+    private var nameKeys = false
+    /** El toque que termina de escribir no hace nada más. */
+    private var nameTouch = false
+
+    /** Se escribe sobre la propia carpeta; si está cerrada, primero se abre. */
+    override fun renameFolder(folder: FolderItem) {
+        if (home.folderShown === folder) { startNaming(folder); return }
+        home.openFolder(folder)
+        home.postDelayed({ if (resumedNow && home.folderShown === folder) startNaming(folder) }, 320L)
+    }
+
+    private fun startNaming(f: FolderItem) {
+        if (namingOf != null) return
+        val d = resources.displayMetrics.density
+        val box = nameBox ?: android.widget.EditText(this).also { b ->
+            nameBox = b
+            b.isSingleLine = true; b.includeFontPadding = false; b.gravity = Gravity.CENTER
+            b.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            b.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            b.filters = arrayOf(android.text.InputFilter.LengthFilter(30))
+            b.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * d)
+            b.setTextColor(Color.WHITE); b.setHintTextColor(0x99FFFFFF.toInt()); b.hint = L("Nombre", "Name")
+            b.setShadowLayer(4f * d, 0f, 1f * d, 0x80000000.toInt())
+            // Una pastilla tenue, como las del cajón: se nota que se escribe sin parecer un cuadro de diálogo.
+            b.background = android.graphics.drawable.GradientDrawable().apply { setColor(0x26FFFFFF); setStroke(d.toInt().coerceAtLeast(1), 0x66FFFFFF); cornerRadius = 22f * d }
+            b.setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), (9 * d).toInt())
+            b.minWidth = (120 * d).toInt()
+            GlassWindow.tintInput(b, GlassUi(this, true))
+            b.setOnEditorActionListener { _, _, _ -> endNaming(); true }
+        }
+        box.maxWidth = home.titleRoom(f).toInt()
+        box.setText(f.name)
+        val top = home.titleLine(f) - (box.paddingTop - box.paint.ascent())
+        (box.parent as? android.view.ViewGroup)?.removeView(box)
+        root.addView(box, FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = Math.round(top) })
+        namingOf = f; nameKeys = false; home.naming = true
+        box.requestFocus(); box.selectAll()
+        box.post { getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(box, 0) }
+    }
+
+    /** Guarda lo escrito (vacío = se queda como estaba) y el nombre vuelve a ser parte de la carpeta. */
+    private fun endNaming() {
+        val f = namingOf ?: return
+        val box = nameBox ?: return
+        namingOf = null
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(box.windowToken, 0)
+        val name = box.text.toString().trim()
+        if (name.isNotEmpty() && name != f.name) model?.renameFolder(f, name)
+        root.removeView(box)
+        home.naming = false
+        home.refresh()
+    }
+
+    override fun longPressWidget(widget: WidgetItem, x: Float, y: Float) {
+        val m = model ?: return
+        val info = awm.getAppWidgetInfo(widget.widgetId)
+        val title = info?.loadLabel(packageManager) ?: "Widget"
+        val list = ArrayList<HomeView.MenuEntry>()
+        list.add(tile(1, L("Tamaño", "Size"), G_RESIZE))
+        list.add(tile(4, L("Apilar", "Stack"), G_WIDGET))
+        if (info?.configure != null) list.add(tile(3, L("Configurar", "Configure"), G_CONFIG))
+        if (info?.provider?.className == ClockWidget::class.java.name) list.add(tile(6, L("Estilo", "Style"), G_CONFIG))
+        list.add(tile(2, L("Quitar", "Remove"), G_REMOVE, true))
+        if (widget.stackSize > 1) list.add(e(5, L("Quitar toda la pila (${widget.stackSize})", "Remove the whole stack (${widget.stackSize})"), true, G_TRASH))
+        val sub = if (widget.stackSize > 1) L("$title · pila de ${widget.stackSize}, desliza arriba o abajo", "$title · stack of ${widget.stackSize}, swipe up or down") else title.toString()
+        menu(x, y, sub, list) { id ->
+            when (id) {
+                1 -> home.startResize(widget)
+                4 -> pickWidget(widget)
+                2 -> {
+                    home.dissolve(widget)
+                    val old = m.removeFromStack(widget)
+                    if (old >= 0) {
+                        home.removeWidgetView(old)
+                        try { widgetHost.deleteAppWidgetId(old) } catch (_: Throwable) { }
+                    } else {
+                        m.removeItem(widget)
+                        home.removeWidgetView(widget.widgetId)
+                        try { widgetHost.deleteAppWidgetId(widget.widgetId) } catch (_: Throwable) { }
+                    }
+                }
+                5 -> {
+                    home.dissolve(widget)
+                    m.removeItem(widget)
+                    for (wid in widget.allIds()) {
+                        home.removeWidgetView(wid)
+                        try { widgetHost.deleteAppWidgetId(wid) } catch (_: Throwable) { }
+                    }
+                }
+                6 -> { clockStyle(); return@menu }
+                3 -> try {
+                    widgetHost.startAppWidgetConfigureActivityForResult(this, widget.widgetId, 0, REQ_RECONFIG, null)
+                } catch (_: Throwable) { toast(L("Este widget no se puede configurar", "This widget can’t be configured")) }
+            }
+            home.refresh()
+        }
+    }
+
+    /** Forma, cristal y grosor del reloj del escritorio. La hoja no desenfoca nada: cada cambio se ve en el propio reloj. */
+    private fun clockStyle() {
+        val ui = GlassUi(this, home.dark)
+        val look = ClockLook.load(this)
+        fun put(key: String, v: Int) { HomeSettings.putInt(this, key, v); ClockLook.rev++; home.invalidate() }
+        fun lp(top: Float) = LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.px(top); rightMargin = ui.px(10f) }
+        var sheet: android.app.Dialog? = null
+        sheet = PalettePicker.sheet(this, ui, home.dark, L("Reloj", "Clock"), L("Cada cambio se ve al momento", "Every change shows right away"), blurDp = 0f) { box ->
+            val weight = ui.between(L("Fino", "Thin"), L("Grueso", "Thick"), look.weight) { put("clock_weight", it) }
+            fun shown(style: Int) { weight.visibility = if (ClockLook.weighs(style)) View.VISIBLE else View.GONE }
+            shown(look.style)
+            box.addView(ui.segmented(ClockLook.STYLES, look.style) { i -> put("clock_style", i); shown(i) }, lp(0f))
+            box.addView(ui.between(L("Cristal", "Glass"), L("Sólido", "Solid"), look.solid) { put("clock_solid", it) }, lp(16f))
+            box.addView(ui.between(L("Esmerilado", "Frosted"), L("Claro", "Clear"), look.clear) { put("clock_clear", it) }, lp(8f))
+            // Los mismos colores que el reloj del bloqueo.
+            val dots = LinearLayout(this); val all = ArrayList<Swatch>()
+            for (i in LockLook.COLORS.indices) {
+                val s = Swatch(this, LockLook.COLORS[i], ui)
+                s.contentDescription = LockLook.NAMES[i]; s.isSelected = i == look.color
+                s.setOnClickListener {
+                    for (o in all) o.isSelected = o === s
+                    s.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    put("clock_color", i)
+                }
+                all.add(s); dots.addView(s, LinearLayout.LayoutParams(0, ui.px(42f), 1f))
+            }
+            box.addView(dots, lp(4f))
+            box.addView(weight, lp(8f))
+            box.addView(ui.between(L("Pequeño", "Small"), L("Grande", "Large"), look.size) { put("clock_size", it) }, lp(8f))
+            // Con la misma forma que el del bloqueo, al desbloquear la hora vuela hasta este.
+            if (Edition.hasGesture(this) && LockActivity.wanted(this)) box.addView(ui.row(L("Igual que el bloqueo", "Same as the lock screen"),
+                L("Forma, cristal, color y grosor del reloj del bloqueo. Con la misma forma, al desbloquear la hora vuela hasta aquí", "Shape, glass, color and thickness of the lock screen clock. With the same shape, the time flies here when you unlock"), null, {
+                val l = LockLook.load(this)
+                val style = when (l.style) { LockLook.TALL -> ClockLook.TALL; LockLook.DROPS -> ClockLook.DOTS; else -> look.style }
+                put("clock_style", style); put("clock_solid", l.solid); put("clock_clear", l.clear); put("clock_color", l.color); put("clock_weight", l.weight)
+                // La hoja se rehace con los valores nuevos.
+                sheet?.dismiss(); home.postDelayed({ clockStyle() }, 260L)
+            }), lp(12f))
+        }
+    }
+
+    /** Doble toque en un hueco: pasa al reloj del bloqueo y apaga la pantalla, como el botón lateral (la huella y la cara siguen valiendo). */
+    override fun doubleTapEmpty() {
+        if (!RecentsGesture.tapLock(this) || !RecentsGesture.canLock) return
+        home.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        lockAway.start()
+    }
+    private val lockAway by lazy { LockAway(this, root, home) }
+
+    override fun longPressEmpty(x: Float, y: Float) {
+        val list = ArrayList<HomeView.MenuEntry>()
+        list.add(tile(7, "Widgets", G_WIDGET))
+        list.add(tile(8, L("Fondos", "Wallpapers"), G_IMAGE))
+        list.add(tile(1, L("Tono", "Theme"), G_THEME))
+        list.add(tile(6, L("Ajustes", "Settings"), G_SETTINGS))
+        list.add(e(10, L("Cambio de página", "Page transition"), false, G_PAGES))
+        list.add(e(9, L("Organizar apps", "Organize apps"), false, G_FOLDER))
+        list.add(e(5, L("Ajustes del teléfono", "Phone settings"), false, G_PHONE))
+        menu(x, y, null, list) { id ->
+            when (id) {
+                7 -> pickWidget()
+                8 -> chooseWallpaper(x, y)
+                9 -> organizeApps()
+                6 -> startSafely(Intent(this, HomeSettingsActivity::class.java))
+                1 -> { chooseTone(x, y); return@menu }
+                10 -> { chooseTransition(x, y); return@menu }
+                5 -> startSafely(Intent(Settings.ACTION_SETTINGS))
+            }
+            home.invalidate()
+        }
+    }
+
+    /** Cómo se pasa de una página a otra; al elegir se enseña. */
+    private fun chooseTransition(x: Float, y: Float) {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        val now = sp.getInt("page_fx", 0)
+        val list = ArrayList<HomeView.MenuEntry>()
+        for (fx in PagePreview.ORDER) list.add(HomeView.MenuEntry(fx, PagePreview.name(fx), false, if (now == fx) G_CHECK else -1, true, fx))
+        menu(x, y, L("Cambio de página", "Page transition"), list) { id ->
+            sp.edit().putInt("page_fx", id).apply()
+            home.pageFx = id
+            home.showTransition()
+        }
+    }
+
+    /** Claro, oscuro o el que tenga el teléfono en cada momento. */
+    private fun chooseTone(x: Float, y: Float) {
+        val now = Prefs.darkMode(this)
+        val list = ArrayList<HomeView.MenuEntry>()
+        for ((i, name) in listOf(L("Según el sistema", "Follow system"), L("Claro", "Light"), L("Oscuro", "Dark")).withIndex())
+            list.add(e(i, name, false, if (now == i - 1) G_CHECK else -1))
+        menu(x, y, L("Tono", "Theme"), list) { id ->
+            Prefs.setDarkMode(this, id - 1)
+            home.dark = Prefs.isDark(this)
+            applySystemBars(); home.invalidate()
+        }
+    }
+
+    /** Primera página relevante + carpetas, respetar la primera página, o deshacer. */
+    private fun organizeApps() {
+        val m = model ?: return
+        val opts = arrayListOf(L("Primera página con lo más relevante y el resto en carpetas", "First page with the most relevant apps and the rest in folders"), L("Conservar mi primera página y agrupar el resto", "Keep my first page and group the rest"))
+        if (m.canUndoOrganize) opts.add(L("Deshacer la última organización", "Undo the last organization"))
+        GlassChoice.show(this, home.dark, L("Organizar apps", "Organize apps"), opts, emptySet()) { i ->
+            val now = model ?: return@show
+            home.closeFolder(false)
+            if (i == 2) { now.undoOrganize(); reload(); toast(L("Escritorio anterior recuperado", "Previous home screen restored")) }
+            else {
+                now.organize(i == 1)
+                home.refresh(); home.goToPage(0)
+                toast(L("Listo. Puedes deshacerlo desde este mismo menú", "Done. You can undo it from this same menu"))
+            }
+        }
+    }
+
+    override fun expandNotifications() {
+        try {
+            val sbm = getSystemService("statusbar")
+            sbm.javaClass.getMethod("expandNotificationsPanel").invoke(sbm)
+        } catch (_: Throwable) {
+            // EMUI puede no permitirlo; no es crítico.
+        }
+    }
+
+    // ---------------- Widgets ----------------
+
+    private fun pickWidget(stack: WidgetItem? = null) {
+        stackTarget = stack?.widgetId ?: -1
+        // Puede haber más de mil: la lista se pide y se prepara en segundo plano.
+        val cells = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)
+        // Con la hoja encima, el escritorio deja de animarse.
+        home.paused = true
+        WidgetPickerSheet(this, home.dark, { awm.installedProviders }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
+            home.paused = !resumedNow; home.invalidate()
+        }).show()
+    }
+
+    /** Celdas que necesita un widget (usa targetCellWidth/Height si el widget los declara). */
+    private fun spansFor(p: AppWidgetProviderInfo, cells: Triple<GridSpec, Float, Float> = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)): Pair<Int, Int> {
+        val (g, cw, ch) = cells
+        if (p.targetCellWidth > 0 && p.targetCellHeight > 0) {
+            return Pair(p.targetCellWidth.coerceIn(1, g.cols), p.targetCellHeight.coerceIn(1, g.rows))
+        }
+        if (cw <= 0f || ch <= 0f) return Pair(2, 2)
+        val sx = ceil((p.minWidth + 12f * resources.displayMetrics.density) / cw).toInt().coerceIn(1, g.cols)
+        val sy = ceil((p.minHeight + 12f * resources.displayMetrics.density) / ch).toInt().coerceIn(1, g.rows)
+        return Pair(sx, sy)
+    }
+
+    private fun beginAddWidget(p: AppWidgetProviderInfo) {
+        val id = widgetHost.allocateAppWidgetId()
+        pendingWidgetId = id
+        pendingProvider = p.provider
+        val ok = try { awm.bindAppWidgetIdIfAllowed(id, p.provider) } catch (_: Throwable) { false }
+        if (ok) configureOrFinish(id)
+        else {
+            val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, p.provider)
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, REQ_BIND)
+            } catch (_: Throwable) {
+                cancelPendingWidget(); toast(L("El sistema no permitió añadir el widget", "The system didn’t allow adding the widget"))
+            }
+        }
+    }
+
+    private fun configureOrFinish(id: Int) {
+        val info = awm.getAppWidgetInfo(id)
+        if (info == null) { cancelPendingWidget(); toast(L("No se pudo añadir el widget", "Couldn’t add the widget")); return }
+        if (info.configure != null) {
+            try {
+                widgetHost.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+                return
+            } catch (_: Throwable) {
+                // Algunos widgets no exportan su configuración; se añade igual.
+            }
+        }
+        finishAddWidget(id)
+    }
+
+    private fun finishAddWidget(id: Int) {
+        val m = model
+        val info = awm.getAppWidgetInfo(id)
+        if (m == null || info == null) { cancelPendingWidget(); return }
+        // Por identificador: el escritorio puede haberse recargado mientras se elegía.
+        val st = if (stackTarget >= 0) m.widgets().firstOrNull { it.allIds().contains(stackTarget) } else null
+        stackTarget = -1
+        if (st != null) {
+            m.addToStack(st, id, info.provider)
+            pendingWidgetId = -1; pendingProvider = null
+            createWidgetView(st, id)
+            home.refresh()
+            toast(L("Añadido a la pila: desliza arriba o abajo sobre el widget", "Added to the stack: swipe up or down on the widget"))
+            return
+        }
+        // El reloj se puede elegir en 4 × 2 o en 4 × 1, y la batería en 2 × 2 o en 2 × 1.
+        val (sx, sy) = pickedSpan?.takeIf { info.provider.className == ClockWidget::class.java.name || info.provider.className == BatteryWidget::class.java.name } ?: spansFor(info)
+        pickedSpan = null
+        val w = m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
+        pendingWidgetId = -1; pendingProvider = null
+        if (w == null) {
+            try { widgetHost.deleteAppWidgetId(id) } catch (_: Throwable) { }
+            toast(L("No hay espacio para el widget", "No room for the widget")); return
+        }
+        createWidgetView(w)
+        home.refresh()
+        if (w.page != home.currentPageIndex) home.goToPage(w.page)
+    }
+
+    private var stackTarget = -1
+    /** El tamaño elegido en el selector, si el widget ofrece más de uno. */
+    private var pickedSpan: Pair<Int, Int>? = null
+
+    private fun cancelPendingWidget() {
+        stackTarget = -1
+        if (pendingWidgetId >= 0) try { widgetHost.deleteAppWidgetId(pendingWidgetId) } catch (_: Throwable) { }
+        pendingWidgetId = -1; pendingProvider = null
+    }
+
+    @Deprecated("Activity result clásico; suficiente para el flujo de widgets")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_BIND -> if (resultCode == RESULT_OK && pendingWidgetId >= 0) configureOrFinish(pendingWidgetId) else cancelPendingWidget()
+            REQ_CONFIG -> if (resultCode == RESULT_OK && pendingWidgetId >= 0) finishAddWidget(pendingWidgetId) else cancelPendingWidget()
+            REQ_RECONFIG -> home.invalidate()
+            REQ_PHOTO -> {
+                val uri = data?.data
+                if (resultCode == RESULT_OK && uri != null) FramingActivity.start(this, uri, REQ_FRAME)
+            }
+            REQ_FRAME -> if (resultCode == RESULT_OK) {
+                syncWallpaper()
+                // El del bloqueo no se ve desde aquí: se dice cuándo está.
+                if ((data?.getIntExtra(FramingActivity.WHERE, 0) ?: 0) != Wallpaper.MAIN) Notice.busy(this, L("Poniendo el fondo del bloqueo…", "Setting the lock screen wallpaper…"))?.let { done ->
+                    home.postDelayed({ Thread { val ok = Wallpaper.push(applicationContext); runOnUiThread { done(if (ok) L("Fondo puesto", "Wallpaper set") else L("El teléfono no permitió cambiar el suyo", "The phone didn’t allow changing its own"), ok) } }.start() }, 400L)
+                }
+            } else if (resultCode == RESULT_FIRST_USER) toast(L("No se pudo usar esa imagen", "Couldn’t use that image"))
+        }
+    }
+
+    // ---------------- Utilidades ----------------
+
+    override fun dismissMenus() {
+        home.dismissMenu()
+    }
+
+    private var addSheet: AppPickerSheet? = null
+    override fun addToFolder(folder: FolderItem) {
+        val m = model ?: return
+        if (addSheet != null) return
+        val have = folder.apps.mapTo(HashSet()) { it.key }
+        home.paused = true // con la hoja encima, el escritorio deja de animarse
+        val s = AppPickerSheet(this, home.dark, L("Añadir a ${folder.name}", "Add to ${folder.name}"), m.allApps.filter { it.key !in have }, { keys ->
+            // Entretanto puede haberse recargado todo: la carpeta y las apps de ahora.
+            val now = model; val f = home.folderShown
+            if (now != null && f != null) {
+                val byKey = now.allApps.associateBy { it.key }
+                now.addToFolder(keys.mapNotNull { byKey[it] }, f)
+                home.refresh(); home.showFolderEnd()
+            }
+        }, { addSheet = null; home.paused = !resumedNow; home.invalidate() })
+        addSheet = s
+        s.show()
+    }
+
+    private fun chooseFolder(m: HomeModel, app: AppInfo, x: Float, y: Float) {
+        val folders = m.folders()
+        val title = L("Mover ${app.label} a", "Move ${app.label} to")
+        val pick = { i: Int ->
+            if (i > 0) { m.moveToFolder(app, folders[i - 1]); home.refresh() }
+            else GlassDialog.askText(this, home.dark, L("Nueva carpeta", "New folder"), L("Carpeta", "Folder"), L("Nombre", "Name"), L("Crear", "Create")) { name -> m.newFolder(app, name); home.refresh() }
+        }
+        val names = listOf(L("Nueva carpeta…", "New folder…")) + folders.map { it.name }
+        // El menú no se desplaza: con muchas carpetas, una lista que sí.
+        if (folders.size > 7) GlassChoice.show(this, home.dark, title, names, emptySet(), pick)
+        else menu(x, y, title, names.mapIndexed { i, n -> e(i, n) }, pick)
+    }
+
+    private fun startSafely(intent: Intent) {
+        try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) { toast(L("No disponible en este teléfono", "Not available on this phone")) }
+    }
+
+    private fun toast(msg: String) = Notice.show(this, msg)
+
+    companion object {
+        /** El escritorio vivo, para el servicio del gesto (mismo proceso, hilo principal). */
+        var current: HomeActivity? = null
+            private set
+        const val WIDGET_HOST_ID = 0x4847
+        /** Lo que tarda como mucho un widget en abrir algo desde que se toca. */
+        private const val TAP_MS = 1000L
+        /** Modos de ventana de EMUI: flotante y mitad de arriba de la pantalla dividida. */
+        private const val WINDOW_FLOAT = 102
+        private const val WINDOW_SPLIT = 100
+        private const val WINDOW_SPLIT_LOW = 101
+        /** Dónde empieza la mitad libre en la pantalla dividida de EMUI, contando su barra. */
+        private const val SPLIT_FREE = 0.535f
+        @Volatile private var cachedModel: HomeModel? = null
+        private var lastPage = 0
+        /** Los efectos ya se prepararon: basta una vez mientras el launcher siga vivo. */
+        private var warmed = false
+        /** Apps de muestra para Ajustes: las sueltas del escritorio y, detrás, el resto. */
+        fun sampleApps(n: Int): List<AppInfo> {
+            val m = cachedModel ?: return emptyList()
+            return (m.items.filterIsInstance<AppItem>().sortedBy { it.page * 100 + it.row * 10 + it.col }.map { it.app } + m.dock + m.allApps).distinct().take(n)
+        }
+        private const val REQ_BIND = 41
+        private const val REQ_CONFIG = 42
+        private const val REQ_RECONFIG = 43
+        private const val REQ_LOC = 44
+        private const val REQ_PHOTO = 45
+        private const val REQ_FRAME = 46
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Para otros launchers; en Hwalux lo dibuja BatteryView. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/b_root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@drawable/widget_card" android:padding="16dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/battery_label" android:textSize="14dp" android:textStyle="bold" android:textColor="#DE000000" android:maxLines="1" android:includeFontPadding="false" />
+    <TextView android:id="@+id/b_level" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:textSize="40dp" android:fontFamily="sans-serif-light" android:textColor="#DE000000" android:maxLines="1" android:includeFontPadding="false" />
+    <TextView android:id="@+id/b_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13dp" android:textColor="#DE000000" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" />
+</LinearLayout>

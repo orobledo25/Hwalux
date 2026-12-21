@@ -1,0 +1,114 @@
+package com.hwalux.launcher
+
+import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Cuenta las notificaciones por app para los globos del escritorio y, si está encendido el reloj del
+ * bloqueo, prepara sus tarjetas ([LockNotices]). Todo en memoria: no se guarda ni se envía nada.
+ */
+class BadgeService : NotificationListenerService() {
+
+    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read() }
+    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); Badges.update(HashMap()) }
+
+    private val main = Handler(Looper.getMainLooper())
+    /** Los avisos que cuentan, según la última lectura. */
+    private var counted: Set<String> = emptySet()
+    private var waiting = false
+    private var reading = false
+    private val later = Runnable { waiting = false; read() }
+
+    /**
+     * Cambió un aviso. Leerlos todos es caro y algunas apps los reescriben varias veces por segundo: los cambios seguidos se
+     * leen una vez, y más despacio con la pantalla apagada. Los fijos (descargas, navegación, música) no cuentan en ningún sitio.
+     */
+    private fun changed(sbn: StatusBarNotification?, gone: Boolean) {
+        if (waiting) return
+        if (!reading && sbn != null && sbn.key !in counted && (gone || sbn.isOngoing)) return
+        waiting = true
+        val lit = try { getSystemService(android.os.PowerManager::class.java).isInteractive } catch (_: Throwable) { true }
+        main.postDelayed(later, if (lit) 120L else 1000L)
+    }
+    /** Al volver a mirar la pantalla: lo que estuviera esperando, ya. */
+    fun flush() { if (waiting) { main.removeCallbacks(later); later.run() } }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        // Una llamada entrante no debe quedar escondida detrás del reloj del bloqueo.
+        val n = sbn?.notification
+        if (n != null && n.category == Notification.CATEGORY_CALL && n.fullScreenIntent != null) LockActivity.calling(sbn.key, n.fullScreenIntent)
+        changed(sbn, false)
+    }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) { if (sbn != null) LockActivity.silent(sbn.key); changed(sbn, true) }
+
+    private fun read() {
+        // Una lectura a la vez: lo que cambie mientras tanto se vuelve a leer después.
+        if (reading) { if (!waiting) { waiting = true; main.postDelayed(later, 120L) }; return }
+        reading = true
+        LockNotices.refresh { list ->
+            val counts = HashMap<String, Int>(); val keys = HashSet<String>()
+            for (sbn in list.orEmpty()) {
+                val n = sbn.notification ?: continue
+                if (sbn.isOngoing) continue
+                keys.add(sbn.key)
+                if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+                val add = if (n.number > 0) n.number else 1
+                counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + add
+            }
+            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(counts) } }
+        }
+    }
+}
+
+/** Conteos actuales y aviso al escritorio. */
+object Badges {
+    @Volatile var counts: Map<String, Int> = HashMap()
+        private set
+    var listener: Runnable? = null
+    @Volatile var connected = false
+    private var askedAt = 0L
+
+    /**
+     * Tras actualizar la app, EMUI no vuelve a conectar el servicio por su cuenta. Se le da un
+     * momento y, si sigue suelto, se pide soltarlo y conectarlo: pedir solo la conexión no
+     * hace nada mientras el sistema no lo tenga por desconectado. El permiso no cambia.
+     */
+    fun ensureConnected(ctx: Context) {
+        LockNotices.service?.flush()
+        val now = SystemClock.elapsedRealtime()
+        if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) || !hasAccess(ctx)) return
+        askedAt = now
+        val app = ctx.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (!connected) try {
+                val me = ComponentName(app, BadgeService::class.java)
+                if (Build.VERSION.SDK_INT >= 34) NotificationListenerService.requestUnbind(me)
+                NotificationListenerService.requestRebind(me)
+            } catch (_: Throwable) { }
+        }, 2500)
+    }
+
+    fun update(c: Map<String, Int>) {
+        // Muchas apps reescriben su aviso sin cambiar nada (descargas, música): sin globos nuevos, el escritorio ni se entera.
+        if (counts == c) return
+        counts = c
+        listener?.run()
+    }
+
+    fun of(pkg: String): Int = counts[pkg] ?: 0
+
+    fun hasAccess(ctx: Context): Boolean {
+        val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
+        val me = ComponentName(ctx, BadgeService::class.java).flattenToString()
+        return flat.contains(me)
+    }
+
+    fun enabled(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("badges", true)
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sin canRetrieveWindowContent: el servicio no puede leer lo que hay en pantalla. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
+    android:notificationTimeout="0"
+    android:description="@string/recents_gesture_desc"
+    android:summary="@string/recents_gesture_summary"
+    android:settingsActivity="com.hwalux.launcher.HomeSettingsActivity" />

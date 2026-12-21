@@ -1,0 +1,10 @@
+name: Idea
+description: Something you would like Hwalux to do · Algo que te gustaría que hiciera Hwalux
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea and what it would help with · Tu idea y para qué serviría
+    validations:
+      required: true

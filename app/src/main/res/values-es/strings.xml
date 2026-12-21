@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hwalux Launcher</string>
+    <string name="lab_name">Laboratorio de cristal</string>
+    <string name="badges_name">Globos de Hwalux Launcher</string>
+    <string name="gestures_name">Hwalux: gestos</string>
+    <string name="weather_label">Clima</string>
+    <string name="clock_label">Reloj</string>
+    <string name="battery_label">Batería</string>
+    <string name="glass_label">Cristal vivo</string>
+    <string name="wallpaper_name">Luz inmersiva</string>
+    <string name="wallpaper_desc">Luz animada que reacciona al movimiento del teléfono.</string>
+    <string name="recents_gesture_summary">Gesto natural al subir desde la barra: la ventana sigue al dedo. Y doble toque para bloquear.</string>
+    <string name="recents_gesture_desc">Con un launcher que no es el de Huawei, al subir desde la barra la app se encoge con bordes rectos y sin seguir al dedo. Con este servicio, el gesto lo dibuja Hwalux: la ventana sigue al dedo y vuelve a su icono.\n\nPara dibujarla toma una imagen de la app solo en el momento en que deslizas desde la barra. Esa imagen se usa en pantalla durante la animación. Las de las últimas 4 apps se conservan en memoria, media hora como mucho, para enseñarlas al cambiar de una a otra deslizando la barra de lado. Nunca se escriben en el teléfono ni se envían.\n\nSi lo activas en los ajustes de Hwalux, dos toques en un hueco vacío del escritorio bloquean la pantalla.\n\nTambién detecta qué pantalla está delante, para saber cuándo actuar, y recuerda por qué apps has pasado para cambiar entre ellas; eso también vive solo en memoria. No lee textos ni lo que escribes.</string>
+    <string name="clock_widget_desc">Hora, fecha y temperatura con cifras de cristal. Cambia de forma con el tamaño.</string>
+    <string name="battery_widget_desc">La carga como líquido dentro del cristal: se balancea al inclinar el teléfono.</string>
+    <string name="glass_widget_desc">Gotas de cristal para jugar: se agarran, se estiran y se funden.</string>
+    <string name="glass_elsewhere">Cristal vivo funciona en el escritorio de Hwalux</string>
+    <string name="weather_widget_desc">Tiempo de ahora en tu zona, sobre cristal.</string>
+</resources>

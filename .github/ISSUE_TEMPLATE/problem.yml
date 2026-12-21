@@ -1,0 +1,27 @@
+name: Problem · Problema
+description: Something does not work as expected · Algo no funciona como debería
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please check that screenshots do not show private data. · Revisa que las capturas no muestren datos privados.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and system version · Teléfono y versión del sistema
+      placeholder: Huawei …, EMUI 16
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hwalux version · Versión de Hwalux
+      description: At the bottom of its settings · Al final de sus ajustes
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and how to see it · Qué pasa y cómo verlo
+    validations:
+      required: true

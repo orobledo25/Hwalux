@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Para otros launchers; en Hwalux lo dibuja GlassView. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_card" android:padding="16dp">
+    <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="@string/glass_elsewhere" android:textSize="13dp" android:textColor="#DE000000" />
+</FrameLayout>

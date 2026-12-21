@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Ocultar iconos del sistema (versión completa): solo si se concede a mano, una vez, con adb. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- Clima del reloj: internet y ubicación aproximada (opcional; también hay ciudad manual). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Visibilidad de paquetes: el launcher necesita ver las apps lanzables. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+
+        <!-- Medir desde el ordenador qué gasta cada función. La edición de tienda no lo lleva. -->
+        <profileable android:shell="true" />
+
+        <!-- Laboratorio: ya sin icono propio; se abre desde Ajustes → Avanzado. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="@string/lab_name"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:label="Hwalux Launcher"
+            android:theme="@style/HomeTheme"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustPan">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Prueba: reloj a pantalla completa delante del bloqueo. Solo lo abre el servicio de gestos. -->
+        <activity
+            android:name=".LockActivity"
+            android:exported="false"
+            android:theme="@style/HomeTheme"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".LockEditor"
+            android:exported="false"
+            android:theme="@style/SettingsTheme"
+            android:screenOrientation="portrait" />
+
+        <!-- Encuadrar la foto del fondo. -->
+        <activity
+            android:name=".FramingActivity"
+            android:exported="false"
+            android:theme="@style/FramingTheme"
+            android:screenOrientation="portrait" />
+
+        <!-- La presentación de la primera vez. -->
+        <activity
+            android:name=".TourActivity"
+            android:exported="false"
+            android:theme="@style/HomeTheme"
+            android:screenOrientation="portrait" />
+
+        <!-- Único icono visible: los ajustes del launcher (sirve también para reactivarlo). -->
+        <activity
+            android:name=".HomeSettingsActivity"
+            android:exported="true"
+            android:theme="@style/SettingsTheme"
+            android:launchMode="singleTask"
+            android:label="Hwalux Launcher"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".LightWallpaperService"
+            android:exported="true"
+            android:label="@string/wallpaper_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+        <service android:name=".BadgeService" android:exported="true"
+            android:label="@string/badges_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- Opcional, lo enciende cada persona en Accesibilidad: gesto de subir desde la barra, con la imagen de la app solo mientras dura, y doble toque para bloquear. -->
+        <service android:name=".RecentsGesture" android:exported="true"
+            android:label="@string/gestures_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/recents_gesture" />
+        </service>
+        <receiver android:name=".WeatherWidget" android:exported="true" android:label="@string/weather_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/weather_widget" />
+        </receiver>
+        <receiver android:name=".ClockWidget" android:exported="true" android:label="@string/clock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/clock_widget" />
+        </receiver>
+        <receiver android:name=".BatteryWidget" android:exported="true" android:label="@string/battery_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/battery_widget" />
+        </receiver>
+        <receiver android:name=".GlassWidget" android:exported="true" android:label="@string/glass_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/glass_widget" />
+        </receiver>
+    </application>
+</manifest>

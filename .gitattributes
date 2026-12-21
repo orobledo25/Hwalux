@@ -1,0 +1,10 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.kt text eol=lf
+*.txt text eol=lf
+*.jar binary
+*.so binary
+*.tflite binary
+*.png binary
+*.jpg binary

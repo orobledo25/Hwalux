@@ -1,0 +1,11 @@
+Profundidad del reloj del bloqueo (solo en la edición que se instala desde el archivo; la de tienda no lo lleva).
+
+depth-segmenter.tflite
+  Modelo "selfie_multiclass_256x256" de MediaPipe (Google), licencia Apache 2.0.
+  https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
+  Cambio: pesos guardados en int8 (ai-edge-quantizer, receta weight_only_wi8_afp32); el cálculo sigue en float32.
+
+lib/arm64-v8a/libtensorflowlite_jni.so y las clases org.tensorflow.lite
+  LiteRT 1.4.2 (com.google.ai.edge.litert:litert y litert-api), Google, licencia Apache 2.0, sin cambios.
+
+Texto de la licencia: depth-LICENSE-Apache-2.0.txt, en esta misma carpeta.
