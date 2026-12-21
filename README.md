@@ -7,8 +7,8 @@
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
 <p align="center">
-<a href="docs/en/hwalux.mp4"><img src="docs/en/preview.webp" width="800" alt="Hwalux in motion: light, folders, dust, gestures, lock screen and music"></a><br>
-<a href="docs/en/hwalux.mp4"><b>▶ Watch the full video (50 s, with sound)</b></a>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/en/hwalux.mp4"><img src="docs/en/preview.webp" width="800" alt="Hwalux in motion: light, folders, dust, gestures, lock screen and music"></a><br>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/en/hwalux.mp4"><b>⬇ Download the full video (50 s, with sound, 4 MB)</b></a>
 </p>
 
 <p align="center">
