@@ -2,7 +2,7 @@
 
 **Un escritorio para Android hecho de cristal y luz.** El cristal refracta de verdad lo que tiene detrás, la luz se mueve al inclinar el teléfono y cada animación está dibujada para seguir el ritmo de las pantallas de 120 Hz.
 
-[English](README.md) · [Gestos naturales](docs/GESTOS.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
+[English](README.md) · [Gestos naturales](docs/GESTOS.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md) · [❤ Donar](#donar)
 
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
@@ -117,7 +117,18 @@ Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archi
 
 - Dale una estrella al repositorio: ayuda a que más gente lo encuentre.
 - [Cuenta problemas e ideas](../../issues), sobre todo desde teléfonos que no hemos probado.
-- Las donaciones aún no están abiertas. Cuando lo estén, el enlace irá aquí.
+
+### Donar
+
+Hwalux es gratis, está completo y no tiene anuncios. Si te gusta y quieres ayudar a que siga mejorando, puedes donar con GitHub Sponsors:
+
+**[❤ Apoyar a Hwalux](https://github.com/sponsors/orobledo25)**
+
+1. Abre el enlace, o toca **Sponsor** en la parte de arriba de este repositorio. Necesitas una cuenta de GitHub.
+2. Elige si es una sola vez o cada mes, y escribe la cantidad o toca una de las opciones.
+3. Revisa la cantidad y confirma el pago en GitHub.
+
+Una donación mensual se puede cancelar cuando quieras desde tus ajustes de GitHub. Donar es opcional: no desbloquea nada, porque ya está todo incluido.
 
 ## Compilar
 

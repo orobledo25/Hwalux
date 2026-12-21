@@ -2,7 +2,7 @@
 
 **An Android home screen made of glass and light.** The glass really refracts what is behind it, the light moves when you tilt the phone, and every animation is drawn to keep up with 120 Hz screens.
 
-[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [❤ Donate](#donate)
 
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
@@ -117,7 +117,18 @@ Some phones block these permissions for apps installed from a file. If so, open 
 
 - Star the repository: it helps other people find it.
 - [Report problems and ideas](../../issues), above all from phones we have not tested.
-- Donations are not open yet. When they are, the link will be here.
+
+### Donate
+
+Hwalux is free, complete and has no ads. If you enjoy it and want to help it keep improving, you can donate through GitHub Sponsors:
+
+**[❤ Sponsor Hwalux](https://github.com/sponsors/orobledo25)**
+
+1. Open the link, or tap **Sponsor** at the top of this repository. You need a GitHub account.
+2. Choose one time or monthly, and type the amount or pick one of the options.
+3. Check the amount and confirm the payment on GitHub.
+
+A monthly donation can be canceled whenever you want from your GitHub settings. Donating is optional: it does not unlock anything, because everything is already included.
 
 ## Build it
 
