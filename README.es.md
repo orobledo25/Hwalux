@@ -2,7 +2,7 @@
 
 **Un escritorio para Android hecho de cristal y luz.** El cristal refracta de verdad lo que tiene detrás, la luz se mueve al inclinar el teléfono y cada animación está dibujada para seguir el ritmo de las pantallas de 120 Hz.
 
-[English](README.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
+[English](README.md) · [Gestos naturales](docs/GESTOS.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
 
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
@@ -96,6 +96,8 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Escritorio → Gestos** |
 | Globos en los iconos | **Ajustes → Avisos** |
 | Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
+
+> **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
 
 **Si algo falla.** Si el escritorio se cierra por error dos veces en dos minutos, Hwalux te devuelve al launcher del teléfono. Para volver a activarlo, abre sus ajustes → **Sistema** y entra al escritorio de Hwalux.
 

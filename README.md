@@ -2,7 +2,7 @@
 
 **An Android home screen made of glass and light.** The glass really refracts what is behind it, the light moves when you tilt the phone, and every animation is drawn to keep up with 120 Hz screens.
 
-[Español](README.es.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
@@ -96,6 +96,8 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Gesture from the bar, and double tap to lock | **Settings → Home screen → Gestures** |
 | Badges on the icons | **Settings → Notifications** |
 | Weather | **Settings → Weather**, with your approximate location or a city you choose |
+
+> **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
 
 **If something fails.** If the home screen crashes twice within two minutes, Hwalux sends you back to the phone's launcher. To turn it on again, open its settings → **System** → *Go to the Hwalux home screen*.
 
