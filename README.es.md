@@ -7,8 +7,8 @@
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
 <p align="center">
-<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><img src="docs/es/preview.webp" width="800" alt="Hwalux en movimiento: luz, carpetas, polvo, gestos, bloqueo y música"></a><br>
-<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><b>⬇ Descargar el video completo (55 s, con sonido, 5 MB)</b></a>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><img src="docs/es/preview.webp" width="800" alt="Hwalux grabado en un teléfono real: luz, widgets en pila, carpetas, polvo y bloqueo"></a><br>
+<a href="https://github.com/orobledo25/Hwalux/raw/main/docs/es/hwalux.mp4"><b>⬇ Descargar el video completo (74 s, grabado en el teléfono, con sonido, 5 MB)</b></a>
 </p>
 
 <p align="center">
