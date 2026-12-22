@@ -180,8 +180,7 @@ class MusicView(ctx: Context) : LiveView(ctx) {
     private fun open() {
         try {
             if (!access) {
-                context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(context, BadgeService::class.java).flattenToString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Badges.openAccess(context)
                 return
             }
             val pi = LockMusic.track?.open

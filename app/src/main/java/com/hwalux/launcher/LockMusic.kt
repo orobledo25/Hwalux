@@ -145,6 +145,12 @@ internal object LockMusic {
         } catch (_: Throwable) { halt(); forget() }
     }
 
+    /**
+     * El acceso a las notificaciones llegó después de encender la cápsula o de poner el widget: al empezar no se pudo escuchar
+     * y nadie lo volvía a intentar, así que no salían hasta apagarlos y encenderlos. Si ya se escucha, no hace nada.
+     */
+    fun retry(ctx: Context) { if (sessions == null && (island != null || desks.isNotEmpty() || listener != null) && Badges.hasAccess(ctx)) { start(ctx); tell() } }
+
     /** Deja de escuchar, salvo que la cápsula o un widget sigan a la vista. */
     fun stop() { if (island == null && desks.isEmpty()) halt() }
 

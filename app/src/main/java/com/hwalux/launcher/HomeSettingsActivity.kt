@@ -112,6 +112,8 @@ class HomeSettingsActivity : Activity() {
     }
 
     companion object {
+        /** Tras el servicio, pedir también el acceso a notificaciones. Aquí porque la pantalla se rehace al volver. */
+        private var accessNext = false
         private const val REQ_SAVE = 21; private const val REQ_OPEN = 22; private const val REQ_BIND = 23; private const val REQ_FRAME = 24
         /** Abrir directamente el fondo del bloqueo. */
         const val LOCK_WALL = "lock_wall"
@@ -135,12 +137,25 @@ class HomeSettingsActivity : Activity() {
         }
     }
 
+    /** Sin él no se sabe qué suena: la cápsula y la música del bloqueo quedaban encendidas sin salir nunca. */
+    private fun askAccess() {
+        if (Badges.hasAccess(this)) return
+        GlassConfirm.show(this, ui.dark, L("Falta un permiso", "One permission is missing"),
+            L("Para saber qué suena, Android pide el acceso a notificaciones, que es distinto del permiso normal de notificaciones. Actívalo para Hwalux Launcher.\n\nSi sale en gris: ajustes del teléfono → Aplicaciones → Hwalux Launcher → menú de arriba a la derecha → «Permitir ajustes restringidos».",
+              "To know what’s playing, Android asks for notification access, which is different from the normal notification permission. Turn it on for Hwalux Launcher.\n\nIf it’s grayed out: phone settings → Apps → Hwalux Launcher → menu at the top right → “Allow restricted settings”."),
+            L("Activar", "Turn on"), false) { Badges.openAccess(this) }
+    }
+    /** Lo que falta se ve como algo que se puede tocar. */
+    private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accent) }
+
     override fun onResume() {
         super.onResume(); left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
         SystemBars.apply(this, ui.dark)
         if (::ui.isInitialized && (askedRecents || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
             askedRecents = false; recreate()
         }
+        // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
+        else if (::ui.isInitialized && accessNext) { accessNext = false; if (page == "musica" && recentsGesture) askAccess() }
         else if (::ui.isInitialized) Notice.next?.let { t -> Notice.next = null; Notice.show(this, t) }
     }
     override fun onPause() {
@@ -313,16 +328,17 @@ class HomeSettingsActivity : Activity() {
         // Música
         section(L("Música", "Music"))
         val access = Badges.hasAccess(this)
-        val needs = L("Necesita el acceso a notificaciones, en «Avisos»", "Needs notification access, in “Notifications”")
+        val needs = L("Falta el acceso a notificaciones. Toca aquí para activarlo", "Notification access is missing. Tap here to turn it on")
+        val give: (() -> Unit)? = if (access) null else ({ Badges.openAccess(this) })
         card(
             ui.row(L("Cápsula sobre la cámara", "Capsule over the camera"), if (access) L("Mientras suena algo, un halo alrededor de la cámara, sin tapar los iconos de arriba. Tócalo para ver la canción y sus controles; desliza hacia abajo para abrir los avisos", "While something plays, a glow around the camera that doesn’t cover the icons at the top. Tap it to see the song and its controls; swipe down to open notifications") else needs,
                 ui.switchView(recentsGesture && RecentsGesture.islandOn(this)) { on ->
                     HomeSettings.putBool(this, "music_island", on)
                     if (on && !RecentsGesture.isOn(this)) askService(L("Cápsula de música", "Music capsule"),
                         L("Android solo deja poner algo encima de todas las apps, sin pedir otro permiso, a un servicio de accesibilidad. Para esto no toma imágenes.", "Android only lets an accessibility service put something on top of every app without asking for another permission. It doesn’t take images for this."),
-                        onCancel = { HomeSettings.putBool(this, "music_island", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false) })
-                    else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this) }
-                }),
+                        onCancel = { HomeSettings.putBool(this, "music_island", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false); accessNext = true })
+                    else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess() }
+                }, give).missing(!access),
             ui.row(L("Forma de la cápsula", "Capsule shape"), L("Ancha: la carátula a un lado de la cámara y las barras al otro. Se recomienda ocultar los iconos de notificación de las apps (Ajustes del teléfono → Notificaciones y barra de estado) para que no queden debajo de la cápsula", "Wide: the cover on one side of the camera and the bars on the other. Hiding app notification icons is recommended (phone Settings → Notifications & status bar) so they don’t end up under the capsule"),
                 null).apply { tag = "nodiv" },
             // El control va debajo, a todo lo ancho: al lado dejaba la explicación en una columna estrecha.
@@ -334,7 +350,7 @@ class HomeSettingsActivity : Activity() {
             sliderRow(L("Posición (− sube, + baja)", "Position (− up, + down)"), -8, 8, sp.getInt("island_y", 0), " dp") { v -> HomeSettings.putInt(this, "island_y", v); RecentsGesture.islandPlace() },
             sliderRow(L("Tamaño", "Size"), -6, 6, sp.getInt("island_size", 0), " dp") { v -> HomeSettings.putInt(this, "island_size", v); RecentsGesture.islandPlace() },
             ui.row(L("Música en el bloqueo", "Music on the lock screen"), if (access) L("Lo que suena, con sus controles. Toca la tarjeta para ver el álbum a pantalla completa", "What’s playing, with its controls. Tap the card to see the album full screen") else needs,
-                ui.switchView(sp.getBoolean("lock_music", true)) { on -> HomeSettings.putBool(this, "lock_music", on) }),
+                ui.switchView(sp.getBoolean("lock_music", true)) { on -> HomeSettings.putBool(this, "lock_music", on); if (on) askAccess() }, give).missing(!access),
         )
         // Qué apps salen en el bloqueo: de entrada, todas menos las de video. La cápsula de la cámara las muestra todas.
         section(L("Apps en el bloqueo", "Apps on the lock screen"))
@@ -390,13 +406,7 @@ class HomeSettingsActivity : Activity() {
         badgeAccess = Badges.hasAccess(this)
         card(
             ui.row(L("Mostrar globos", "Show badges"), L("Número de avisos sobre iconos, carpetas y dock", "Notification count on icons, folders and dock"), ui.switchView(Badges.enabled(this)) { v -> HomeSettings.putBool(this, "badges", v) }),
-            ui.row(L("Acceso a notificaciones", "Notification access"), if (badgeAccess) (if (Edition.hasGesture(this)) L("Concedido. Se cuentan y, si usas el reloj del bloqueo, se enseñan ahí", "Granted. They’re counted and, if you use the lock clock, shown there") else L("Concedido. Solo se cuentan", "Granted. They’re only counted")) else L("Necesario para contar los avisos. Toca para concederlo", "Needed to count notifications. Tap to grant it"), null, {
-                val i = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, android.content.ComponentName(this, BadgeService::class.java).flattenToString())
-                try { startActivity(i) } catch (_: Throwable) {
-                    try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Throwable) { }
-                }
-            }, if (badgeAccess) ui.text else ui.accent),
+            ui.row(L("Acceso a notificaciones", "Notification access"), if (badgeAccess) (if (Edition.hasGesture(this)) L("Concedido. Se cuentan y, si usas el reloj del bloqueo, se enseñan ahí", "Granted. They’re counted and, if you use the lock clock, shown there") else L("Concedido. Solo se cuentan", "Granted. They’re only counted")) else L("Necesario para contar los avisos. Toca para concederlo", "Needed to count notifications. Tap to grant it"), null, { Badges.openAccess(this) }, if (badgeAccess) ui.text else ui.accent),
         )
 
         }

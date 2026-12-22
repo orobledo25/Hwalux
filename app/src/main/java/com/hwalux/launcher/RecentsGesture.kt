@@ -1167,7 +1167,26 @@ class RecentsGesture : AccessibilityService() {
         try { wm.addView(v, p); stage = v } catch (_: Throwable) { }
     }
 
+    /** Cuándo pintó el escritorio por primera vez, y desde cuándo espera el escenario a que el sistema acabe de meterlo (0, no espera). */
+    private var drawnAt = 0L
+    private var leaveAt = 0L
+    /** El escritorio ya está pintado debajo: quitar el escenario, pero no mientras el sistema aún lo está deslizando. */
+    private fun leaveHome(me: Int) {
+        val home = HomeActivity.current; val s = stage
+        val now = SystemClock.uptimeMillis()
+        if (home != null && s != null && home.inFront && !home.entered && now - drawnAt < home.ENTER_MAX_MS) {
+            if (leaveAt == 0L) { leaveAt = now; s.postDelayed({ if (me == gesture && leaveAt != 0L) leaveHome(me) }, home.ENTER_MAX_MS - (now - drawnAt)) }
+            return
+        }
+        // Lo que tarda la ventana de debajo en ponerse al día antes de verse.
+        if (leaveAt != 0L && s != null) { leaveAt = 0L; s.postDelayed({ if (me == gesture) leaveHome(me) }, CATCH_UP_MS); return }
+        android.util.Log.i("Hwalux", "relevo: ${now - drawnAt} ms, entró=${home?.entered}")
+        gesture++; leading = false; early = false; behind = false; dropped = false; homeward = false; regret = false
+        closeStage()
+    }
+
     private fun closeStage() {
+        leaveAt = 0L
         shot = null; waitingRecents = false; covering = false
         val s = stage ?: return
         stage = null
@@ -1309,6 +1328,7 @@ class RecentsGesture : AccessibilityService() {
          * enseñarlo, y en ese hueco se veía la app que se va, que la cámara deja en negro.
          */
         private const val OVERLAP_MS = 220L
+        private const val CATCH_UP_MS = 50L
         private const val HOME_AGAIN_MS = 700L
         private const val SHOT_WAIT_MS = 160L
         private const val HOME_WAIT_MS = 1200L
@@ -1361,8 +1381,11 @@ class RecentsGesture : AccessibilityService() {
             val s = instance ?: return
             val me = s.gesture
             if (s.homeward) HomeActivity.current?.setApart(false)
-            s.stage?.postDelayed({ if (me == s.gesture) { s.gesture++; s.leading = false; s.early = false; s.behind = false; s.dropped = false; s.homeward = false; s.regret = false; s.closeStage() } }, OVERLAP_MS)
+            s.drawnAt = SystemClock.uptimeMillis(); s.leaveAt = 0L
+            s.stage?.postDelayed({ if (me == s.gesture) s.leaveHome(me) }, OVERLAP_MS)
         }
+        /** El sistema ya no mueve el escritorio. */
+        fun homeEntered() { instance?.let { if (it.leaveAt != 0L) it.leaveHome(it.gesture) } }
 
         /** Huawei: 1 con gestos, 0 con los tres botones. Si no se puede saber, se supone que hay gestos. */
         private const val NAV_KEY = "secure_gesture_navigation"

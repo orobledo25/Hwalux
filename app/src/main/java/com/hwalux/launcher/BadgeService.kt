@@ -17,7 +17,7 @@ import android.service.notification.StatusBarNotification
  */
 class BadgeService : NotificationListenerService() {
 
-    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read() }
+    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this) }
     override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
@@ -82,6 +82,7 @@ object Badges {
      */
     fun ensureConnected(ctx: Context) {
         LockNotices.service?.flush()
+        LockMusic.retry(ctx)
         val now = SystemClock.elapsedRealtime()
         if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) || !hasAccess(ctx)) return
         askedAt = now
@@ -103,6 +104,16 @@ object Badges {
     }
 
     fun of(pkg: String): Int = counts[pkg] ?: 0
+
+    /** La pantalla del teléfono donde se concede el acceso: la de esta app o, si no la hay, la lista de todas. */
+    fun openAccess(ctx: Context) {
+        val one = android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(ctx, BadgeService::class.java).flattenToString())
+        for (i in arrayOf(one, android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+            if (ctx !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { ctx.startActivity(i); return } catch (_: Throwable) { }
+        }
+    }
 
     fun hasAccess(ctx: Context): Boolean {
         val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
