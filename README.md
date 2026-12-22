@@ -66,11 +66,11 @@ Everything is free. There are no ads, accounts or analytics. The only connection
 |---|---|
 | Huawei, EMUI 16 | Used every day. All features |
 | Honor Magic 6 Lite, MagicOS | Tested briefly. The swipe-up gesture is not available |
-| Huawei, EMUI 15 or earlier | Not tested. It may not work properly |
+| Huawei, EMUI 15 or earlier | Does not install: they use Android 12 and Hwalux needs Android 13 or later |
 | Other brands | Not tested yet. [Tell us how it goes](../../issues) |
 
 > [!WARNING]
-> Hwalux has only been tested on **EMUI 16** and on an **Honor Magic 6 Lite with MagicOS**. On EMUI 15 or earlier it may not work properly, or some features may fail, above all the swipe-up gesture and the lock screen clock. If you try it, keep in mind how to go back to your launcher (below) and [tell us how it went](../../issues).
+> Hwalux needs **Android 13 or later**, so it **does not install on EMUI 15 or earlier**, which use Android 12: the phone says the app is not compatible or could not be installed. It has only been tested on **EMUI 16** and on an **Honor Magic 6 Lite with MagicOS**. On other phones with Android 13 or later some features may fail, above all the swipe-up gesture and the lock screen clock. If you try it, keep in mind how to go back to your launcher (below) and [tell us how it went](../../issues).
 
 ## Install
 
