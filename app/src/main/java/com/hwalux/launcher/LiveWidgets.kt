@@ -195,22 +195,24 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             GlassWidget::class.java.name -> GlassView(ctx)
             WeatherWidget::class.java.name -> WeatherView(ctx)
             CalendarWidget::class.java.name -> CalendarView(ctx)
+            MusicWidget::class.java.name -> MusicView(ctx)
             else -> null
         }
 
-        /** El otro tamaño con el que se ofrece, además del suyo. */
-        fun alsoIn(provider: String): Pair<Int, Int>? = when (provider) {
-            ClockWidget::class.java.name -> Pair(4, 1)
-            BatteryWidget::class.java.name -> Pair(2, 1)
-            WeatherWidget::class.java.name, CalendarWidget::class.java.name -> Pair(4, 2)
-            else -> null
+        /** Los otros tamaños con los que se ofrece, además del suyo. */
+        fun alsoIn(provider: String): List<Pair<Int, Int>> = when (provider) {
+            ClockWidget::class.java.name -> listOf(Pair(4, 1))
+            BatteryWidget::class.java.name -> listOf(Pair(2, 1))
+            WeatherWidget::class.java.name, MusicWidget::class.java.name -> listOf(Pair(4, 2))
+            CalendarWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
+            else -> emptyList()
         }
 
         /** Muestra para el selector: el mismo dibujo, sobre una luz de ejemplo. */
         /** [sx] × [sy]: en celdas. */
         fun preview(ctx: Context, provider: String, sx: Int, sy: Int): Drawable? = try {
             val v = of(ctx, provider)!!
-            val h = (74 * sy.coerceIn(1, 2) * ctx.resources.displayMetrics.density).toInt()
+            val h = (74 * sy.coerceIn(1, 4) * ctx.resources.displayMetrics.density).toInt()
             val s = h * sx / sy
             v.measure(MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             v.layout(0, 0, s, h)
@@ -219,10 +221,15 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             (v as? BatteryView)?.refresh(null)
             (v as? ClockView)?.still = true
             (v as? WeatherView)?.let { WeatherWidget.sample(ctx, it) }
+            (v as? CalendarView)?.sample()
+            (v as? MusicView)?.sample()
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
             c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)
+            // En el escritorio las esquinas las recorta quien lo aloja.
+            c.save(); c.clipPath(Path().apply { addRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, Path.Direction.CW) })
             v.paint(c, light)
+            c.restore()
             pic.endRecording()
             BitmapDrawable(ctx.resources, Bitmap.createBitmap(pic, s, h, Bitmap.Config.HARDWARE).copy(Bitmap.Config.ARGB_8888, false))
         } catch (t: Throwable) { Log.e("Hwalux", "Muestra del widget", t); null }

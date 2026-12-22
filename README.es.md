@@ -25,7 +25,7 @@
 - Fondo de luz inmersiva con nueve paletas, o tu propia foto.
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
-- Widgets de reloj, clima, calendario, batería y «cristal vivo».
+- Widgets de reloj, clima, calendario, música, batería y «cristal vivo».
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
@@ -121,8 +121,9 @@ Todos son opcionales y los das tú.
 | Permiso | Para qué sirve |
 |---|---|
 | Servicio de accesibilidad | Dibujar el gesto de subir desde la barra, el doble toque para bloquear, el reloj del bloqueo y la cápsula de música. No lee textos ni lo que escribes |
-| Acceso a notificaciones | Los globos de los iconos, y los avisos y la música en el bloqueo |
+| Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, y el widget de música |
 | Ubicación aproximada | El clima de tu zona. También puedes elegir una ciudad a mano |
+| Calendario | Opcional: enseña tus eventos en el widget de calendario. Solo se leen en el teléfono y no salen de él |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.
 

@@ -174,8 +174,8 @@ class WidgetPickerSheet(
             val label = try { p.loadLabel(pm) } catch (_: Throwable) { null } ?: ""
             val (sx, sy) = spans(p)
             g.entries.add(Entry(p, label, sx, sy))
-            // Los nuestros, también en su otro tamaño.
-            if (pkg == act.packageName) LiveView.alsoIn(p.provider.className)?.let { (x, y) -> if (x != sx || y != sy) g.entries.add(Entry(p, label, x, y)) }
+            // Los nuestros, también en sus otros tamaños.
+            if (pkg == act.packageName) LiveView.alsoIn(p.provider.className).forEach { (x, y) -> if (x != sx || y != sy) g.entries.add(Entry(p, label, x, y)) }
         }
         val collator = Collator.getInstance()
         // Los propios, primero.

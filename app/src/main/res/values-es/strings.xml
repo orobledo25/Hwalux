@@ -18,5 +18,8 @@
     <string name="glass_elsewhere">Cristal vivo funciona en el escritorio de Hwalux</string>
     <string name="weather_widget_desc">El tiempo de tu zona con su propio cielo: sol, nubes, lluvia, nieve o noche.</string>
     <string name="calendar_label">Calendario</string>
-    <string name="calendar_widget_desc">El día de hoy con su semana o, a lo ancho, el mes entero.</string>
+    <string name="calendar_widget_desc">El día, el mes y, si quieres, tus eventos.</string>
+    <string name="music_label">Música</string>
+    <string name="music_widget_desc">Lo que suena en cualquier app, con su carátula y sus botones.</string>
+    <string name="music_open">Toca para abrir tu música</string>
 </resources>

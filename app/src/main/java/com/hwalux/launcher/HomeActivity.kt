@@ -737,8 +737,20 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Los eventos para el widget de calendario. Si ya se negó del todo, Android no vuelve a preguntar: se abren los permisos de la app. */
+    fun askCalendar() {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val what = android.Manifest.permission.READ_CALENDAR
+        if (sp.getBoolean("cal_asked", false) && !shouldShowRequestPermissionRationale(what)) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } catch (_: Throwable) { }
+            return
+        }
+        requestPermissions(arrayOf(what), REQ_CAL)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Cerrar la pregunta sin contestar no cuenta como un no.
+        if (requestCode == REQ_CAL && grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("cal_asked", true).apply()
         if (requestCode == REQ_LOC) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
@@ -1528,8 +1540,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             toast(L("Añadido a la pila: desliza arriba o abajo sobre el widget", "Added to the stack: swipe up or down on the widget"))
             return
         }
-        // Los nuestros se pueden elegir en dos tamaños.
-        val (sx, sy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className) != null } ?: spansFor(info)
+        // Los nuestros se pueden elegir en varios tamaños.
+        val (sx, sy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className).isNotEmpty() } ?: spansFor(info)
         pickedSpan = null
         val w = m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
         pendingWidgetId = -1; pendingProvider = null
@@ -1645,6 +1657,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         private const val REQ_CONFIG = 42
         private const val REQ_RECONFIG = 43
         private const val REQ_LOC = 44
+        private const val REQ_CAL = 45
         private const val REQ_PHOTO = 45
         private const val REQ_FRAME = 46
     }

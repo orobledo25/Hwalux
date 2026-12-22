@@ -156,7 +156,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val side = min(w, h)
         shader.setFloatUniform("iOrb", if (wide(w, h)) w * 0.425f else w - side * 0.23f, side * 0.23f, side)
         shader.setFloatUniform("iSun", ((sun + 3f) / 5f).coerceIn(0f, 1f) * open)
-        color("iWarm", mix(0xFFFFFAEA.toInt(), 0xFFFFC27A.toInt(), dusk))
+        color("iWarm", mix(0xFFFFCF45.toInt(), 0xFFFFB066.toInt(), dusk))
         shader.setFloatUniform("iMoon", if (sun < -2f) (1f - day) * open else 0f)
         shader.setFloatUniform("iStars", ((-sun - 3f) / 7f).coerceIn(0f, 1f) * (1f - clouds * 0.9f))
         shader.setFloatUniform("iCloud", clouds)
@@ -235,7 +235,7 @@ uniform float3 iTop;
 uniform float3 iLow;
 uniform float3 iOrb;     // sitio del sol o de la luna, y el lado menor
 uniform float iSun;
-uniform float3 iWarm;     // su color: casi blanco en lo alto, anaranjado al ponerse
+uniform float3 iWarm;     // su color: amarillo en lo alto, anaranjado al ponerse
 uniform float iMoon;
 uniform float iStars;
 uniform float iCloud;
@@ -279,8 +279,8 @@ half4 main(float2 p) {
     float2 o = (p - iOrb.xy) / iOrb.z; float l = length(o);
     if (iSun > 0.0) {
         float breath = 1.0 + 0.05 * sin(iTime * 1.1);
-        col += iWarm * float3(1.0, 0.88, 0.62) * iSun * (0.55 * exp(-l * 5.2 / breath) + 0.16 * exp(-l * 1.9));
-        col = mix(col, iWarm, iSun * (1.0 - smoothstep(0.088, 0.100, l)));
+        col += iWarm * float3(1.0, 0.88, 0.62) * iSun * (0.30 * exp(-l * 5.6 / breath) + 0.07 * exp(-l * 1.9));
+        col = mix(col, iWarm * (1.03 - 0.9 * l), iSun * (1.0 - smoothstep(0.088, 0.100, l)));
     }
     if (iMoon > 0.0) {
         float disc = 1.0 - smoothstep(0.079, 0.087, l);

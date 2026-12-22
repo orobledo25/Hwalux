@@ -59,6 +59,19 @@ internal object LockMusic {
     var listener: Runnable? = null
     /** La cápsula de música: escucha aunque el reloj del bloqueo no esté, y mientras ella esté no se deja de escuchar. */
     var island: Runnable? = null
+    /** Los widgets del escritorio que están a la vista: mientras haya alguno, se escucha. */
+    private val desks = LinkedHashSet<Runnable>()
+    fun desk(ctx: Context, r: Runnable, on: Boolean) {
+        if (on) { desks.add(r); if (sessions == null) start(ctx) }
+        else { desks.remove(r); if (listener == null) stop() }
+    }
+    private fun tell() { listener?.run(); island?.run(); for (r in desks.toList()) r.run() }
+    /** Lo último que sonó, para enseñarlo cuando ya no suena nada. Solo en memoria. */
+    var last: LockTrack? = null
+        private set
+    fun lastApp(ctx: Context): String? = playingApp ?: ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getString(LAST, null)
+    /** Sin nada en marcha: como la tecla de unos auriculares, que el sistema entrega a la última app que sonó. */
+    fun resume() = press(KeyEvent.KEYCODE_MEDIA_PLAY)
     /** La app de lo que suena. */
     val playingApp: String? get() = now?.packageName
 
@@ -122,7 +135,7 @@ internal object LockMusic {
 
     fun start(ctx: Context) {
         halt()
-        if (!(wanted(ctx) || island != null) || !Badges.hasAccess(ctx)) { forget(); return }
+        if (!(wanted(ctx) || island != null || desks.isNotEmpty()) || !Badges.hasAccess(ctx)) { forget(); return }
         val c = ctx.applicationContext; app = c
         val me = ComponentName(c, BadgeService::class.java)
         try {
@@ -132,8 +145,8 @@ internal object LockMusic {
         } catch (_: Throwable) { halt(); forget() }
     }
 
-    /** Deja de escuchar, salvo que la cápsula siga a la vista. */
-    fun stop() { if (island == null) halt() }
+    /** Deja de escuchar, salvo que la cápsula o un widget sigan a la vista. */
+    fun stop() { if (island == null && desks.isEmpty()) halt() }
 
     private fun halt() {
         main.removeCallbacks(again)
@@ -143,7 +156,7 @@ internal object LockMusic {
         heard.clear()
     }
 
-    private fun forget() { now = null; info = null; asked++; if (track != null) { track = null; listener?.run(); island?.run() } }
+    private fun forget() { now = null; info = null; asked++; if (track != null) { track = null; tell() } }
 
     private fun listen(list: List<MediaController>) {
         if (sessions == null) return
@@ -227,18 +240,19 @@ internal object LockMusic {
         val t = LockTrack(i.title, i.artist, i.cover, i.length, playing(s), max(0L, s?.position ?: 0L),
             s?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), if (s?.state == PlaybackState.STATE_PLAYING) s.playbackSpeed else 0f,
             can and PlaybackState.ACTION_SEEK_TO != 0L, c.sessionActivity)
-        track = t
+        track = t; last = t
+        if (c.packageName != saved) { saved = c.packageName; app?.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)?.edit()?.putString(LAST, saved)?.apply() }
         // La app repite su estado a menudo sin que cambie nada visible: entonces no se despierta el reloj (se lee en el siguiente cuadro).
         if (old != null && old.title == t.title && old.artist == t.artist && old.cover === t.cover && old.length == t.length &&
             old.playing == t.playing && old.seeks == t.seeks && kotlin.math.abs(old.now() - t.now()) < 1500L) return
-        listener?.run(); island?.run()
+        tell()
     }
 
     // Se enseña al momento; si la app contesta otra cosa, manda ella.
     fun toggle() {
         val t = track ?: return; val c = now ?: return; val want = !t.playing
         if (want) c.transportControls.play() else c.transportControls.pause()
-        track = t.with(playing = want); listener?.run(); island?.run()
+        track = t.with(playing = want); tell()
         later(c, if (want) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE) { playing(state(c)) == want }
     }
     fun next() { val c = now ?: return; val s = stamp; c.transportControls.skipToNext(); later(c, KeyEvent.KEYCODE_MEDIA_NEXT) { stamp != s } }
@@ -264,7 +278,7 @@ internal object LockMusic {
         val a = app?.getSystemService(android.media.AudioManager::class.java) ?: return
         try { a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)); a.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)) } catch (_: Throwable) { }
     }
-    fun seek(ms: Long) { val t = track ?: return; now?.transportControls?.seekTo(ms); track = t.with(position = ms); listener?.run() }
+    fun seek(ms: Long) { val t = track ?: return; now?.transportControls?.seekTo(ms); track = t.with(position = ms); tell() }
 
     /** Para la muestra del editor: una carátula con los colores de Hwalux. */
     fun sample(ctx: Context): LockTrack {
@@ -365,6 +379,8 @@ internal object LockMusic {
     const val LOCK_ON = "lock_music_on"
     const val LOCK_OFF = "lock_music_off"
     private const val SEEN = "music_seen"
+    private const val LAST = "music_last"
+    private var saved: String? = null
     /** Apps de series, películas y video que no siempre lo declaran en Android. */
     private val VIDEO = setOf("com.crunchyroll.crunchyroid", "com.netflix.mediaclient", "com.disney.disneyplus", "com.amazon.avod.thirdpartyclient",
         "com.hbo.hbonow", "com.wbd.stream", "tv.twitch.android.app", "com.google.android.youtube", "com.google.android.apps.youtube.kids",

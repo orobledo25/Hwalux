@@ -19,5 +19,8 @@
     <string name="glass_elsewhere">Living glass works on the Hwalux home screen</string>
     <string name="weather_widget_desc">Your area\'s weather with its own sky: sun, clouds, rain, snow or night.</string>
     <string name="calendar_label">Calendar</string>
-    <string name="calendar_widget_desc">Today\'s date with its week or, when wide, the whole month.</string>
+    <string name="calendar_widget_desc">Today, the month and, if you want, your events.</string>
+    <string name="music_label">Music</string>
+    <string name="music_widget_desc">What’s playing in any app, with its cover and controls.</string>
+    <string name="music_open">Tap to open your music</string>
 </resources>
