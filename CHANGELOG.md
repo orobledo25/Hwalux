@@ -8,6 +8,10 @@ Fixes
 - Unlocking to the home screen with the Hwalux lock clock no longer flickers. The system was sliding the home screen in from the side underneath the clock. It happened with Android's transition animation scale at its usual value, 1.
 - Closing an app with the gesture no longer lets the system's sideways animation show underneath, and the home screen takes over sooner.
 - Going back from an app no longer plays two animations, the system's sideways one and the app returning to its icon. Only the second is seen.
+- Going back from an app you opened from a notification or from another app now returns it to its icon too.
+- Opening a notification from the Hwalux lock clock, or the app of the music capsule, no longer shows the system's animations. A sheet in the app's color covers them.
+- Unlocking with an app open no longer shows it sliding in from the side.
+- A strip of the next page no longer shows at the edge when an app closes.
 
 **Español**
 
@@ -15,6 +19,10 @@ Arreglos
 - Desbloquear hacia el escritorio con el reloj de Hwalux ya no parpadea. El sistema metía el escritorio de lado por debajo del reloj. Pasaba con la «Escala de animación de transición» de Android en su valor normal, 1.
 - Cerrar una app con el gesto ya no deja ver por debajo la animación lateral del sistema, y el escritorio toma el relevo antes.
 - Salir de una app con «atrás» ya no hace dos animaciones, la lateral del sistema y la app volviendo a su icono. Solo se ve la segunda.
+- Salir con «atrás» de una app abierta desde un aviso o desde otra app también la devuelve a su icono.
+- Abrir un aviso desde el reloj del bloqueo de Hwalux, o la app de la cápsula de música, ya no enseña las animaciones del sistema. Las tapa una lámina del color de la app.
+- Desbloquear con una app abierta ya no la enseña entrando de lado.
+- Al cerrar una app ya no asoma por el borde una tira de la página siguiente.
 
 ## 1.1.2
 

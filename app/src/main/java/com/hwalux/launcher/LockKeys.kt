@@ -178,7 +178,9 @@ internal class LockKeys(private val ctx: Context, private val d: Float, private 
         fun camera(ctx: Context) {
             val locked = ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked
             val first = Intent(if (locked) MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { ctx.startActivity(first) } catch (_: Throwable) {
+            first.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            val still = android.app.ActivityOptions.makeCustomAnimation(ctx, 0, 0).toBundle()
+            try { ctx.startActivity(first, still) } catch (_: Throwable) {
                 if (!locked) return
                 try { ctx.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) { }
             }

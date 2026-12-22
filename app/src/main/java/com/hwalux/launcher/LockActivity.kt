@@ -184,7 +184,7 @@ class LockActivity : Activity() {
     }
     private fun show(full: android.app.PendingIntent?) {
         if (full != null) try {
-            val o = android.app.ActivityOptions.makeBasic()
+            val o = android.app.ActivityOptions.makeCustomAnimation(this, 0, 0)
             if (Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
             full.send(this, 0, null, null, null, null, o.toBundle())
         } catch (_: Throwable) { }
@@ -295,6 +295,9 @@ class LockActivity : Activity() {
             opening = n?.takeIf { it.open != null }
             quick = seenAt == 0L || SystemClock.uptimeMillis() - seenAt < 350L
             if (quick) view.hush()
+            // Con un aviso, lo siguiente es su app: una lámina de su color lo tapa todo hasta que está delante.
+            val open = opening
+            if (open != null && RecentsGesture.openCovered(open.pkg, open.icon) { end() }) { parting = true; disarm(); return }
             if (drawn) { if (part()) return }
             // Sin dibujar, o volviendo aún de la pantalla apagada: en cuanto lo esté.
             else if (seenAt != 0L || slept) { due = true; view.postDelayed(giveUp, 400L); return }
@@ -320,7 +323,9 @@ class LockActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         // El escritorio avisa en cuanto está dibujado; una app no puede, así que se le da un margen. Con la huella directa tarda más:
         // vuelve mientras se enciende la pantalla (la Galería, 0,3 s), y si el reloj se fuera antes se vería el fondo del teléfono.
-        view.postDelayed(begin, if (quick) 380L else 260L)
+        // Y con la animación del sistema encendida, la app entra de lado: hasta que casi ha llegado, se queda el reloj.
+        val app = HomeActivity.current?.underLock != true
+        view.postDelayed(begin, max(if (quick) 380L else 260L, if (app) RecentsGesture.slideMs(this) + 60L else 0L))
         bringHome()
         return true
     }
@@ -457,7 +462,7 @@ class LockActivity : Activity() {
 
         /** Abre lo que traiga el aviso. */
         internal fun send(ctx: Context, n: LockAlert) = try {
-            val o = android.app.ActivityOptions.makeBasic()
+            val o = android.app.ActivityOptions.makeCustomAnimation(ctx, 0, 0)
             if (Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
             n.open?.send(ctx, 0, null, null, null, null, o.toBundle()); LockNotices.opened(n)
         } catch (_: Throwable) { }

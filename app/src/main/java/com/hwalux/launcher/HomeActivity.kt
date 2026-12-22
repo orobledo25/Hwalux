@@ -350,8 +350,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         super.onStart()
         // Con «atrás» es la app la que se va, y el sistema mete el escritorio de lado sin que se le pueda pedir otra cosa: se veían su
         // animación y, a la vez, la ventana volviendo a su icono. El escenario enseña solo la segunda, desde antes de que empiece la otra.
-        hiddenBack = launchedApp && !home.held && isHome && home.windowShown && !RecentsGesture.browsing && !LockActivity.present &&
-            systemMoves && RecentsGesture.coverBack(this)
+        val calm = !home.held && isHome && !RecentsGesture.openingNotice && !RecentsGesture.browsing && !LockActivity.present && systemMoves
+        // Abierta desde un aviso o desde otra app: Hwalux no la lanzó, pero la vuelta es la misma.
+        val seen = if (calm && !launchedApp && !splitOpen) RecentsGesture.appSince(leftAt) else null
+        if (seen != null && model?.let { home.adopt(seen, it.allApps) } == true) { launchedApp = true; lockedAway = false }
+        hiddenBack = calm && (launchedApp && home.windowShown || seen != null) && RecentsGesture.coverBack(this, !home.windowShown)
         // Al volver de una app, los widgets se actualizan después de la animación de vuelta
         // (si no, todos se redibujan a la vez justo durante la animación).
         // Al desbloquear, igual: primero la entrada del escritorio y luego los widgets.
@@ -831,7 +834,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         return true
     }
 
-    private fun windowColor(pkg: String?): Int =
+    internal fun windowColor(pkg: String?): Int =
         model?.allApps?.firstOrNull { it.component.packageName == pkg }?.let { LaunchColors.known(it, isNight) }
             ?: if (isNight) 0xFF121316.toInt() else Color.WHITE
 
@@ -1145,7 +1148,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         menu(x, y, app.label, list) { id ->
             if (id == 10) { removePin(app); return@menu }
             if (id >= 100) {
-                try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, null) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
+                try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
                 return@menu
             }
             when (id) {

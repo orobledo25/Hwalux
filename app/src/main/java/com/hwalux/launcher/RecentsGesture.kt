@@ -160,6 +160,7 @@ class RecentsGesture : AccessibilityService() {
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
+        if (pkg != packageName) sheetArrived()
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
         if (pkg == EMUI_LAUNCHER) {
             // Pedidas por un gesto que ya se cerró: cuentan como abiertas de la forma normal.
@@ -174,6 +175,8 @@ class RecentsGesture : AccessibilityService() {
         if (pkg == packageName && cls == HomeActivity::class.java.name) { settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
         if (front != pkg) frontAt = SystemClock.uptimeMillis()
         front = pkg
+        // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
+        if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)
         HomeActivity.current?.appInFront(pkg)
         if (HomeActivity.current?.inFront != true) show(false)
@@ -288,6 +291,42 @@ class RecentsGesture : AccessibilityService() {
         v.animate().alpha(1f).setDuration(110L).start()
         // Por si no llega a volver: nunca se queda tapando.
         v.postDelayed({ if (camCover === v) uncover() }, 2500L)
+    }
+
+    // ---------------- Abrir desde un aviso ----------------
+
+    private var frontSeen = 0L
+    private var sheet: View? = null
+    private var sheetSent = false
+    private val sheetOff = Runnable { dropSheet() }
+
+    /**
+     * Al abrir lo que trae un aviso, el sistema anima cada paso a su manera: el reloj que se va, la app que entra y, en muchas, una o
+     * dos pantallas de paso. Una lámina del color de la app, con su icono, lo tapa hasta que hay una quieta delante.
+     */
+    private fun raiseSheet(color: Int, icon: android.graphics.drawable.Drawable?, send: () -> Unit): Boolean {
+        dropSheet()
+        val dp = resources.displayMetrics.density
+        val v = android.widget.FrameLayout(this).apply { setBackgroundColor(color); alpha = 0f }
+        if (icon != null) v.addView(android.widget.ImageView(this).apply { setImageDrawable(icon.constantState?.newDrawable(resources)?.mutate() ?: icon) },
+            android.widget.FrameLayout.LayoutParams((72 * dp).toInt(), (72 * dp).toInt(), Gravity.CENTER))
+        val p = params(MATCH_PARENT, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        p.title = "Hwalux aviso"
+        try { wm.addView(v, p) } catch (_: Throwable) { return false }
+        sheet = v; sheetSent = false
+        v.animate().alpha(1f).setDuration(SHEET_IN_MS).withEndAction {
+            // Un cuadro más, ya entera en la pantalla.
+            v.postOnAnimation { sheetSent = true; send(); v.postDelayed(sheetOff, SHEET_MAX_MS) }
+        }.start()
+        return true
+    }
+    /** Cada pantalla nueva vuelve a empezar la cuenta: las de paso duran unas centésimas. */
+    private fun sheetArrived() { val v = sheet ?: return; if (sheetSent) { v.removeCallbacks(sheetOff); v.postDelayed(sheetOff, SHEET_REST_MS + slideMs(this)) } }
+    private fun dropSheet() {
+        val v = sheet ?: return
+        sheet = null; v.removeCallbacks(sheetOff)
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(SHEET_OUT_MS).withEndAction { try { wm.removeViewImmediate(v) } catch (_: Throwable) { } }.start()
     }
 
     private fun uncover() {
@@ -473,7 +512,7 @@ class RecentsGesture : AccessibilityService() {
         try {
             // Sin la animación del sistema cuando la lleva Hwalux; la app de verdad se abre debajo.
             val quiet = if (w != null) android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle() else null
-            startActivity(launcher().setComponent(doors[pkg]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), quiet)
+            startActivity(launcher().setComponent(doors[pkg]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (w != null) Intent.FLAG_ACTIVITY_NO_ANIMATION else 0), quiet)
             at = to; movedAt = SystemClock.uptimeMillis()
         } catch (_: Throwable) { trail.remove(pkg); settleTrail(); abort(); return }
         if (w == null) { gesture++; closeStage(); return }
@@ -1328,6 +1367,34 @@ class RecentsGesture : AccessibilityService() {
         private const val REST_MS = 90L
         /** Al abrir una app: lo más que se espera al escenario para pedirla, lo más que puede durar y lo que tardan en irse los iconos de arriba. */
         private const val COVER_WAIT_MS = 60L
+        private const val SHEET_IN_MS = 120L
+        private const val SHEET_OUT_MS = 170L
+        private const val SHEET_REST_MS = 40L
+        private const val SHEET_MAX_MS = 1500L
+
+        /** Cuánto anima el sistema el cambio entre pantallas; 0 si está apagado. */
+        fun moves(ctx: Context): Float = try { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) } catch (_: Throwable) { 1f }
+        /**
+         * Lo que tarda una pantalla que el sistema mete de lado en estar casi en su sitio. En EMUI 16 dura 0,51 s, y a los 0,38 le quedan
+         * unos 50 px, que ya no se notan bajo lo que se desvanece encima. No hace caso de que se le pida abrirla sin animación.
+         */
+        fun slideMs(ctx: Context): Long = (380f * moves(ctx).coerceIn(0f, 2f)).toLong()
+
+        /** La app que ha estado delante después de [t], con el teléfono desbloqueado; null si ninguna. */
+        fun appSince(t: Long): String? = instance?.let { if (it.frontSeen > t) it.front else null }
+
+        /** Abre con [send] lo de [pkg] sin que se vean los pasos del sistema. False si no hace falta o no se puede: entonces, sin más. */
+        fun openCovered(pkg: String?, icon: android.graphics.drawable.Drawable? = null, send: () -> Unit): Boolean {
+            val s = instance ?: return false
+            if (moves(s) <= 0f || pkg == null) return false
+            val home = HomeActivity.current
+            return s.raiseSheet(home?.windowColor(pkg) ?: if (Prefs.isDark(s)) 0xFF121316.toInt() else android.graphics.Color.WHITE, when (val own: Any? = home?.iconOf(pkg, null)) {
+                is Bitmap -> android.graphics.drawable.BitmapDrawable(s.resources, own)
+                is android.graphics.drawable.Drawable -> own
+                else -> icon
+            }, send)
+        }
+
         private const val COVER_MAX_MS = 1500L
         private const val BAR_ASK_FROM_MS = 50L
         private const val BAR_ASK_MS = 250L
@@ -1400,7 +1467,20 @@ class RecentsGesture : AccessibilityService() {
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
         fun cover(home: HomeActivity, ready: Runnable): Boolean = instance?.coverOpen(home, ready) ?: false
         /** De vuelta de una app sin gesto: lo mismo, con la ventana volviendo a su icono. */
-        fun coverBack(home: HomeActivity): Boolean = instance?.coverReturn(home) ?: false
+        /** Con [soft], sin ventana que recoger (una llamada, unos ajustes): el escritorio aparece fundiéndose en vez de entrar de lado. */
+        fun coverBack(home: HomeActivity, soft: Boolean = false): Boolean {
+            val s = instance ?: return false
+            if (!s.coverReturn(home)) return false
+            val v = s.stage; val me = s.gesture
+            if (soft && v != null) {
+                v.alpha = 0f
+                s.fade?.cancel()
+                s.fade = Timeline { t, _ -> if (me == s.gesture) v.alpha = (t / 0.12f).coerceIn(0f, 1f) }.also { it.start(0.13f, 1f) }
+            }
+            return true
+        }
+        /** Se está abriendo lo de un aviso, con la lámina puesta. */
+        val openingNotice: Boolean get() = instance?.sheet != null
         /** La ventana ya llena la pantalla, o se canceló. */
         fun coverDone() { instance?.let { if (it.covering) { it.gesture++; it.closeStage() } } }
 
