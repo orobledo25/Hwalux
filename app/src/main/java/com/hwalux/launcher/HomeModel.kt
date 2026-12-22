@@ -197,14 +197,18 @@ class HomeModel(private val context: Context) {
                     "W" -> if (p.size >= 8) {
                         val id = p[1].toIntOrNull()
                         val cn = ComponentName.unflattenFromString(p[2])
-                        if (id != null && cn != null && awm.getAppWidgetInfo(id) != null) {
-                            val wi = WidgetItem(id, cn, p[6].toIntOrNull() ?: 2, p[7].toIntOrNull() ?: 2)
-                            if (p.size >= 9) for (part in splitOn(p[8], ',')) {
-                                val bar = part.indexOf('|'); if (bar <= 0) continue
-                                val sid = part.substring(0, bar).toIntOrNull() ?: continue
-                                val scn = ComponentName.unflattenFromString(part.substring(bar + 1)) ?: continue
-                                if (awm.getAppWidgetInfo(sid) != null) wi.stack.add(Pair(sid, scn))
-                            }
+                        // El visible primero y luego la pila. Si se desinstaló la app del visible, la pila sigue: pasa al frente el siguiente.
+                        val alive = ArrayList<Pair<Int, ComponentName>>()
+                        if (id != null && cn != null && awm.getAppWidgetInfo(id) != null) alive.add(Pair(id, cn))
+                        if (p.size >= 9) for (part in splitOn(p[8], ',')) {
+                            val bar = part.indexOf('|'); if (bar <= 0) continue
+                            val sid = part.substring(0, bar).toIntOrNull() ?: continue
+                            val scn = ComponentName.unflattenFromString(part.substring(bar + 1)) ?: continue
+                            if (awm.getAppWidgetInfo(sid) != null) alive.add(Pair(sid, scn))
+                        }
+                        if (alive.isNotEmpty()) {
+                            val wi = WidgetItem(alive[0].first, alive[0].second, p[6].toIntOrNull() ?: 2, p[7].toIntOrNull() ?: 2)
+                            for (k in 1 until alive.size) wi.stack.add(alive[k])
                             item = wi
                             posAt = 3
                         }
