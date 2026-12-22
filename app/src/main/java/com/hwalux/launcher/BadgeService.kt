@@ -17,7 +17,7 @@ import android.service.notification.StatusBarNotification
  */
 class BadgeService : NotificationListenerService() {
 
-    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read() }
+    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this) }
     override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
@@ -82,6 +82,7 @@ object Badges {
      */
     fun ensureConnected(ctx: Context) {
         LockNotices.service?.flush()
+        LockMusic.retry(ctx)
         val now = SystemClock.elapsedRealtime()
         if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) || !hasAccess(ctx)) return
         askedAt = now
