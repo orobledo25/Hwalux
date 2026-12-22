@@ -104,6 +104,16 @@ object Badges {
 
     fun of(pkg: String): Int = counts[pkg] ?: 0
 
+    /** La pantalla del teléfono donde se concede el acceso: la de esta app o, si no la hay, la lista de todas. */
+    fun openAccess(ctx: Context) {
+        val one = android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(ctx, BadgeService::class.java).flattenToString())
+        for (i in arrayOf(one, android.content.Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+            if (ctx !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { ctx.startActivity(i); return } catch (_: Throwable) { }
+        }
+    }
+
     fun hasAccess(ctx: Context): Boolean {
         val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
         val me = ComponentName(ctx, BadgeService::class.java).flattenToString()
