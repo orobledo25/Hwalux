@@ -115,8 +115,11 @@ abstract class LiveView(ctx: Context) : View(ctx) {
         val tilted = abs(tx - tiltX) + abs(ty - tiltY) > 0.004f
         val first = this.soft == null
         this.soft = soft; atX = x; atY = y; corner = radius
-        if (tilted) { tiltX = tx; tiltY = ty; wake(true) } else if (first || moved || ambient) invalidate()
+        if (tilted) { tiltX = tx; tiltY = ty; wake(true) } else if (first || moved || ambient || rides) invalidate()
     }
+
+    /** Deja ver el fondo: se repite cada vez que se dibuja el escritorio, pero nunca pide cuadros por su cuenta. */
+    protected open val rides: Boolean get() = false
 
     /** Se mueve solo, sin tocarlo. Lleva su propio ritmo, a 60: el escritorio en reposo dibuja 12 veces por segundo, o ninguna. */
     protected open val ambient: Boolean get() = false
