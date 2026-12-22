@@ -624,7 +624,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     val windowPkg: String? get() = launchPkg
     val windowApp: AppInfo? get() = launchApp
     /** Sitio de una app en el cajón tal como está ahora; false si no se ve. */
-    var drawerIcon: ((AppInfo, RectF) -> Boolean)? = null
+    var drawerIcon: ((AppInfo, RectF, Boolean) -> Boolean)? = null
+    /** Lo que se ve de la lista del cajón. */
+    var drawerList: ((RectF) -> Unit)? = null
 
     /** La apertura del launcher de EMUI: un solo muelle lleva a la vez la posición, el tamaño, el alto
      *  y las esquinas, así que cada borde va recto a su sitio; el escritorio se aleja con él. */
@@ -668,7 +670,22 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Con el cajón abierto la ventana crece y vuelve por encima de él: la dibuja el cajón. */
     private val launchOverDrawer: Boolean get() = (opening || closing) && launchIn == IN_DRAWER && drawerAmt > 0f
-    fun drawLaunchOverDrawer(c: Canvas) { if (launchOverDrawer && launchProgress >= 0f && !apart) drawWindow(c) }
+    fun drawLaunchOverDrawer(c: Canvas) {
+        if (!launchOverDrawer || launchProgress < 0f || apart) return
+        val app = launchApp
+        val list = drawerList
+        if (!closing || launchFade || app == null || list == null || !drawerMoved || drawerIcon?.invoke(app, drawerRect, true) != true) { drawWindow(c); return }
+        // Con la lista en marcha, el icono es parte de ella: se mueve lo que haya avanzado en este mismo cuadro y se esconde
+        // por sus bordes, sin pasar por encima del buscador. El recorte se cierra a medida que la ventana llega.
+        val p = closeMove.coerceIn(0f, 1f)
+        val dy = (drawerRect.centerY() - launchFrom.centerY()) * p
+        list(drawerRect)
+        c.save()
+        c.clipRect(0f, lerp(0f, drawerRect.top, p), width.toFloat(), lerp(height.toFloat(), drawerRect.bottom, p))
+        c.translate(0f, dy)
+        drawWindow(c)
+        c.restore()
+    }
 
     // Dónde vive el icono que se abrió: si su página se mueve mientras vuelve, va con ella.
     private val IN_PLACE = 0
@@ -780,9 +797,16 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun followDrawer(start: Boolean) {
         val app = launchApp ?: return
         if (!start && launchFade) return
-        if (drawerIcon?.invoke(app, drawerRect) == true) { launchFade = false; launchFrom.set(drawerRect) }
-        else if (start) fadeInMiddle()
+        // Una vez en marcha se le sigue también fuera de la vista: si no, la ventana volaba al último sitio donde se vio el icono
+        // y se quedaba flotando debajo del buscador.
+        if (drawerIcon?.invoke(app, drawerRect, !start) == true) {
+            launchFade = false; launchFrom.set(drawerRect)
+            if (!start) { if (drawerFrom.isNaN()) drawerFrom = drawerRect.top else if (abs(drawerRect.top - drawerFrom) > 1f) drawerMoved = true }
+        } else if (start) fadeInMiddle()
     }
+    /** Dónde estaba el icono al empezar a volver, y si la lista se ha movido desde entonces. */
+    private var drawerFrom = Float.NaN
+    private var drawerMoved = false
     private var tappedIn = IN_PLACE
     private var launchIn = IN_PLACE
     private var launchScroll = 0f
@@ -1131,6 +1155,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     private fun runReturn() {
+        drawerFrom = Float.NaN; drawerMoved = false
         val a = Timeline { t, end ->
             stepReturn(t)
             if (end) endReturn()
@@ -1170,6 +1195,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // El impulso del dedo se suma y se agota enseguida.
         if (flingX != 0f || flingY != 0f) { val k = t * exp(-13f * t); closeRect.offset(flingX * k, flingY * k) }
         launchProgress = (1f - p).coerceIn(0f, 1f)
+        // Con la lista en marcha, en cuanto llega se queda el icono de la lista: nada va por encima mientras el muelle se asienta.
+        if (launchIn == IN_DRAWER && drawerMoved && !apart && p > 0.995f) finishReturn()
     }
 
     /** Coloca la ventana de la app entre la pantalla completa (0) y su icono (1); [corner], sus esquinas. */

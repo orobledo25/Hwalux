@@ -128,7 +128,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         drawer.dark = home.dark
         home.searchGlass = { r -> drawer.searchGlass(r) }
         drawer.overlay = { c -> home.drawLaunchOverDrawer(c) }
-        home.drawerIcon = { app, r -> drawer.iconRect(app, r) }
+        home.drawerIcon = { app, r, anywhere -> drawer.iconRect(app, r, anywhere) }
+        home.drawerList = { r -> drawer.listRect(r) }
         home.onWindowFrame = {
             if (home.isLaunching != openFast) { openFast = home.isLaunching; askFast() }
             if (drawer.launching != null) {
