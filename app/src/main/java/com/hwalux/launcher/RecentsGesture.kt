@@ -1087,10 +1087,10 @@ class RecentsGesture : AccessibilityService() {
      * del crecimiento (a los 297 ms del toque, y el launcher de EMUI a los 40), porque al llegar tapaba la animación a medias.
      */
     private fun coverOpen(home: HomeActivity, ready: Runnable): Boolean {
-        if (stage != null || tracker != null || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
+        if (stage != null && !passing || tracker != null || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
         openStage()
         val s = stage ?: return false
-        gesture++
+        gesture++; handOver()
         covering = true
         var asked = false
         val go = Runnable { if (!asked) { asked = true; ready.run() } }
@@ -1105,13 +1105,19 @@ class RecentsGesture : AccessibilityService() {
         return true
     }
 
+    /** El escenario solo espera a quitarse, con el escritorio ya debajo: se puede aprovechar para lo siguiente. */
+    private var passing = false
+    private fun handOver() { passing = false; leaveAt = 0L; leading = false; early = false; behind = false; dropped = false; homeward = false; regret = false }
+
     /** Tapa la pantalla con el escritorio y la ventana de la app encima, como al acabar el gesto; lo quita [homeDrawn]. */
     private fun coverReturn(home: HomeActivity): Boolean {
-        if (stage != null || tracker != null || covering || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
+        // Si aún se estaba abriendo, el escenario sigue puesto con esa misma ventana creciendo: pasa a enseñar la vuelta.
+        if (stage != null && !covering && !passing || tracker != null || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
         openStage()
         val s = stage ?: return false
-        gesture++
-        s.cover = null; s.first = null; s.source = home.homeRoot
+        gesture++; handOver()
+        covering = false; passing = true
+        s.cover = null; s.first = null; s.bar = null; s.source = home.homeRoot
         s.roll(true)
         // Por si el escritorio no llegara a salir.
         later(COVER_MAX_MS) { closeStage() }
@@ -1200,7 +1206,7 @@ class RecentsGesture : AccessibilityService() {
 
     private fun closeStage() {
         leaveAt = 0L
-        shot = null; waitingRecents = false; covering = false
+        shot = null; waitingRecents = false; covering = false; passing = false
         val s = stage ?: return
         stage = null
         fade?.cancel()
@@ -1231,7 +1237,7 @@ class RecentsGesture : AccessibilityService() {
         early = false; behind = false; dropped = false; homeward = false; regret = false
         if (homeLifting || homeLeaving) { homeLifting = false; homeLeaving = false; HomeActivity.current?.liftHome(0f) }
         homeBehind = false; homeRegret = false
-        if (waiting != null) { waiting = null; goHome() }
+        if (waiting != null) { waiting = null; goHomeSurely() }
         if (waitingCard) { waitingCard = false; performGlobalAction(GLOBAL_ACTION_RECENTS) }
         // También con el escritorio ya delante: si el sistema fue al inicio por su cuenta, la imagen de la app se quedaba puesta.
         if (leading) { leading = false; HomeActivity.current?.let { if (it.inFront) it.dropToHome() else it.dropApp() } }
@@ -1266,6 +1272,8 @@ class RecentsGesture : AccessibilityService() {
 
     private fun goHome() { performGlobalAction(GLOBAL_ACTION_HOME) }
 
+    private val homeAsk by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+
     /**
      * Al escritorio sin que el sistema lo meta deslizándolo, cosa que la orden general de ir a Inicio no permite pedir: con el gesto
      * ya se ve a la app volver a su icono, y ese deslizamiento asomaba al quitar el escenario.
@@ -1273,11 +1281,14 @@ class RecentsGesture : AccessibilityService() {
     private fun goHomeStill(): Boolean {
         val home = HomeActivity.current ?: return false
         if (!home.isHome || getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return false
-        return try {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-            true
-        } catch (_: Throwable) { false }
+        // Fuera del hilo que dibuja: el sistema tarda en contestar, y la ventana ya está volviendo a su icono.
+        homeAsk.execute {
+            try {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            } catch (_: Throwable) { goHome() }
+        }
+        return true
     }
 
     /** Al inicio desde una app, y si el sistema no llega a llevarnos (la cámara a medio cerrar), otra vez. */
@@ -1411,6 +1422,7 @@ class RecentsGesture : AccessibilityService() {
             val me = s.gesture
             if (s.homeward) HomeActivity.current?.setApart(false)
             s.drawnAt = SystemClock.uptimeMillis(); s.leaveAt = 0L
+            if (s.stage != null && s.tracker == null) s.passing = true
             s.stage?.postDelayed({ if (me == s.gesture) s.leaveHome(me) }, OVERLAP_MS)
         }
         /** El sistema ya no mueve el escritorio. */
