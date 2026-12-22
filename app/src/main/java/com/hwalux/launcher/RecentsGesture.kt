@@ -72,7 +72,7 @@ class RecentsGesture : AccessibilityService() {
                 return
             }
             if (intent.action == Safety.HOME_CHANGED) { recentsMade = false; if (!Safety.isHome(context)) stepDown() }
-            else if (intent.action == Intent.ACTION_SCREEN_OFF) { abort(); dropIdle.run(); hide(); island?.update(); LockActivity.open(context) }
+            else if (intent.action == Intent.ACTION_SCREEN_OFF) { abort(); dropIdle.run(); hide(); island?.update(); LockActivity.dimmed(); LockActivity.open(context) }
         }
     }
 
@@ -1285,6 +1285,9 @@ class RecentsGesture : AccessibilityService() {
 
         /** El escritorio se ha movido: el escenario, si está, lo refleja. */
         fun frame() { instance?.stage?.let { if (it.source != null) it.invalidate() } }
+        /** Lo último que se abrió es de esta app: con el teléfono bloqueado, no hay una alarma ni una cámara delante. */
+        val ownInFront: Boolean get() = instance?.let { it.front == null || it.front == it.packageName } ?: false
+
 
         /** El escritorio ya se dibuja en su sitio: el escenario sobra. */
         fun homeDrawn() {

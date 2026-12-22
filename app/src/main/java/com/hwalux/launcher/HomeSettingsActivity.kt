@@ -285,7 +285,7 @@ class HomeSettingsActivity : Activity() {
         section(L("Pantalla de bloqueo", "Lock screen"))
         recentsGesture = RecentsGesture.isOn(this)
         card(
-            ui.row(L("Reloj a pantalla completa (experimental)", "Full-screen clock (experimental)"), (if (Edition.huawei) "" else L("Sin comprobar en tu marca de teléfono. ", "Not tested on your phone brand. ")) + L("Delante del bloqueo del teléfono. Desliza hacia arriba para desbloquear; mantén pulsado para apartarlo", "In front of the phone’s lock screen. Swipe up to unlock; press and hold to move it aside"),
+            ui.row(L("Reloj a pantalla completa (experimental)", "Full-screen clock (experimental)"), (if (Edition.huawei) "" else L("Sin comprobar en tu marca de teléfono. ", "Not tested on your phone brand. ")) + L("Delante del bloqueo del teléfono. Desliza hacia arriba para desbloquear", "In front of the phone’s lock screen. Swipe up to unlock"),
                 ui.switchView(recentsGesture && LockActivity.wanted(this)) { on ->
                     HomeSettings.putBool(this, "lock_clock", on)
                     if (on && !RecentsGesture.isOn(this)) askService(L("Reloj a pantalla completa", "Full-screen clock"),
