@@ -818,6 +818,8 @@ class RecentsGesture : AccessibilityService() {
         if (homeLeaving || homeBehind || home == null || !home.inFront || s == null) return
         homeLeaving = true; homeRegret = false
         s.rest = 1f; s.source = home.homeRoot
+        // Con el primer cuadro del escenario ya entregado: antes, el escritorio se quedaría quieto a la vista.
+        s.viewTreeObserver.registerFrameCommitCallback { main.post { if (homeAway) home.waitForRecents() } }
         performGlobalAction(GLOBAL_ACTION_RECENTS)
         later(RECENTS_WAIT_MS) { if (homeLeaving) settleHome() }
     }
@@ -880,6 +882,7 @@ class RecentsGesture : AccessibilityService() {
         lastX = downX; lastY = downY
         lead()
         val home = HomeActivity.current
+        home?.setApart(false)
         if (leading && home != null) { home.releaseApp(v[0], v[1]); later(HOME_WAIT_MS) { abort() } } else closeStage()
         goHomeSurely()
     }
@@ -947,7 +950,8 @@ class RecentsGesture : AccessibilityService() {
                     later(SHOT_WAIT_MS) { if (waiting != null) leaveNow() }
                     return
                 }
-                if (early) { homeward = true; unreveal() }
+                // Desde aquí el escritorio crece hasta su sitio: vuelve a dibujarse en vivo, con la ventana dentro.
+                if (early) { homeward = true; unreveal() } else home?.setApart(false)
                 if (leading && home != null) { home.releaseApp(vx, vy); later(HOME_WAIT_MS) { abort() } } else closeStage()
                 goHomeSurely()
             }
@@ -978,19 +982,40 @@ class RecentsGesture : AccessibilityService() {
         override fun onDraw(c: Canvas) {
             swipe?.let { if (it.draw(c, width.toFloat(), height.toFloat())) postInvalidateOnAnimation(); return }
             val s = source ?: return
-            if (rest >= 1f) {
+            val still = HomeActivity.current?.deskStill == true && c.isHardwareAccelerated
+            if (rest >= 1f && !still) {
+                forgetDesk()
                 s.draw(c)
+                HomeActivity.current?.drawApart(c)
                 cover?.let { uncoverApp(c, it) }
                 first?.let { first = null; it() }
                 return
             }
             if (rest > 0f) {
-                c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * rest).toInt())
-                s.draw(c)
-                c.restore()
+                if (still) {
+                    // Con la ventana en el dedo no cambia: se guarda una vez como imagen y encima solo se mueve ella; al irse, solo cambia
+                    // su transparencia. Antes la GPU lo dibujaba entero en cada cuadro, y en una capa nueva mientras se desvanecía.
+                    if (!desk.hasDisplayList() || desk.width != width || desk.height != height) {
+                        desk.setPosition(0, 0, width, height)
+                        val r = desk.beginRecording(width, height)
+                        try { s.draw(r) } finally { desk.endRecording() }
+                    }
+                    desk.alpha = rest.coerceAtMost(1f)
+                    c.drawRenderNode(desk)
+                } else {
+                    forgetDesk()
+                    c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * rest).toInt())
+                    s.draw(c)
+                    c.restore()
+                }
             }
             HomeActivity.current?.drawApart(c)
         }
+
+        /** El escritorio, quieto, detrás de la ventana que lleva el dedo. */
+        private val desk = android.graphics.RenderNode("hg-desk-still").apply { setUseCompositingLayer(true, null) }
+        /** Ocupa lo que una pantalla: no se guarda más de lo que dura. */
+        fun forgetDesk() { if (desk.hasDisplayList()) desk.discardDisplayList() }
 
         /** Abriendo una app desde este escritorio; [born], desde cuándo; [first], al dibujarse por primera vez. */
         var cover: HomeActivity? = null
@@ -1115,6 +1140,7 @@ class RecentsGesture : AccessibilityService() {
         val s = stage ?: return
         stage = null
         fade?.cancel()
+        s.forgetDesk()
         s.source = null; s.swipe = null; s.rest = 1f; s.cover = null; s.first = null; s.bar = null; s.roll(false)
         dropIdle.run()
         idle = s; s.postDelayed(dropIdle, IDLE_MS)
@@ -1285,9 +1311,15 @@ class RecentsGesture : AccessibilityService() {
 
         /** El escritorio se ha movido: el escenario, si está, lo refleja. */
         fun frame() { instance?.stage?.let { if (it.source != null) it.invalidate() } }
+
         /** Lo último que se abrió es de esta app: con el teléfono bloqueado, no hay una alarma ni una cámara delante. */
         val ownInFront: Boolean get() = instance?.let { it.front == null || it.front == it.packageName } ?: false
 
+        /** Se va a las recientes desde el escritorio, o ya están debajo del escenario. */
+        val homeAway: Boolean get() = instance?.let { it.homeLeaving || it.homeBehind } ?: false
+
+        /** El escenario tapa la pantalla con el escritorio entero. */
+        val onTop: Boolean get() = instance?.stage?.let { it.source != null && it.rest >= 1f && it.isAttachedToWindow } ?: false
 
         /** El escritorio ya se dibuja en su sitio: el escenario sobra. */
         fun homeDrawn() {

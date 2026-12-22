@@ -372,6 +372,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
         home.hold(pkg, shot, m.allApps)
         if (drawer.isOpen) drawer.launching = home.windowApp
+        setApart(true)
         return root
     }
     fun dragApp(dx: Float, up: Float) = home.dragHeld(dx, up)
@@ -382,6 +383,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun cardApp(centered: Boolean, response: Float = 0.36f) = home.toCard(centered, response)
     fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate() }
     fun drawApart(c: android.graphics.Canvas) = home.drawApart(c)
+    val deskStill: Boolean get() = home.deskStill
     /** Hacia las recientes desde el escritorio: lo que dibuja el escenario mientras llegan, y cuánto se aleja el escritorio. */
     val homeRoot: View get() = root
     fun windowHole(out: RectF) = home.windowHole(out)
@@ -624,6 +626,29 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
                 home.viewTreeObserver.registerFrameCommitCallback { home.post { RecentsGesture.homeDrawn() } }
+                waitUnder()
+                return true
+            }
+        })
+    }
+
+    /**
+     * El gesto sigue encima un poco más (ver OVERLAP_MS) y lo tapa todo: pintar también aquí era hacer dos escritorios por cuadro
+     * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
+     */
+    private fun waitUnder() {
+        val until = SystemClock.uptimeMillis() + UNDER_MS
+        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && SystemClock.uptimeMillis() < until }
+    }
+
+    /** Hacia las recientes desde aquí: el escenario ya enseña el escritorio alejándose, y esta ventana lo repetía debajo en cada cuadro. */
+    fun waitForRecents() = waitWhile { RecentsGesture.homeAway && RecentsGesture.onTop }
+
+    private fun waitWhile(hidden: () -> Boolean) {
+        home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (hidden()) return false
+                home.viewTreeObserver.removeOnPreDrawListener(this)
                 return true
             }
         })
@@ -715,6 +740,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Cuándo se salió del escritorio por última vez. */
     private var leftAt = 0L
     private val TAKE_OVER_MS = 60L
+    /** Menos que OVERLAP_MS: el resto es lo que tiene esta ventana para ponerse al día antes de verse. */
+    private val UNDER_MS = 150L
     private val DRAWER_KEEP_MS = 10 * 60 * 1000L
 
     // ---------------- Apps abiertas desde un widget ----------------
