@@ -490,7 +490,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     /** Forma y origen de los iconos con los que se cargó el escritorio. */
     private var iconShape = ""
-    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}"
+    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}${OwnIcons.look(this)}"
 
     /** Barras del sistema: 0 integradas (transparentes), 1 translúcidas (bandera de EMUI), 2 del sistema. */
     private fun applySystemBars() {

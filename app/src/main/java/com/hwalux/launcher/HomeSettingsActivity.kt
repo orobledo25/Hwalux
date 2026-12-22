@@ -232,6 +232,8 @@ class HomeSettingsActivity : Activity() {
                 if (i == IconVault.SAVED && kept == null) keepIcons() else { HomeSettings.putInt(this, "icon_source", i); list.postDelayed({ if (!isFinishing) goPage("escritorio") }, 260) }
             }, -1f),
             spacer(10f),
+            *(if (!OwnIcons.any(this)) emptyArray() else arrayOf<View>(ui.dividerView(), ui.row(L("Iconos propios", "Own icons"), L("En las apps que tienen uno. Las demás siguen con el de arriba", "In the apps that have one. The rest keep the choice above"),
+                ui.switchView(OwnIcons.on(this)) { v -> HomeSettings.putBool(this, "own_icons", v); list.postDelayed({ if (!isFinishing) goPage("escritorio") }, 260) }))),
             ui.dividerView(),
             ui.row(L("Guardar los del tema actual", "Save the current theme’s icons"), if (kept == null) L("Se copian a Hwalux para conservarlos aunque cambies o borres el tema. No salen de tu teléfono", "They’re copied into Hwalux to keep them even if you change or delete the theme. They never leave your phone")
                 else L("${kept.count} guardados el ${java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(kept.at))}. Toca para sustituirlos por los de ahora", "${kept.count} saved on ${java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(kept.at))}. Tap to replace them with the current ones"), null, {

@@ -70,7 +70,7 @@ class IconPreview(context: Context, private var apps: List<AppInfo>, private val
             val mode = IconShaper.mode(app)
             val found = try {
                 pm.queryIntentActivities(main, 0).take(12).map { r ->
-                    val icon = IconShaper.render(r.loadIcon(pm), (64 * d).toInt(), mode)
+                    val icon = IconShaper.render(OwnIcons.load(app, r.activityInfo) ?: r.loadIcon(pm), (64 * d).toInt(), mode)
                     AppInfo(android.content.ComponentName(r.activityInfo.packageName, r.activityInfo.name), r.loadLabel(pm).toString(), icon)
                 }
             } catch (_: Throwable) { emptyList() }
@@ -100,6 +100,7 @@ class IconPreview(context: Context, private var apps: List<AppInfo>, private val
         Thread {
             val source = IconVault.source(app)
             fun icon(cn: android.content.ComponentName): android.graphics.drawable.Drawable {
+                if (OwnIcons.on(app)) try { OwnIcons.load(app, pm.getActivityInfo(cn, 0))?.let { return it } } catch (_: Throwable) { }
                 val ai = if (source == IconVault.THEME) null else pm.getActivityInfo(cn, 0)
                 return ai?.let { if (source == IconVault.SAVED) IconVault.load(app, it) else IconVault.original(app, it) } ?: pm.getActivityIcon(cn)
             }

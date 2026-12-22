@@ -38,6 +38,8 @@ mkdir -p "$ROOT/relases" "${3:-$ROOT/relases}" "$OUT/dex"
 LIBS="$ROOT/app/libs/litert-1.4.2.jar;$ROOT/app/libs/litert-api-1.4.2.jar"
 DEPTH="$ROOT/app/src/depth"
 DEPTH_ASSETS=(); [ -n "${HWALUX_TIENDA:-}" ] || DEPTH_ASSETS=(-A "$DEPTH/assets")
+# Iconos propios de quien compila (ver OwnIcons.kt): solo en su versión, nunca en la que se publica.
+if [ -d "$ROOT/privado/assets" ] && [ -z "${HWALUX_TIENDA:-}${HWALUX_PUBLICA:-}" ]; then DEPTH_ASSETS+=(-A "$ROOT/privado/assets"); echo "Con los iconos de privado/: este APK no se publica"; fi
 
 sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hwalux.launcher">|' \
   "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
