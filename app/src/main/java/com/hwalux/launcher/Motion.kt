@@ -21,7 +21,9 @@ import kotlin.math.sqrt
 class FrameTime {
     private var real = 0L
     private var used = 0L
-    private var step = 0L
+    /** Lo que dura un cuadro, o 0 si aún no se sabe. */
+    var step = 0L
+        private set
 
     fun reset() { real = 0L; used = 0L; step = 0L }
 
@@ -120,11 +122,17 @@ class Timeline(private val onFrame: (Float, Boolean) -> Unit) : Choreographer.Fr
     private var t = 0f
     private var last = 0L
     private val clock = FrameTime()
+    /**
+     * Un parón suelto se espera en vez de recuperarlo de un salto. Al abrir una app, la ventana aparecía ya crecida: un zoom de golpe.
+     * Dos cuadros largos seguidos no son un parón, es que la pantalla va más lenta: ahí se sigue la hora de verdad.
+     */
+    var gentle = false
+    private var late = false
 
     /** [scale]: cuánto se alarga la animación (1 = velocidad normal). */
     fun start(seconds: Float, scale: Float) {
         cancel()
-        total = seconds; speed = scale; t = 0f; last = 0L
+        total = seconds; speed = scale; t = 0f; last = 0L; late = false
         if (!ValueAnimator.areAnimatorsEnabled()) { onFrame(total, true); return }
         isRunning = true; clock.reset()
         Choreographer.getInstance().postFrameCallback(this)
@@ -139,7 +147,16 @@ class Timeline(private val onFrame: (Float, Boolean) -> Unit) : Choreographer.Fr
     override fun doFrame(frameTimeNanos: Long) {
         if (!isRunning) return
         val now = clock.at(frameTimeNanos)
-        if (last != 0L) t += (now - last).coerceIn(0L, MAX_STEP) / 1e9f / speed
+        if (last != 0L) {
+            var gone = (now - last).coerceIn(0L, MAX_STEP)
+            if (gentle) {
+                val usual = if (clock.step > 0L) clock.step else 8_333_333L
+                val long = gone > usual * 3 / 2
+                if (long && !late) gone = usual * 5 / 4
+                late = long
+            }
+            t += gone / 1e9f / speed
+        }
         last = now
         if (t >= total) { isRunning = false; onFrame(total, true); return }
         Choreographer.getInstance().postFrameCallback(this)

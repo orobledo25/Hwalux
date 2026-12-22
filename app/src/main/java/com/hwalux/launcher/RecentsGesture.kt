@@ -988,6 +988,7 @@ class RecentsGesture : AccessibilityService() {
                 s.draw(c)
                 HomeActivity.current?.drawApart(c)
                 cover?.let { uncoverApp(c, it) }
+                if (dry) drawDry(c)
                 first?.let { first = null; it() }
                 return
             }
@@ -1033,6 +1034,22 @@ class RecentsGesture : AccessibilityService() {
         private val strip = android.graphics.Rect()
         private val edge = android.graphics.Path()
         private val erase = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { blendMode = android.graphics.BlendMode.DST_OUT }
+        /** Nadie la ve: solo prepara lo que se usa al abrir una app. */
+        var dry = false
+        private fun drawDry(c: Canvas) {
+            val w = width.toFloat(); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            hole.set(w * 0.2f, w * 0.2f, w * 0.7f, w * 0.9f)
+            p.shader = android.graphics.LinearGradient(0f, hole.top, 0f, hole.bottom, -1, 0xFFCCCCCC.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            for (a in intArrayOf(255, 128)) { p.alpha = a; c.drawRoundRect(hole, 60f, 60f, p) }
+            p.shader = null; p.color = 0xFF888888.toInt()
+            for (a in intArrayOf(255, 128)) { p.alpha = a; c.drawRoundRect(hole, 60f, 60f, p) }
+            try {
+                val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.HARDWARE, false)
+                c.save(); edge.rewind(); edge.addRoundRect(hole, 60f, 60f, android.graphics.Path.Direction.CW); c.clipOutPath(edge)
+                strip.set(0, 0, 16, 16); onto.set(0f, 0f, w, w); c.drawBitmap(b, strip, onto, barPaint); c.restore()
+            } catch (_: Throwable) { }
+            erase.alpha = 128; c.drawRoundRect(hole, 60f, 60f, erase); c.drawPaint(erase)
+        }
         private fun uncoverApp(c: Canvas, home: HomeActivity) {
             val a = home.windowHole(hole)
             // Esta ventana va por encima de la barra de estado. Mientras llega su imagen se dejan ver sus iconos de verdad; después, la imagen,
@@ -1123,6 +1140,21 @@ class RecentsGesture : AccessibilityService() {
                 override fun onFailure(code: Int) {}
             })
         } catch (_: Throwable) { }
+    }
+
+    /**
+     * La primera app que se abría tras arrancar el launcher esperaba a que la GPU preparase el dibujo de esta ventana (medido: 98 ms con
+     * todo parado) y luego crecía de golpe. Se hace antes, con el escritorio quieto y en una ventana del todo transparente.
+     */
+    private fun warmStage(home: HomeActivity): Boolean {
+        if (stage != null || idle != null || tracker != null || covering) return false
+        val v = Stage(this)
+        v.dry = true; v.source = home.homeRoot
+        val p = params(MATCH_PARENT, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        p.title = "Hwalux escenario"; p.alpha = 0f
+        try { wm.addView(v, p) } catch (_: Throwable) { return false }
+        main.postDelayed({ v.source = null; try { wm.removeViewImmediate(v) } catch (_: Throwable) { } }, 300L)
+        return true
     }
 
     /** Ya al bajar el dedo, vacío: crear una ventana cuesta más de un cuadro. */
@@ -1303,6 +1335,9 @@ class RecentsGesture : AccessibilityService() {
 
         /** Abre las recientes, si el servicio está encendido. */
         fun openRecents(): Boolean = instance?.let { (it.stage == null || it.homeLeaving) && it.performGlobalAction(GLOBAL_ACTION_RECENTS) } ?: false
+
+        /** Prepara el escenario antes de que haga falta; false si ahora no se puede. */
+        fun warm(home: HomeActivity): Boolean = instance?.warmStage(home) ?: false
 
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
         fun cover(home: HomeActivity, ready: Runnable): Boolean = instance?.coverOpen(home, ready) ?: false

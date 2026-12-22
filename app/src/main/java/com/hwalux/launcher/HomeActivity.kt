@@ -515,12 +515,22 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (!home.isIdle || drawer.isOpen) { home.postDelayed(this, 700); return }
             warmed = true
             home.warmUp(); drawer.prewarm()
+            home.postDelayed(warmStage, 600)
+        }
+    }
+    /** Lo mismo con la ventana en la que crecen las apps; el servicio puede tardar algo más en estar. */
+    private val warmStage: Runnable = object : Runnable {
+        override fun run() {
+            if (!resumedNow || stageWarm) return
+            if (!home.isIdle || drawer.isOpen || !hasWindowFocus()) { home.postDelayed(this, 700); return }
+            stageWarm = RecentsGesture.warm(this@HomeActivity)
         }
     }
 
     override fun onResume() {
         super.onResume()
         home.removeCallbacks(warmUp); if (!warmed) home.postDelayed(warmUp, 700)
+        home.removeCallbacks(warmStage); if (warmed && !stageWarm) home.postDelayed(warmStage, 1300)
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
         home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
         home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
@@ -1625,6 +1635,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         private var lastPage = 0
         /** Los efectos ya se prepararon: basta una vez mientras el launcher siga vivo. */
         private var warmed = false
+        private var stageWarm = false
         /** Apps de muestra para Ajustes: las sueltas del escritorio y, detrás, el resto. */
         fun sampleApps(n: Int): List<AppInfo> {
             val m = cachedModel ?: return emptyList()

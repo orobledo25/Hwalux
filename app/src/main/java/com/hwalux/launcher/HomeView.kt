@@ -488,6 +488,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         held = false; forgetShot(); fromFull()
         stepOpen(0f)
         launchAnim = a
+        a.gentle = true
         a.start(whole, speed)
     }
 
