@@ -25,7 +25,7 @@
 - Fondo de luz inmersiva con nueve paletas, o tu propia foto.
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
-- Widgets de reloj, clima, batería y «cristal vivo».
+- Widgets de reloj, clima, calendario, batería y «cristal vivo».
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
