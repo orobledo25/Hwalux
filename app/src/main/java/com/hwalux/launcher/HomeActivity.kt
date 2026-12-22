@@ -421,7 +421,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     private val stopWidgets = Runnable { try { widgetHost.stopListening() } catch (_: Throwable) { } }
     override fun onStop() {
-        away = true; splitAt = 0L
+        away = true; entered = false; splitAt = 0L
         lockAway.drop()
         lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
@@ -647,8 +647,21 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
      * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
      */
     private fun waitUnder() {
-        val until = SystemClock.uptimeMillis() + UNDER_MS
-        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && SystemClock.uptimeMillis() < until }
+        val from = SystemClock.uptimeMillis()
+        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS } }
+    }
+
+    /**
+     * El sistema ya ha terminado de meter esta ventana. Hay teléfonos (visto en un Pura 90s Pro Max) en los que la desliza desde la
+     * derecha más despacio de lo que tarda la app en volver a su icono: el gesto no se quita de encima hasta entonces.
+     */
+    var entered = false
+        private set
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        if (entered) return
+        entered = true; home.invalidate()
+        RecentsGesture.homeEntered()
     }
 
     /** Hacia las recientes desde aquí: el escenario ya enseña el escritorio alejándose, y esta ventana lo repetía debajo en cada cuadro. */
@@ -764,6 +777,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private val TAKE_OVER_MS = 60L
     /** Menos que OVERLAP_MS: el resto es lo que tiene esta ventana para ponerse al día antes de verse. */
     private val UNDER_MS = 150L
+    /** Lo más que se espera a que el sistema diga que terminó ([entered]). */
+    val ENTER_MAX_MS = 650L
     private val DRAWER_KEEP_MS = 10 * 60 * 1000L
 
     // ---------------- Apps abiertas desde un widget ----------------
