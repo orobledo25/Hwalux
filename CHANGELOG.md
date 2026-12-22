@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.3
+
+**English**
+
+Fixes
+- Unlocking to the home screen with the Hwalux lock clock no longer flickers. The system was sliding the home screen in from the side underneath the clock. It happened with Android's transition animation scale at its usual value, 1.
+
+**Español**
+
+Arreglos
+- Desbloquear hacia el escritorio con el reloj de Hwalux ya no parpadea. El sistema metía el escritorio de lado por debajo del reloj. Pasaba con la «Escala de animación de transición» de Android en su valor normal, 1.
+
 ## 1.1.2
 
 **English**
