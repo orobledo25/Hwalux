@@ -1198,8 +1198,21 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // El impulso del dedo se suma y se agota enseguida.
         if (flingX != 0f || flingY != 0f) { val k = t * exp(-13f * t); closeRect.offset(flingX * k, flingY * k) }
         launchProgress = (1f - p).coerceIn(0f, 1f)
+        followStack(p)
         // Con la lista en marcha, en cuanto llega se queda el icono de la lista: nada va por encima mientras el muelle se asienta.
         if (launchIn == IN_DRAWER && drawerMoved && !apart && p > 0.995f) finishReturn()
+    }
+
+    /**
+     * Se desliza la pila de la que salió la app mientras esta aún vuelve. Su ventana lleva dentro la tarjeta de delante y va por encima de
+     * todo: se quedaba quieta tapando el giro y, al acabar, aparecía la siguiente de golpe. Va con el dedo y, en cuanto llega, deja paso.
+     */
+    private fun followStack(p: Float) {
+        val w = stackSwipe ?: return
+        if (!closing || launchWidget < 0 || w.widgetId != launchWidget) return
+        val h = max(targetRect(w, RectF()).height(), 1f)
+        if (p > 0.985f || abs(stackOffset) > h * 0.4f) finishReturn()
+        else if (stackOffset != 0f) closeRect.offset(0f, turnPose(0, h).dy * p)
     }
 
     /** Coloca la ventana de la app entre la pantalla completa (0) y su icono (1); [corner], sus esquinas. */
@@ -1578,7 +1591,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             (v as? SafeWidgetView)?.shine = 0f
             ((v as? SafeWidgetView)?.live as? ClockView)?.look(dark, weather)
             if (r.right > 0f && r.left < width) (v as? SafeWidgetView)?.live?.feed(soft, r.left, r.top, tilt.x, tilt.y, radiusOf(w, tr), widgetSharp, widgetVeil)
-            if (w === stackSwipe && stackOffset != 0f) poseStacked(v, role, r)
+            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget) v.alpha = 0f }
         }
     }
 
@@ -1683,6 +1696,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         stackSwipe = w; stackGrab = e.y
         val r = targetRect(w, RectF()); r.offset(-scrollX0, 0f)
         stackGrabX = ((e.x - r.centerX()) / max(r.width() / 2f, 1f)).coerceIn(-1f, 1f)
+        followStack(closeMove)
     }
 
     private fun handleStackSwipe(e: MotionEvent, w: WidgetItem) {
