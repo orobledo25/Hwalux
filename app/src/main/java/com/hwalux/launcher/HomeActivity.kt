@@ -318,6 +318,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Lo trae el reloj del bloqueo al irse, no el botón de inicio: se queda como estaba.
+        if (intent.getBooleanExtra(LockActivity.QUIET, false)) return
         if (LockActivity.backFromCamera(this)) return
         splitAt = 0L
         // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
@@ -425,6 +427,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         lockAway.drop()
         lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        behindLock = lockedAway || LockActivity.present
         home.removeCallbacks(notCovered)
         if (aside) { aside = false; home.stepBack() }
         else if (leftFrom >= 0 && !launchedApp && !lockedAway) { home.openedFrom(leftFrom, windowColor(null)); launchedApp = home.windowShown }
@@ -440,6 +443,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private var away = false
     /** Nos tapó el bloqueo (no otra app), y se acaba de volver de él. */
     private var lockedAway = false
+    private var behindLock = false
+    /** Lo que hay justo detrás del reloj del bloqueo es el escritorio, y no una app. */
+    val underLock: Boolean get() = !isFinishing && if (away) behindLock else !launchedApp
     /** El reloj del bloqueo se está desvaneciendo encima: el escritorio ya ha empezado a salir, aún sin ser lo de delante. */
     private var arrived = false
     private fun arrive() {

@@ -200,7 +200,7 @@ class LockActivity : Activity() {
         overridePendingTransition(0, 0)
     }
 
-    override fun onResume() { super.onResume(); fore = true; touched = false; asking = false; val hid = covered; covered = false; view.hand = flyWanted(); val back = camAway; camAway = false; seenAt = SystemClock.uptimeMillis(); slept = false; watchDrawn(); hideBar(); LockMusic.listener = Runnable { view.noticed() }; LockMusic.start(this); view.wake(); view.removeCallbacks(check); check.run()
+    override fun onResume() { super.onResume(); if (bringing) { bringing = false; return }; fore = true; touched = false; asking = false; val hid = covered; covered = false; view.hand = flyWanted(); val back = camAway; camAway = false; seenAt = SystemClock.uptimeMillis(); slept = false; watchDrawn(); hideBar(); LockMusic.listener = Runnable { view.noticed() }; LockMusic.start(this); view.wake(); view.removeCallbacks(check); check.run()
         Badges.ensureConnected(this); LockNotices.listener = Runnable { view.noticed() }; LockNotices.refresh()
         try { audio.addOnModeChangedListener(mainExecutor, modeWatch) } catch (_: Throwable) { }
         // Al colgar, la pantalla de la llamada puede irse un instante antes de que el teléfono la dé por terminada.
@@ -209,7 +209,7 @@ class LockActivity : Activity() {
         if ((called || hid) && !back) view.instant()
         // De vuelta de la cámara: ya estaba a la vista, sin volver a nacer; la imagen de encima se va cuando esto ya se ve.
         if (back) { view.instant(); view.viewTreeObserver.registerFrameCommitCallback { view.post { RecentsGesture.cameraClosed() } } } else RecentsGesture.cameraClosed() }
-    override fun onPause() { fore = false; disarm(); try { audio.removeOnModeChangedListener(modeWatch) } catch (_: Throwable) { }; edge(false); LockNotices.listener = null; LockMusic.listener = null; LockMusic.stop(); view.rest(); view.removeCallbacks(check); super.onPause() }
+    override fun onPause() { if (bringing && !isFinishing) { super.onPause(); return }; fore = false; disarm(); try { audio.removeOnModeChangedListener(modeWatch) } catch (_: Throwable) { }; edge(false); LockNotices.listener = null; LockMusic.listener = null; LockMusic.stop(); view.rest(); view.removeCallbacks(check); super.onPause() }
     /** Otra pantalla delante con el teléfono encendido (Inicio, una llamada): no se queda escondida debajo. */
     override fun onStop() { super.onStop()
         // Ya se apagó: a la vuelta se ve el reloj, sin el negro.
@@ -321,7 +321,24 @@ class LockActivity : Activity() {
         // El escritorio avisa en cuanto está dibujado; una app no puede, así que se le da un margen. Con la huella directa tarda más:
         // vuelve mientras se enciende la pantalla (la Galería, 0,3 s), y si el reloj se fuera antes se vería el fondo del teléfono.
         view.postDelayed(begin, if (quick) 380L else 260L)
+        bringHome()
         return true
+    }
+    /** Se está trayendo el escritorio: la pausa y la vuelta de esta pantalla son solo de paso. */
+    private var bringing = false
+    /**
+     * Al transparentarse, el sistema trae el escritorio con su animación: entra de lado durante medio segundo, a la vista a través
+     * del reloj, y se corta cuando este se cierra. Pidiéndolo aquí sin animación, y esta pantalla otra vez encima, sale ya en su
+     * sitio. Solo si es lo que hay detrás: con una app, la quitaría de delante.
+     */
+    private fun bringHome() {
+        if (HomeActivity.current?.underLock != true) return
+        val quiet = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION
+        try {
+            bringing = true
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName).putExtra(QUIET, true).addFlags(quiet))
+            startActivity(Intent(this, LockActivity::class.java).addFlags(quiet or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        } catch (t: Throwable) { bringing = false; android.util.Log.w("Hwalux", "Escritorio tras el bloqueo", t) }
     }
     private val begin = Runnable { fading() }
     private fun fading() {
@@ -365,6 +382,9 @@ class LockActivity : Activity() {
 
     companion object {
         private var showing: LockActivity? = null
+        val present get() = showing?.isFinishing == false
+        /** Marca del escritorio traído al desbloquear. */
+        const val QUIET = "hwalux.quiet"
         /** Se está yendo: lo de detrás ya se ve a través, aunque aún no sea lo de delante. */
         var parting = false
             private set
