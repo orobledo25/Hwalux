@@ -616,7 +616,7 @@ class HomeSettingsActivity : Activity() {
         // Copia de seguridad
         section(L("Copia de seguridad", "Backup"))
         card(
-            ui.row(L("Guardar una copia", "Save a backup"), L("Escritorio, widgets, ajustes y fondo, en un archivo", "Home screen, widgets, settings and wallpaper, in one file"), null, { saveBackup() }),
+            ui.row(L("Guardar una copia", "Save a backup"), L("Escritorio, widgets, notas, ajustes y fondo, en un archivo", "Home screen, widgets, notes, settings and wallpaper, in one file"), null, { saveBackup() }),
             ui.row(L("Restaurar una copia", "Restore a backup"), L("Sustituye el escritorio actual", "Replaces the current home screen"), null, { pickBackup() }),
         )
 

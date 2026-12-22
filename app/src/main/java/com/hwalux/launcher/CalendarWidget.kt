@@ -66,15 +66,9 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
     private var data: Agenda.Data? = null
     private var asked = 0
 
-    // ---- Colores: blanca de día, casi negra con el tema oscuro del teléfono. ----
-    private var night = false
-    private var paperTop = 0; private var paperLow = 0
-    private var ink = 0; private var sub = 0; private var faint = 0; private var accent = 0; private var hair = 0
-    private fun dress() {
-        night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        if (night) { paperTop = 0xFF20222E.toInt(); paperLow = 0xFF161821.toInt(); ink = 0xFFF3F4FA.toInt(); sub = 0xFFA3A8BC.toInt(); faint = 0xFF6A7086.toInt(); accent = 0xFF97A0FF.toInt(); hair = 0x1FFFFFFF }
-        else { paperTop = 0xFFFFFFFF.toInt(); paperLow = 0xFFF5F6FC.toInt(); ink = 0xFF161A2B.toInt(); sub = 0xFF666C82.toInt(); faint = 0xFFA6ACBE.toInt(); accent = 0xFF4A55E8.toInt(); hair = 0x14000000 }
-    }
+    private val paper = Paper(d)
+    private val ink get() = paper.ink; private val sub get() = paper.sub
+    private val faint get() = paper.faint; private val accent get() = paper.accent; private val hair get() = paper.hair
 
     // ---- Lo que se toca. ----
     private class Spot(val box: RectF, val act: () -> Unit)
@@ -82,7 +76,7 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
     private var tx = 0f; private var ty = 0f
 
     init {
-        dress()
+        paper.dress(resources)
         setOnClickListener {
             val s = spots.firstOrNull { it.box.contains(tx, ty) }
             if (s != null) s.act() else try { Agenda.app(context)?.let { context.startActivity(it) } } catch (_: Throwable) { }
@@ -145,7 +139,7 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
     }
     /** Al volver de dar el permiso. */
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has && listening && data?.allowed == false && Agenda.allowed(context)) { watch(); fetch() } }
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); dress(); redraw() }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); paper.dress(resources); redraw() }
 
     private fun turnMonth(by: Long) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); month = month.plusMonths(by); redraw(); fetch() }
 
@@ -176,15 +170,13 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
 
     private fun write(c: Canvas, w: Float, h: Float) {
         spots.clear()
-        fill.shader = LinearGradient(0f, 0f, 0f, h, paperTop, paperLow, Shader.TileMode.CLAMP); fill.alpha = 255
-        c.drawRect(-1f, -1f, w + 1f, h + 1f, fill); fill.shader = null
+        paper.sheet(c, w, h)
         when {
             w >= 230f * d && h >= 230f * d -> whole(c, w, h, w / (318f * d) * d)
             w > h * 1.35f -> half(c, w, h, min(h / (150f * d), w / (318f * d)) * d)
             else -> leaf(c, w, h, min(w, h) / (150f * d) * d)
         }
-        line.color = hair; line.strokeWidth = d
-        c.drawRoundRect(0.5f * d, 0.5f * d, w - 0.5f * d, h - 0.5f * d, corner, corner, line)
+        paper.edge(c, w, h, corner)
     }
 
     private fun brand(x0: Float, y0: Float, x1: Float, y1: Float) = LinearGradient(x0, y0, x1, y1, 0xFF4F8BFF.toInt(), 0xFF6B45F5.toInt(), Shader.TileMode.CLAMP)
@@ -342,7 +334,7 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
             spots.add(Spot(RectF(l - 6f * u, y - 2f * u, x + room, y + each - 2f * u)) { Agenda.openEvent(context, e) })
             y += each
         }
-        fill.color = if (night) 0xFF2D3040.toInt() else 0xFFE9EBFB.toInt(); c.drawCircle(px, py, plus, fill)
+        fill.color = paper.well; c.drawCircle(px, py, plus, fill)
         line.color = accent; line.strokeWidth = 1.8f * u
         c.drawLine(px - 4.6f * u, py, px + 4.6f * u, py, line); c.drawLine(px, py - 4.6f * u, px, py + 4.6f * u, line)
         spots.add(0, Spot(RectF(px - 20f * u, py - 20f * u, px + 20f * u, py + 20f * u)) { Agenda.add(context) })

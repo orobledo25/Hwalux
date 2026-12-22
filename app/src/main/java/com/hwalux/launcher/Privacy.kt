@@ -13,7 +13,7 @@ import android.widget.TextView
 
 /** Política de privacidad, guardada en la app (assets/privacidad.txt y, en inglés, assets/privacy.txt; la página web sale del mismo texto). */
 object Privacy {
-    val DATE get() = L("21 de diciembre de 2026", "December 21, 2026")
+    val DATE get() = L("22 de diciembre de 2026", "December 22, 2026")
 
     private const val LOCK = "[bloqueo] "
 

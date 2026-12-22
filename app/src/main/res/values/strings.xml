@@ -14,7 +14,7 @@
     <string name="recents_gesture_summary">Natural gesture when swiping up from the bar: the window follows your finger. And double tap to lock.</string>
     <string name="recents_gesture_desc">With a launcher that isn\'t Huawei\'s, swiping up from the bar shrinks the app with square corners and without following your finger. With this service, Hwalux draws the gesture: the window follows your finger and returns to its icon.\n\nTo draw it, it takes an image of the app only at the moment you swipe from the bar. That image is used on screen during the animation. Those of the last 4 apps are kept in memory, for half an hour at most, to show them when you switch between apps by swiping the bar sideways. They are never written to the phone or sent.\n\nIf you turn it on in Hwalux settings, two taps on an empty spot of the home screen lock the screen.\n\nIt also detects which screen is in front, to know when to act, and remembers which apps you have been in so you can switch between them; that also lives only in memory. It doesn\'t read text or what you type.</string>
     <string name="clock_widget_desc">Time, date and temperature in glass digits. Changes shape with its size.</string>
-    <string name="battery_widget_desc">The charge as liquid inside the glass: it sways when you tilt the phone.</string>
+    <string name="battery_widget_desc">How much charge there is and how long it lasts, with a glass cell that sways when you tilt the phone.</string>
     <string name="glass_widget_desc">Glass drops to play with: grab them, stretch them and merge them.</string>
     <string name="glass_elsewhere">Living glass works on the Hwalux home screen</string>
     <string name="weather_widget_desc">Your area\'s weather with its own sky: sun, clouds, rain, snow or night.</string>
@@ -23,4 +23,7 @@
     <string name="music_label">Music</string>
     <string name="music_widget_desc">What’s playing in any app, with its cover and controls.</string>
     <string name="music_open">Tap to open your music</string>
+    <string name="notes_label">Notes</string>
+    <string name="notes_widget_desc">Your notes and lists on the home screen. Tick items without opening them.</string>
+    <string name="notes_open">Write them on the Hwalux home screen</string>
 </resources>

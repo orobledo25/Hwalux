@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Para otros launchers; en Hwalux lo dibuja NotesView. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/n_root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center"
+    android:background="@drawable/widget_card" android:padding="16dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="@string/notes_label" android:textSize="17dp" android:fontFamily="sans-serif-medium" android:textColor="#DE000000" android:maxLines="1" android:includeFontPadding="false" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:gravity="center" android:text="@string/notes_open" android:textSize="13dp" android:textColor="#99000000" android:maxLines="2" android:includeFontPadding="false" />
+</LinearLayout>

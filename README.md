@@ -25,7 +25,7 @@
 - Immersive light wallpaper with nine palettes, or your own photo.
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
-- Clock, weather, calendar, music, battery and "living glass" widgets.
+- Clock, weather, calendar, music, notes, battery and "living glass" widgets.
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)

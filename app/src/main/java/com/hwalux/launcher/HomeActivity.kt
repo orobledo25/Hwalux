@@ -327,7 +327,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         // (Estando delante, Android pausa la actividad justo antes de llamar aquí: cuenta si llegó a pararse.)
         if (launchedApp || away || RecentsGesture.browsing) return
         if (lockAway.on) { lockAway.leave(); return }
-        endNaming(); addSheet?.close()
+        endNaming(); addSheet?.close(); notesSheet?.close()
         val menu = home.isMenuOpen
         if (menu) home.dismissMenu()
         when {
@@ -910,6 +910,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         // Pulsar Inicio en el propio escritorio también quita y devuelve el mando, pero pasando por aquí, a veces en el mismo milisegundo.
         home.removeCallbacks(relight); underAt = 0L
         resumedNow = false; leftAt = SystemClock.uptimeMillis()
+        notesSheet?.keep()
         lockAway.paused()
         endNaming()
         home.removeCallbacks(neverOpened); home.removeCallbacks(unstick); home.removeCallbacks(uncover)
@@ -924,7 +925,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     override fun onDestroy() {
-        addSheet?.close()
+        addSheet?.close(); notesSheet?.close()
         try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
         try { getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(pinWatch) } catch (_: Throwable) { }
         try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
@@ -1590,6 +1591,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     override fun dismissMenus() {
         home.dismissMenu()
+    }
+
+    // ---------------- Notas ----------------
+
+    private var notesSheet: NotesSheet? = null
+    /** La nota [id], o una nueva. */
+    fun openNotes(id: Long?) {
+        if (notesSheet != null || !resumedNow) return
+        home.paused = true
+        val s = NotesSheet(this) { notesSheet = null; home.paused = !resumedNow; home.invalidate() }
+        notesSheet = s
+        s.show(id?.let { Notes.get(this, it) })
     }
 
     private var addSheet: AppPickerSheet? = null

@@ -13,7 +13,7 @@
     <string name="recents_gesture_summary">Gesto natural al subir desde la barra: la ventana sigue al dedo. Y doble toque para bloquear.</string>
     <string name="recents_gesture_desc">Con un launcher que no es el de Huawei, al subir desde la barra la app se encoge con bordes rectos y sin seguir al dedo. Con este servicio, el gesto lo dibuja Hwalux: la ventana sigue al dedo y vuelve a su icono.\n\nPara dibujarla toma una imagen de la app solo en el momento en que deslizas desde la barra. Esa imagen se usa en pantalla durante la animación. Las de las últimas 4 apps se conservan en memoria, media hora como mucho, para enseñarlas al cambiar de una a otra deslizando la barra de lado. Nunca se escriben en el teléfono ni se envían.\n\nSi lo activas en los ajustes de Hwalux, dos toques en un hueco vacío del escritorio bloquean la pantalla.\n\nTambién detecta qué pantalla está delante, para saber cuándo actuar, y recuerda por qué apps has pasado para cambiar entre ellas; eso también vive solo en memoria. No lee textos ni lo que escribes.</string>
     <string name="clock_widget_desc">Hora, fecha y temperatura con cifras de cristal. Cambia de forma con el tamaño.</string>
-    <string name="battery_widget_desc">La carga como líquido dentro del cristal: se balancea al inclinar el teléfono.</string>
+    <string name="battery_widget_desc">Cuánta carga hay y cuánto queda, con una pila de cristal que se balancea al inclinar el teléfono.</string>
     <string name="glass_widget_desc">Gotas de cristal para jugar: se agarran, se estiran y se funden.</string>
     <string name="glass_elsewhere">Cristal vivo funciona en el escritorio de Hwalux</string>
     <string name="weather_widget_desc">El tiempo de tu zona con su propio cielo: sol, nubes, lluvia, nieve o noche.</string>
@@ -22,4 +22,7 @@
     <string name="music_label">Música</string>
     <string name="music_widget_desc">Lo que suena en cualquier app, con su carátula y sus botones.</string>
     <string name="music_open">Toca para abrir tu música</string>
+    <string name="notes_label">Notas</string>
+    <string name="notes_widget_desc">Tus notas y listas en el escritorio. Las casillas se marcan sin abrirlas.</string>
+    <string name="notes_open">Se escriben en el escritorio de Hwalux</string>
 </resources>

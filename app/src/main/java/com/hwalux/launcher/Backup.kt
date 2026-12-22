@@ -40,6 +40,7 @@ object Backup {
 
     /** Lo único que entra y sale de una copia, con su tipo. */
     private val KEYS: Map<String, Map<String, Int>> = mapOf(
+        Notes.FILE to mapOf(Notes.KEY to TEXT),
         HOME to mapOf("layout" to TEXT, "dock" to TEXT),
         LOOK to mapOf("dark_mode" to INT),
         WALL to mapOf("palette" to INT, "light_level" to INT, "mode" to INT, "scene" to INT, "roam" to BOOL, "frame_zoom" to INT, "frame_x" to INT, "frame_y" to INT,
@@ -166,6 +167,8 @@ object Backup {
         val lockOk = plan.lock != null && Wallpaper.importLock(ctx, Uri.fromFile(plan.lock))
         var ok = true
         for ((file, values) in plan.prefs) {
+            // Las notas se suman: restaurar una copia vieja no borra las de después.
+            if (file == Notes.FILE) { ok = Notes.merge(ctx, values[Notes.KEY] as? String) && ok; continue }
             val e = ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit()
             when (file) {
                 HOME -> {

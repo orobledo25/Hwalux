@@ -47,9 +47,9 @@ import kotlin.math.tan
 class BatteryWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
         val v = RemoteViews(ctx.packageName, res(ctx, "layout", "battery_widget"))
-        val now = Battery.read(ctx)
-        v.setTextViewText(res(ctx, "id", "b_level"), "${now.level} %")
-        v.setTextViewText(res(ctx, "id", "b_state"), now.text)
+        // En otros launchers no se despierta el teléfono para repasar la carga: sin número, que se quedaría viejo. En Hwalux se dibuja al momento.
+        v.setTextViewText(res(ctx, "id", "b_level"), L("Batería", "Battery"))
+        v.setTextViewText(res(ctx, "id", "b_state"), L("Toca para verla", "Tap to see it"))
         v.setOnClickPendingIntent(res(ctx, "id", "b_root"), PendingIntent.getActivity(ctx, 3, Battery.settings(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         awm.updateAppWidget(ids, v)
     }
@@ -65,28 +65,61 @@ class GlassWidget : AppWidgetProvider() {
 private fun res(ctx: Context, type: String, name: String) = ctx.resources.getIdentifier(name, type, "com.hwalux.launcher")
 
 object Battery {
-    class Now(val level: Int, val charging: Boolean, val text: String)
+    /** [left]: milisegundos que quedan, para llenarse o para agotarse, o -1. [drain]: puntos por hora, o 0. [watts]: a cuánto carga, o 0. */
+    class Now(val level: Int, val charging: Boolean, val full: Boolean, val temp: Int, val left: Long, val drain: Float, val watts: Float, val text: String)
 
     fun settings(): Intent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun read(ctx: Context, sticky: Intent? = null): Now {
         val i = sticky ?: ctx.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val full = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.takeIf { it > 0 } ?: 100
-        val level = ((i?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) * 100f / full).roundToInt().coerceIn(0, 100)
+        val scale = i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.takeIf { it > 0 } ?: 100
+        val level = ((i?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) * 100f / scale).roundToInt().coerceIn(0, 100)
         val plugged = (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0
-        val temp = (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
-        val left = if (plugged) try { ctx.getSystemService(BatteryManager::class.java).computeChargeTimeRemaining() } catch (_: Throwable) { -1L } else -1L
+        val full = i?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) == BatteryManager.BATTERY_STATUS_FULL || plugged && level >= 100
+        val temp = ((i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f).roundToInt()
+        val bm = ctx.getSystemService(BatteryManager::class.java)
+        val drain = if (i == null) 0f else pace(ctx, level, plugged)
+        val left = when {
+            full -> -1L
+            plugged -> try { bm.computeChargeTimeRemaining().takeIf { it > 0L } ?: -1L } catch (_: Throwable) { -1L }
+            drain > 0f -> (level / drain * 3_600_000f).toLong()
+            else -> -1L
+        }
+        val watts = if (plugged && !full) try {
+            val raw = abs(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)); val mv = i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+            // Android pide microamperios, pero hay teléfonos que dan miliamperios.
+            (if (raw < 20_000L) raw.toFloat() else raw / 1000f) * mv / 1_000_000f
+        } catch (_: Throwable) { 0f }.takeIf { it in 0.5f..150f } ?: 0f else 0f
         val text = when {
-            status == BatteryManager.BATTERY_STATUS_FULL || plugged && level >= 100 -> L("Carga completa", "Fully charged")
-            plugged && left > 0L -> { val m = ceil(left / 60000f).toInt(); if (m >= 60) L("Lista en ${m / 60} h ${m % 60} min", "Full in ${m / 60} h ${m % 60} min") else L("Lista en $m min", "Full in $m min") }
+            full -> L("Carga completa", "Fully charged")
+            plugged && left > 0L -> L("Lista en ${span(left)}", "Full in ${span(left)}")
             plugged -> L("Cargando", "Charging")
+            left > 0L -> L("Quedan unas ${about(left)}", "About ${about(left)} left")
             level <= 20 -> L("Batería baja", "Low battery")
-            temp > 0f -> "${temp.roundToInt()} °C"
+            temp > 0 -> "$temp °C"
             else -> ""
         }
-        return Now(level, plugged, text)
+        return Now(level, plugged, full, temp, left, drain, watts, text)
     }
+
+    fun span(ms: Long): String { val m = ceil(ms / 60000f).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
+    /** Sin fingir exactitud: horas enteras, o minutos de diez en diez si queda poco. */
+    fun about(ms: Long): String { val h = ms / 3_600_000f; return if (h >= 1.5f) "${h.roundToInt()} h" else "${((ms / 600_000f).roundToInt() * 10).coerceAtLeast(10)} min" }
+
+    /**
+     * A qué ritmo se gasta, medido por nosotros desde que se desenchufó (EMUI no da su cálculo): hace falta que hayan bajado
+     * [DROP] puntos y pasado un rato. Solo se apunta el punto de partida.
+     */
+    private fun pace(ctx: Context, level: Int, plugged: Boolean): Float {
+        val sp = ctx.getSharedPreferences("hwalux_battery", Context.MODE_PRIVATE)
+        val since = sp.getLong("since", 0L); val from = sp.getInt("from", 0); val now = System.currentTimeMillis()
+        if (plugged) { if (since != 0L) sp.edit().clear().apply(); return 0f }
+        // Subió sin que lo viéramos enchufado, o cambió el reloj del teléfono: se empieza de nuevo.
+        if (since == 0L || level > from || now < since) { sp.edit().putLong("since", now).putInt("from", level).apply(); return 0f }
+        val hours = (now - since) / 3_600_000f
+        return if (from - level >= DROP && hours > 0.33f) (from - level) / hours else 0f
+    }
+    private const val DROP = 3
 }
 
 /** Lo común de los widgets en vivo: conocen el fondo que hay detrás y la inclinación, y en reposo no gastan nada. */
@@ -196,15 +229,16 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             WeatherWidget::class.java.name -> WeatherView(ctx)
             CalendarWidget::class.java.name -> CalendarView(ctx)
             MusicWidget::class.java.name -> MusicView(ctx)
+            NotesWidget::class.java.name -> NotesView(ctx)
             else -> null
         }
 
         /** Los otros tamaños con los que se ofrece, además del suyo. */
         fun alsoIn(provider: String): List<Pair<Int, Int>> = when (provider) {
             ClockWidget::class.java.name -> listOf(Pair(4, 1))
-            BatteryWidget::class.java.name -> listOf(Pair(2, 1))
+            BatteryWidget::class.java.name -> listOf(Pair(2, 1), Pair(4, 2))
             WeatherWidget::class.java.name, MusicWidget::class.java.name -> listOf(Pair(4, 2))
-            CalendarWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
+            CalendarWidget::class.java.name, NotesWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
             else -> emptyList()
         }
 
@@ -223,6 +257,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             (v as? WeatherView)?.let { WeatherWidget.sample(ctx, it) }
             (v as? CalendarView)?.sample()
             (v as? MusicView)?.sample()
+            (v as? NotesView)?.sample()
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
             c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)
@@ -237,27 +272,29 @@ abstract class LiveView(ctx: Context) : View(ctx) {
 }
 
 /**
- * La carga como líquido dentro del cristal: se balancea al inclinar, y al cargar suben burbujas. En una fila (2 × 1) se llena de
- * izquierda a derecha, como una pila, y las burbujas van hacia lo que falta por cargar.
+ * La carga, en una tarjeta sólida: el número en grande, cuánto queda y una pila de cristal con líquido, que se balancea al inclinar y
+ * burbujea unos segundos al enchufar o al llegar a ella. En 4 × 2, además, el gasto, la temperatura y la potencia de carga.
  */
 class BatteryView(ctx: Context) : LiveView(ctx) {
     private val shader = RuntimeShader(LIQUID)
     private val fill = Paint().apply { this.shader = this@BatteryView.shader }
-    private val big = text(300); private val small = text(500); private val tiny = text(400)
+    private val big = text(400); private val small = text(600); private val tiny = text(400)
+    private val paper = Paper(d).also { it.dress(resources) }
+    private val cell = android.graphics.RectF()
+    private val flat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bolt = Path()
     private fun text(weight: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
 
-    private var now = Battery.Now(0, false, "")
+    private var now = Battery.Now(0, false, false, 0, -1L, 0f, 0f, "")
     private var level = -1f
     private var angle = 0f; private var spin = 0f
     private var slosh = 0f
     private val charging: Boolean get() = now.charging && now.level < 100
 
-    /** Tumbado: el líquido avanza de izquierda a derecha. Todo se calcula en su propio eje: [across] de pared a pared, [along] del fondo a lo alto. */
-    private val side: Boolean get() = width > height * 1.35f
-    private val across: Float get() = (if (side) height else width).toFloat()
-    private val along: Float get() = (if (side) width else height).toFloat()
+    /** La pila va tumbada: el líquido avanza de izquierda a derecha. Todo se calcula en su propio eje: [across] de pared a pared, [along] del fondo al borne. */
+    private val across: Float get() = cell.height()
+    private val along: Float get() = cell.width()
 
     private val changes = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = refresh(i) }
 
@@ -268,8 +305,9 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         val was = now; now = n
         if (level < 0f) level = n.level / 100f
         // Enchufar o desenchufar agita el líquido.
-        if (was.charging != n.charging && was.level > 0) slosh = 1f
-        if (was.level != n.level || was.charging != n.charging) wake() else if (was.text != n.text) invalidate()
+        if (was.charging != n.charging && was.level > 0) { slosh = 1f; greet() }
+        if (was.level != n.level || was.charging != n.charging) wake() else if (was.text != n.text || was.temp != n.temp || abs(was.watts - n.watts) > 0.5f) invalidate()
+        else now = was
     }
 
     override fun onAttachedToWindow() {
@@ -281,8 +319,19 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         try { context.applicationContext.unregisterReceiver(changes) } catch (_: Throwable) { }
     }
 
-    /** Cargando, las burbujas no paran mientras se vea. */
-    override val ambient: Boolean get() = charging
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); paper.dress(resources); wrote = null; invalidate() }
+
+    /** Cargando, burbujea unos segundos al llegar y luego queda quieta: a 60 cuadros sin parar, el escritorio nunca descansaba. */
+    private var stir = 0f
+    private var partly = false
+    private fun greet() { if (charging) { stir = STIR_S; invalidate() } }
+    override val ambient: Boolean get() = charging && stir > 0f
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) greet() }
+    override fun moved() {
+        val edge = atX < -1f || atX + width > resources.displayMetrics.widthPixels + 1f
+        if (partly && !edge) greet()
+        partly = edge
+    }
 
     // Olas: dos por cara del líquido. Se lleva la fase y no el tiempo, para poder frenarlas sin saltos.
     private val phase = FloatArray(4)
@@ -306,12 +355,12 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
     private fun born(b: Bubble, wait: Float) {
         b.wait = wait; b.gone = -1f; b.age = 0f; b.v = 0f
         // Muchas pequeñas y pocas grandes.
-        val k = rnd.nextFloat(); b.r = (1.7f + 2.9f * k * k) * d * (if (side) 0.85f else 1f)
+        val k = rnd.nextFloat(); b.r = (1.7f + 2.9f * k * k) * d * 0.7f
         b.base = across * (0.13f + 0.74f * rnd.nextFloat()); b.x = b.base
         b.y = along - 9f * d - b.r; b.sway = rnd.nextFloat() * TAU
     }
     private fun flow(dt: Float) {
-        if (!seeded && charging && along > 0f) {
+        if (!seeded && charging && stir > 0f && along > 0f) {
             seeded = true
             // Al empezar ya hay algunas de camino, no una fila que sale del fondo.
             for ((i, b) in bubbles.withIndex()) {
@@ -321,7 +370,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         }
         if (!seeded) return
         for (b in bubbles) {
-            if (b.wait > 0f) { if (charging) b.wait -= dt; continue }
+            if (b.wait > 0f) { if (charging && stir > 0f) b.wait -= dt; continue }
             if (b.gone >= 0f) { b.gone += dt; if (b.gone > POP) born(b, 0.15f + rnd.nextFloat() * 1.6f); continue }
             b.age += dt
             // Despega despacio y coge su velocidad; las grandes suben antes y se mecen menos.
@@ -336,7 +385,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
 
     override fun step(dt: Float): Boolean {
         // El líquido sigue horizontal aunque el teléfono se ladee, con inercia. Tumbado solo se inclina un poco.
-        val goal = (tiltX * (if (side) 0.36f else 0.55f)).coerceIn(-0.5f, 0.5f)
+        val goal = (tiltX * 0.36f).coerceIn(-0.5f, 0.5f)
         spin += (90f * (goal - angle) - 3.4f * spin) * dt; angle += spin * dt
         slosh = max(slosh * exp(-1.1f * dt), min(abs(spin) * 0.35f, 1f))
         level += (now.level / 100f - level) * (1f - exp(-3f * dt))
@@ -344,24 +393,60 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         val go = dt * (0.34f + 0.66f * min(slosh * 2.5f, 1f))
         turn(0, 5.2f * go); turn(1, -7.1f * go); turn(2, -4.16f * go); turn(3, 5.68f * go)
         popT[0] += dt; popT[1] += dt
+        if (stir > 0f) stir -= dt
         flow(dt)
         return slosh > 0.012f || abs(spin) > 0.004f || abs(goal - angle) > 0.002f || abs(now.level / 100f - level) > 0.001f ||
-            // Al desenchufar, las que quedan terminan de subir.
-            !charging && seeded && bubbles.any { it.wait <= 0f }
+            // Al acabar, las que quedan terminan de subir.
+            stir <= 0f && seeded && bubbles.any { it.wait <= 0f }
     }
 
     /** Lo que se mueve la superficie donde rompió una burbuja. */
     private fun ring(i: Int): Float { val t = popT[i]; return if (t > 0.9f) 0f else 2.3f * d * exp(-4.6f * t) * cos(13f * t) }
 
+    // Tres formas: la fila (2 × 1), la cuadrada y la ancha (4 × 2).
+    private var row = false; private var wide = false; private var u = 1f
+    private fun size(w: Float, h: Float) {
+        row = h < 105f * d; wide = !row && w > h * 1.35f
+        u = (when { row -> min(h / (74f * d), w / (148f * d)); wide -> min(h / (150f * d), w / (318f * d)); else -> min(w, h) / (150f * d) }) * d
+        when {
+            row -> cell.set(w * 0.56f, h / 2f - 15f * u, w - 20f * u, h / 2f + 15f * u)
+            wide -> cell.set(18f * u, h - 54f * u, w - 23f * u, h - 18f * u)
+            else -> cell.set(17f * u, h - 62f * u, w - 22f * u, h - 34f * u)
+        }
+    }
+
     override fun paint(c: Canvas, soft: Shader) {
         val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
         if (level < 0f) level = now.level / 100f
-        shader.setInputShader("soft", soft)
-        shader.setFloatUniform("iSize", w, h)
-        shader.setFloatUniform("iSide", if (side) 1f else 0f)
-        shader.setFloatUniform("iAt", atX, atY)
-        shader.setFloatUniform("iDp", d)
-        shader.setFloatUniform("iCorner", max(corner - 5f * d, 4f * d))
+        size(w, h)
+        // Lo quieto (la tarjeta, las letras y el hueco de la pila) se prepara una vez.
+        if (!c.isHardwareAccelerated) words(c, w, h)
+        else {
+            if (wroteW != width || wroteH != height || wrote !== now || !label.hasDisplayList()) {
+                wroteW = width; wroteH = height; wrote = now
+                label.setPosition(0, 0, width, height); label.setUseCompositingLayer(true, null)
+                val r = label.beginRecording(); try { words(r, w, h) } finally { label.endRecording() }
+            }
+            // A píxeles enteros de la pantalla: si no, la capa se vería algo borrosa.
+            label.translationX = atX.roundToInt() - atX; label.translationY = atY.roundToInt() - atY
+            c.drawRenderNode(label)
+        }
+        liquid(c)
+    }
+
+    private var wellFor = 0; private var well: Shader? = null
+    private fun liquid(c: Canvas) {
+        // Detrás del líquido está el hueco de la pila, no el fondo de pantalla.
+        if (well == null || wellFor != paper.well) { wellFor = paper.well; well = LinearGradient(0f, 0f, 0f, 1f, paper.well, paper.well, Shader.TileMode.CLAMP) }
+        shader.setInputShader("soft", well!!)
+        shader.setFloatUniform("iSize", cell.width(), cell.height())
+        shader.setFloatUniform("iSide", 1f)
+        shader.setFloatUniform("iAt", 0f, 0f)
+        // En la pila pequeña, los brillos también lo son: si no, con poca carga solo se vería el brillo.
+        shader.setFloatUniform("iDp", d * (cell.height() / (44f * d)).coerceIn(0.45f, 1f))
+        shader.setFloatUniform("iInset", 3f * d)
+        shader.setFloatUniform("iCorner", cell.height() / 2f - 3f * d)
         shader.setFloatUniform("iLevel", level)
         shader.setFloatUniform("iAngle", angle)
         shader.setFloatUniform("iWave", wave)
@@ -381,59 +466,88 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         val top: Int; val deep: Int
         when {
             now.charging -> { top = 0xFF4BE36A.toInt(); deep = 0xFF06A836.toInt() }
-            now.level <= 20 -> { top = 0xFFFF7A5C.toInt(); deep = 0xFFE0243F.toInt() }
+            now.level <= 20 -> { top = 0xFFF5432F.toInt(); deep = 0xFFD81E3C.toInt() }
             else -> { top = 0xFF5C95FF.toInt(); deep = 0xFF4138EE.toInt() }
         }
         shader.setFloatUniform("iTop", Color.red(top) / 255f, Color.green(top) / 255f, Color.blue(top) / 255f)
         shader.setFloatUniform("iDeep", Color.red(deep) / 255f, Color.green(deep) / 255f, Color.blue(deep) / 255f)
         light(shader)
-        c.drawRect(0f, 0f, w, h, fill)
-        if (!c.isHardwareAccelerated || width <= 0) { words(c, w, h); return }
-        // Las letras llevan sombra difuminada: se preparan una vez y no en cada cuadro.
-        if (wroteW != width || wroteH != height || wroteWhite != whiteText || wrote !== now || !label.hasDisplayList()) {
-            wroteW = width; wroteH = height; wroteWhite = whiteText; wrote = now
-            label.setPosition(0, 0, width, height); label.setUseCompositingLayer(true, null)
-            val r = label.beginRecording(); try { words(r, w, h) } finally { label.endRecording() }
-        }
-        // A píxeles enteros de la pantalla: si no, la capa se vería algo borrosa.
-        label.translationX = atX.roundToInt() - atX; label.translationY = atY.roundToInt() - atY
-        c.drawRenderNode(label)
+        c.save(); c.translate(cell.left, cell.top); c.drawRect(0f, 0f, cell.width(), cell.height(), fill); c.restore()
     }
     private val label = RenderNode("hg-battery")
-    private var wroteW = 0; private var wroteH = 0; private var wroteWhite = false
+    private var wroteW = 0; private var wroteH = 0
     private var wrote: Battery.Now? = null
 
+    private fun put(c: Canvas, p: Paint, s: String, x: Float, y: Float, size: Float, color: Int, room: Float = 0f, align: Paint.Align = Paint.Align.LEFT) {
+        p.textSize = size; p.color = color; p.textAlign = align
+        if (room > 0f) { val need = p.measureText(s); if (need > room) p.textSize = size * room / need }
+        c.drawText(s, x, y, p)
+    }
+
     private fun words(c: Canvas, w: Float, h: Float) {
-        val ink = if (whiteText) Color.WHITE else 0xDE141A2E.toInt()
-        for (p in arrayOf(big, small, tiny, boltPaint)) {
-            p.color = ink
-            if (whiteText) p.setShadowLayer(6f * d, 0f, d, 0x59000000) else p.clearShadowLayer()
-        }
-        val n = now.level.toString()
-        if (side) {
-            val k = min(min(h / (74f * d), w / (148f * d)), 1.45f)
-            val x = 18f * d * k; val top = (h - 41f * d * k) / 2f
-            big.textSize = 35f * d * k; tiny.textSize = 12.5f * d * k
-            val base = top + 25f * d * k
-            c.drawText(n, x - 1.5f * d * k, base, big)
+        paper.sheet(c, w, h)
+        // La pila: el hueco y, a la derecha, el borne.
+        flat.color = paper.well
+        c.drawRoundRect(cell, cell.height() / 2f, cell.height() / 2f, flat)
+        val nub = cell.height() * 0.17f
+        c.drawRoundRect(cell.right + 2f * u, cell.centerY() - nub, cell.right + 5f * u, cell.centerY() + nub, 1.5f * u, 1.5f * u, flat)
+        val n = now.level.toString(); val x = (if (wide) 20f else 18f) * u
+        boltPaint.color = if (paper.night) 0xFF4BE36A.toInt() else 0xFF0DA63C.toInt()
+        val name = L("Batería", "Battery")
+        /** El número, con su «%» pequeño y el rayo si carga. */
+        fun number(y: Float, size: Float) {
+            put(c, big, n, x - 0.04f * size, y, size, paper.ink)
             val nw = big.measureText(n)
-            big.textSize = 18f * d * k
-            c.drawText("%", x + nw + 1.5f * d * k, base, big)
-            if (charging) bolt(c, x + nw + big.measureText("%") + 8f * d * k, base - 19f * d * k, 18f * d * k)
-            c.drawText(now.text.ifEmpty { L("Batería", "Battery") }, x, top + 41f * d * k, tiny)
-            return
+            put(c, big, "%", x + nw + 0.02f * size, y, size * 0.5f, paper.sub)
+            if (charging) bolt(c, x + nw + big.measureText("%") + 0.14f * size, y - 0.53f * size, 0.5f * size)
         }
-        val k = min(w, h) / (150f * d)
-        val x = 20f * d * k
-        small.textSize = 14f * d * k; big.textSize = 50f * d * k; tiny.textSize = 13f * d * k
-        c.drawText(L("Batería", "Battery"), x, 32f * d * k, small)
-        if (charging) bolt(c, w - x - 10f * d * k, 18.5f * d * k, 16f * d * k)
-        val mid = h / 2f + 17f * d * k
-        c.drawText(n, x - 2f * d * k, mid, big)
-        val nw = big.measureText(n)
-        big.textSize = 24f * d * k
-        c.drawText("%", x + nw + 2f * d * k, mid, big)
-        if (now.text.isNotEmpty()) c.drawText(now.text, x, h - 21f * d * k, tiny)
+        when {
+            row -> { number(h / 2f + 6f * u, 33f * u); put(c, tiny, brief().ifEmpty { name }, x, h / 2f + 23f * u, 11.5f * u, paper.sub, cell.left - x - 8f * u) }
+            wide -> {
+                put(c, small, name, x, 32f * u, 14f * u, paper.sub)
+                number(82f * u, 54f * u)
+                facts(c, w * 0.53f, w - 20f * u)
+            }
+            else -> {
+                put(c, small, name, x, 31f * u, 13.5f * u, paper.sub)
+                number(77f * u, 47f * u)
+                put(c, tiny, now.text, x, h - 14f * u, 12.5f * u, paper.sub, w - 2f * x)
+            }
+        }
+        paper.edge(c, w, h, corner)
+    }
+
+    /** En la fila no cabe la frase entera sin encogerla. */
+    private fun brief(): String = when {
+        now.full -> L("Completa", "Full")
+        now.charging && now.left > 0L -> Battery.span(now.left)
+        !now.charging && now.left > 0L -> "≈ ${Battery.about(now.left)}"
+        else -> now.text
+    }
+
+    /** Hasta tres datos, cada uno con su nombre a la izquierda y su valor a la derecha. */
+    private fun facts(c: Canvas, l: Float, r: Float) {
+        val list = ArrayList<Pair<String, String>>()
+        when {
+            now.full -> list.add(L("Estado", "Status") to L("Completa", "Full"))
+            now.charging -> {
+                list.add(L("Lista en", "Full in") to if (now.left > 0L) Battery.span(now.left) else L("Calculando", "Working it out"))
+                if (now.watts > 0f) list.add(L("Potencia", "Power") to "${now.watts.roundToInt().coerceAtLeast(1)} W")
+            }
+            else -> {
+                list.add(L("Quedan", "Time left") to if (now.left > 0L) "≈ ${Battery.about(now.left)}" else L("Calculando", "Working it out"))
+                if (now.drain > 0f) list.add(L("Gasto", "Use") to L("${max(1, now.drain.roundToInt())} % por hora", "${max(1, now.drain.roundToInt())}% an hour"))
+            }
+        }
+        if (now.temp > 0) list.add(L("Temperatura", "Temperature") to "${now.temp} °C")
+        flat.color = paper.hair
+        for ((i, f) in list.withIndex()) {
+            val y = (31f + i * 24f) * u
+            put(c, tiny, f.first, l, y, 12.5f * u, paper.sub)
+            val used = tiny.measureText(f.first)
+            put(c, small, f.second, r, y, 12.5f * u, paper.ink, r - l - used - 8f * u, Paint.Align.RIGHT)
+            if (i < list.size - 1) c.drawRect(l, y + 8f * u, r, y + 8f * u + max(1f, 0.5f * d), flat)
+        }
     }
     /** El rayo de «cargando», de [s] de alto. */
     private fun bolt(c: Canvas, x: Float, y: Float, s: Float) {
@@ -447,6 +561,8 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
     private companion object {
         const val N = 8
         const val TAU = 6.2831855f
+        /** Lo que burbujea antes de quedarse quieta. */
+        const val STIR_S = 7f
         /** Lo que tarda en deshacerse al llegar arriba, en segundos. */
         const val POP = 0.22f
         const val LIQUID = """
@@ -455,6 +571,7 @@ uniform float2 iSize;
 uniform float iSide;    // 1: se llena de izquierda a derecha
 uniform float2 iAt;
 uniform float iDp;
+uniform float iInset;
 uniform float iCorner;
 uniform float iLevel;
 uniform float iAngle;
@@ -479,7 +596,7 @@ float top(float x, float2 s, float2 ph, float k) {
 }
 half4 main(float2 p) {
     float2 c = iSize * 0.5;
-    float m = 5.0 * iDp;
+    float m = iInset;
     float sd = rr(p, c, c - m, iCorner);
     float tank = 1.0 - smoothstep(-0.7, 0.7, sd);
     if (tank <= 0.0) return half4(0.0);
