@@ -93,6 +93,20 @@
             android:theme="@style/SettingsTheme"
             android:screenOrientation="portrait" />
 
+        <!-- Una app pide poner un acceso directo en el escritorio (las apps clonadas de GBox, por ejemplo). -->
+        <activity
+            android:name=".Pins$Confirm"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:autoRemoveFromRecents="true">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
         <!-- Encuadrar la foto del fondo. -->
         <activity
             android:name=".FramingActivity"

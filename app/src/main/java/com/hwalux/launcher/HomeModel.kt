@@ -16,7 +16,8 @@ import java.util.IdentityHashMap
 
 /** Una app lanzable. */
 class AppInfo(val component: ComponentName, val label: String, val icon: Bitmap, /** Cambia al actualizar la app. */ val stamp: Int = 0,
-    /** Categoría que declara la app (ApplicationInfo.CATEGORY_*; -1 = ninguna). */ val category: Int = -1) {
+    /** Categoría que declara la app (ApplicationInfo.CATEGORY_*; -1 = ninguna). */ val category: Int = -1,
+    /** Acceso directo fijado (por ejemplo, una app clonada de GBox): su id; el paquete es el de quien lo creó. */ val shortcut: String? = null) {
     val key: String = component.flattenToString()
 }
 
@@ -141,10 +142,20 @@ class HomeModel(private val context: Context) {
                 Pair(label, reader.read(ri, source))
             })
         }
+        // Accesos directos fijados en el escritorio, como las apps clonadas de GBox: van como una app más.
+        val pins = Pins.load(context)
+        for (si in pins) {
+            val cn = Pins.component(si)
+            cns.add(cn); stamps.add(si.lastChangedTimestamp.hashCode()); cats.add(-1)
+            reqs.add(IconStore.Request("${cn.flattenToString()}|${si.lastChangedTimestamp}|$look") {
+                Pair((si.shortLabel ?: si.longLabel ?: si.`package`).toString(), Pins.icon(context, si))
+            })
+        }
         val entries = IconStore.loadAll(context, reqs, iconPx, shapeMode)
+        val firstPin = cns.size - pins.size
         for (i in entries.indices) {
             val e = entries[i] ?: continue
-            apps[cns[i].flattenToString()] = AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i])
+            apps[cns[i].flattenToString()] = AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i], if (i >= firstPin) pins[i - firstPin].id else null)
         }
 
         val placed = HashSet<String>()
@@ -248,12 +259,16 @@ class HomeModel(private val context: Context) {
         // Las carpetas y las apps nuevas van de la segunda página en adelante.
         val from = if (savedLayout == null || pageCount() > 1) 1 else 0
         val fresh = freshPackages(apps.values, now)
-        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && it.app.component.packageName in fresh) { if (placeFree(it, from)) items.add(it) }
+        // Un acceso directo recién fijado va al escritorio también en modo cajón: se pidió ponerlo ahí.
+        val asked = Pins.asked(context); pinsPlaced = asked
+        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && (it.app.component.packageName in fresh && it.app.shortcut == null || it.app.key in asked)) { if (placeFree(it, from)) items.add(it) }
         return this
     }
 
     /** Las apps vistas en esta carga y cuándo; se apuntan con el primer [save], cuando la carga ya se ha dado por buena. */
     private var seen: String? = null
+    /** Accesos directos pedidos que esta carga ya colocó; se olvidan con el primer [save]. */
+    private var pinsPlaced: Set<String> = emptySet()
     private var seenAt = 0L
 
     /**
@@ -382,6 +397,7 @@ class HomeModel(private val context: Context) {
         dock.forEachIndexed { i, a -> if (i > 0) dk.append(','); dk.append(a.key) }
         val e = prefs.edit().putString(KEY_LAYOUT, sb.toString()).putString(KEY_DOCK, dk.toString())
         seen?.let { e.putString(KEY_SEEN, it).putLong(KEY_SEEN_AT, seenAt); seen = null }
+        if (pinsPlaced.isNotEmpty()) { Pins.placed(context, pinsPlaced); pinsPlaced = emptySet() }
         e.apply()
     }
 

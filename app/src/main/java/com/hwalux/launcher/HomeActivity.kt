@@ -79,6 +79,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Paquetes desinstalados cuyo icono aún no se ha quitado del escritorio. */
     private val uninstalled = HashSet<String>()
 
+    /** Accesos directos fijados que cambian (uno nuevo de GBox, uno quitado): se recarga. Lo de los paquetes ya lo cuenta [packageReceiver]. */
+    private val pinWatch = object : android.content.pm.LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) {}
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<android.content.pm.ShortcutInfo>, user: android.os.UserHandle) {
+            if (user == android.os.Process.myUserHandle() && !isDestroyed) reload()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Copia del fondo que dejaba el antiguo reloj de bloqueo.
@@ -168,6 +180,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             addDataScheme("package")
         }
         registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
+        try { getSystemService(android.content.pm.LauncherApps::class.java).registerCallback(pinWatch, android.os.Handler(mainLooper)) } catch (_: Throwable) { }
         registerReceiver(homeChanged, IntentFilter(Safety.HOME_CHANGED), Context.RECEIVER_EXPORTED)
         lastSpecKey = specKey()
         // Si el proceso sigue vivo, el escritorio aparece al instante con el último modelo
@@ -860,6 +873,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     override fun onDestroy() {
         addSheet?.close()
         try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
+        try { getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(pinWatch) } catch (_: Throwable) { }
         try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
         Badges.listener = null
         if (WidgetGuard.rebuild === rebuildWidget) WidgetGuard.rebuild = null
@@ -910,7 +924,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         val opts = if (systemAnim) ActivityOptions.makeScaleUpAnimation(home, r.left, r.top, r.width(), r.height())
             else ActivityOptions.makeCustomAnimation(this, 0, 0)
         try {
-            startActivity(intent, opts.toBundle())
+            if (app.shortcut != null) { if (!Pins.start(this, app, r, opts.toBundle())) throw IllegalStateException() }
+            else startActivity(intent, opts.toBundle())
             if (!systemAnim) {
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)
@@ -972,7 +987,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic().toBundle() ?: Bundle()
         opts.putInt("android.activity.windowingMode", mode)
-        try { startActivity(intent, opts) } catch (_: Throwable) { Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}")) }
+        try { if (app.shortcut != null) { if (!Pins.start(this, app, null, opts)) throw IllegalStateException() } else startActivity(intent, opts) }
+        catch (_: Throwable) { Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}")) }
     }
 
     override fun stackRotated() { model?.save() }
@@ -1026,16 +1042,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         val m = model ?: return
         val inFolder = m.folderOf(app)
         val list = ArrayList<HomeView.MenuEntry>()
-        list.add(tile(5, L("Información", "Info"), G_INFO))
+        val pin = app.shortcut != null
+        if (!pin) list.add(tile(5, L("Información", "Info"), G_INFO))
         if (m.isInDock(app)) list.add(tile(1, L("Quitar dock", "Off dock"), G_DOCK)) else list.add(tile(2, L("Al dock", "To dock"), G_DOCK))
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
-        list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
+        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
-        val sc = shortcutsOf(app)
+        val sc = if (pin) emptyList() else shortcutsOf(app)
         for (i in sc.indices) list.add(e(100 + i, (sc[i].shortLabel ?: sc[i].longLabel ?: "").toString(), false, G_OUT))
         if (inFolder != null) list.add(e(4, L("Sacar de la carpeta", "Remove from folder"), false, G_OUT))
         if (drawerMode) list.add(e(7, L("Quitar del escritorio", "Remove from home screen"), false, G_REMOVE))
         menu(x, y, app.label, list) { id ->
+            if (id == 10) { removePin(app); return@menu }
             if (id >= 100) {
                 try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, null) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
                 return@menu
@@ -1128,6 +1146,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     override fun drawerLongPress(app: AppInfo) {
         val m = model ?: return
         val onDesk = m.isOnDesktop(app)
+        if (app.shortcut != null) {
+            // Acceso directo (una app clonada, por ejemplo): no se desinstala; se quita, y la app que lo creó sigue igual.
+            val o = listOf(if (onDesk) L("Ya está en el escritorio", "Already on the home screen") else L("Añadir al escritorio", "Add to home screen"), L("Quitar", "Remove"))
+            GlassChoice.show(this, home.dark, app.label, o, setOf(1)) { i ->
+                if (i == 0 && !onDesk) {
+                    if (m.addToDesktop(app, home.currentPageIndex)) { toast(L("Añadida al escritorio", "Added to the home screen")); home.refresh() }
+                    else toast(L("No hay espacio", "No room"))
+                }
+                if (i == 1) removePin(app)
+            }
+            return
+        }
         val opts = ArrayList<String>()
         opts.add(if (onDesk) L("Ya está en el escritorio", "Already on the home screen") else L("Añadir al escritorio", "Add to home screen"))
         if (Edition.huawei) { opts.add(L("Ventana flotante", "Floating window")); opts.add(L("Pantalla dividida", "Split screen")) }
@@ -1144,6 +1174,16 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 4 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
             }
         }
+    }
+
+    /** Quita un acceso directo fijado: se deshace en polvo y deja de estar fijado; al recargar desaparece de todas partes. */
+    private fun removePin(app: AppInfo) {
+        val m = model ?: return
+        if (drawer.isOpen) { drawer.dissolve(app); drawer.setApps(m.allApps.filter { it !== app }) }
+        else if (m.isOnDesktop(app) || m.isInDock(app)) home.dissolve(app, true)
+        m.removeFromDesktop(app)
+        home.refresh()
+        Pins.unpin(this, app)
     }
 
     // ---------------- Nombre de carpeta, escrito en su sitio ----------------
