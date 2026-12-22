@@ -1069,6 +1069,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        // Al volver con «atrás» el sistema aún mete esta ventana de lado, tapada por el escenario, y los toques llegan medidos desde ella: con
+        // el dedo quieto parecía que iba hacia la izquierda, y deslizar una pila pasaba de página. Cuenta dónde está el dedo en la pantalla.
+        val ox = e.rawX - e.x; val oy = e.rawY - e.y
+        if ((ox != 0f || oy != 0f) && !isInMultiWindowMode) e.offsetLocation(ox, oy)
         if (splitAt != 0L && e.actionMasked == android.view.MotionEvent.ACTION_DOWN && e.y < home.height * 0.45f &&
             SystemClock.uptimeMillis() - splitAt > 1500L) splitAt = 0L
         // Tocar fuera del nombre termina de escribirlo, sin cerrar la carpeta ni abrir nada.
