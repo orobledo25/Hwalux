@@ -4407,7 +4407,13 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (!moved && sw != null && sw.stack.isNotEmpty() && abs(dy) > early && abs(dy) > abs(dx) && !listTakes(if (dy < 0f) 1 else -1)) {
                     moved = true; removeCallbacks(longPress); grabStack(sw, e); return true
                 }
-                if (!moved && abs(dy) > slop) { moved = true; removeCallbacks(longPress) }
+                if (!moved && abs(dy) > slop) {
+                    removeCallbacks(longPress)
+                    // Deslizar sobre un widget suelto es del escritorio, como sobre un icono. Si se le dejaba, al levantar el dedo aún dentro lo
+                    // tomaba por un toque y abría su app. Lo que cae sobre una lista con recorrido sigue siendo suyo.
+                    if (!listTakes(1) && !listTakes(-1)) return true
+                    moved = true
+                }
                 return false
             }
             MotionEvent.ACTION_UP -> {
