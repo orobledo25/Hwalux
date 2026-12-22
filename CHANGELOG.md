@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.1.1
+
+**English**
+
+New widgets
+- Weather: the sky follows the real weather and the height of the sun.
+- Calendar: the day, the month and, if you allow it, your next events. They are only read on the phone.
+- Music: whatever is playing in any app, with its cover and controls.
+- Battery: a new card with the charge and the time left.
+- Notes: lists with boxes you can tick from the home screen. They are stored only on the phone.
+- The introduction shows them all.
+
+Smoother
+- Closing apps and opening recents take less work per frame.
+- The first app you open no longer jumps in size.
+- The clock widget no longer redraws the home screen while idle.
+
+Fixes
+- Huawei's lock screen no longer stays in view after going Home with the phone locked, and a long press no longer moves the lock clock away.
+- Pinned shortcuts, such as apps cloned with GBox, can be placed on the home screen.
+- A widget stack no longer disappears when the app of its visible widget is uninstalled.
+- Removing the last icon of a page shows its dust.
+- The music capsule adapts to wide cameras such as the Mate 80's. Not tested on that phone yet.
+
+**Español**
+
+Widgets nuevos
+- Clima: el cielo sigue el tiempo real y la altura del sol.
+- Calendario: el día, el mes y, si lo permites, tus próximos eventos. Solo se leen en el teléfono.
+- Música: lo que suene en cualquier app, con su carátula y sus controles.
+- Batería: una tarjeta nueva con la carga y el tiempo que queda.
+- Notas: listas con casillas que marcas desde el escritorio. Se guardan solo en el teléfono.
+- La presentación los enseña todos.
+
+Más fluido
+- Cerrar apps y entrar en recientes cuesta menos trabajo por cuadro.
+- La primera app que abres ya no cambia de tamaño de golpe.
+- El widget del reloj ya no redibuja el escritorio en reposo.
+
+Arreglos
+- El bloqueo de Huawei ya no se queda a la vista al ir a Inicio con el teléfono bloqueado, y una pulsación larga ya no aparta el reloj del bloqueo.
+- Los accesos directos fijados, como las apps clonadas con GBox, se pueden poner en el escritorio.
+- Una pila de widgets ya no desaparece al desinstalar la app del widget que se ve.
+- Al quitar el último icono de una página se ve su polvo.
+- La cápsula de música se adapta a cámaras anchas como la del Mate 80. Aún sin probar en ese teléfono.
+
 ## 1.1.0
 
 First public release · Primera versión pública
