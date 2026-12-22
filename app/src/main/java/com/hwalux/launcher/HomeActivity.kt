@@ -339,8 +339,19 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Se vuelve de una app con el escenario por encima. */
+    private var hiddenBack = false
+    /** El sistema anima el cambio entre pantallas; con esa escala a 0 no hay nada que tapar. */
+    private val systemMoves: Boolean get() = try {
+        android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) > 0f
+    } catch (_: Throwable) { true }
+
     override fun onStart() {
         super.onStart()
+        // Con «atrás» es la app la que se va, y el sistema mete el escritorio de lado sin que se le pueda pedir otra cosa: se veían su
+        // animación y, a la vez, la ventana volviendo a su icono. El escenario enseña solo la segunda, desde antes de que empiece la otra.
+        hiddenBack = launchedApp && !home.held && isHome && home.windowShown && !RecentsGesture.browsing && !LockActivity.present &&
+            systemMoves && RecentsGesture.coverBack(this)
         // Al volver de una app, los widgets se actualizan después de la animación de vuelta
         // (si no, todos se redibujan a la vez justo durante la animación).
         // Al desbloquear, igual: primero la entrada del escritorio y luego los widgets.
@@ -619,10 +630,12 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             // Se vuelve al cajón, a su icono; tras un buen rato fuera, al escritorio.
             if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
             home.playReturn(!fromRecents)
+            // El relevo, como con el gesto: cuando el sistema ha terminado de meter el escritorio.
+            if (hiddenBack) takeOver()
         } else if (arrived) {
             // Ya está saliendo, bajo el reloj del bloqueo.
         } else if (fromLock) { if (home.holdRise()) { fast.roll(true); home.removeCallbacks(calm); home.postDelayed(calm, 1500L); waitedFrom = SystemClock.uptimeMillis(); litAfter = if (waitedFrom - leftAt < 1200L) 340L else 120L; whenLit.run() } else home.playReturn(false) }
-        fromLock = false
+        fromLock = false; hiddenBack = false
         PowerSave.watch(this) { if (home.saver) tilt.stop() else tilt.start(); home.invalidate() }
         if (!home.saver) tilt.start()
         home.invalidate()
@@ -841,6 +854,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     // ---------------- ¿Seguimos siendo el launcher? ----------------
 
     private var wasHome = false
+    /** Es el launcher del teléfono. */
+    val isHome: Boolean get() = wasHome
     private val homeChanged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { if (!resumedNow) leaveIfReplaced() }
     }

@@ -1105,6 +1105,19 @@ class RecentsGesture : AccessibilityService() {
         return true
     }
 
+    /** Tapa la pantalla con el escritorio y la ventana de la app encima, como al acabar el gesto; lo quita [homeDrawn]. */
+    private fun coverReturn(home: HomeActivity): Boolean {
+        if (stage != null || tracker != null || covering || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
+        openStage()
+        val s = stage ?: return false
+        gesture++
+        s.cover = null; s.first = null; s.source = home.homeRoot
+        s.roll(true)
+        // Por si el escritorio no llegara a salir.
+        later(COVER_MAX_MS) { closeStage() }
+        return true
+    }
+
     /**
      * ¿Esconde la app la barra de estado? A esta ventana no le llega el aviso (solo a la que está delante), así que se le pregunta al
      * sistema, fuera del hilo principal y solo mientras se abre. La cámara la quita unos 80 ms después del toque.
@@ -1253,9 +1266,23 @@ class RecentsGesture : AccessibilityService() {
 
     private fun goHome() { performGlobalAction(GLOBAL_ACTION_HOME) }
 
+    /**
+     * Al escritorio sin que el sistema lo meta deslizándolo, cosa que la orden general de ir a Inicio no permite pedir: con el gesto
+     * ya se ve a la app volver a su icono, y ese deslizamiento asomaba al quitar el escenario.
+     */
+    private fun goHomeStill(): Boolean {
+        val home = HomeActivity.current ?: return false
+        if (!home.isHome || getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return false
+        return try {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            true
+        } catch (_: Throwable) { false }
+    }
+
     /** Al inicio desde una app, y si el sistema no llega a llevarnos (la cámara a medio cerrar), otra vez. */
     private fun goHomeSurely() {
-        goHome()
+        if (!goHomeStill()) goHome()
         val from = front; val since = SystemClock.uptimeMillis()
         strip?.postDelayed({
             val home = HomeActivity.current ?: return@postDelayed
@@ -1361,6 +1388,8 @@ class RecentsGesture : AccessibilityService() {
 
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
         fun cover(home: HomeActivity, ready: Runnable): Boolean = instance?.coverOpen(home, ready) ?: false
+        /** De vuelta de una app sin gesto: lo mismo, con la ventana volviendo a su icono. */
+        fun coverBack(home: HomeActivity): Boolean = instance?.coverReturn(home) ?: false
         /** La ventana ya llena la pantalla, o se canceló. */
         fun coverDone() { instance?.let { if (it.covering) { it.gesture++; it.closeStage() } } }
 

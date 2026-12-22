@@ -6,11 +6,15 @@
 
 Fixes
 - Unlocking to the home screen with the Hwalux lock clock no longer flickers. The system was sliding the home screen in from the side underneath the clock. It happened with Android's transition animation scale at its usual value, 1.
+- Closing an app with the gesture no longer lets the system's sideways animation show underneath, and the home screen takes over sooner.
+- Going back from an app no longer plays two animations, the system's sideways one and the app returning to its icon. Only the second is seen.
 
 **Español**
 
 Arreglos
 - Desbloquear hacia el escritorio con el reloj de Hwalux ya no parpadea. El sistema metía el escritorio de lado por debajo del reloj. Pasaba con la «Escala de animación de transición» de Android en su valor normal, 1.
+- Cerrar una app con el gesto ya no deja ver por debajo la animación lateral del sistema, y el escritorio toma el relevo antes.
+- Salir de una app con «atrás» ya no hace dos animaciones, la lateral del sistema y la app volviendo a su icono. Solo se ve la segunda.
 
 ## 1.1.2
 
