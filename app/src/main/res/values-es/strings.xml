@@ -16,5 +16,7 @@
     <string name="battery_widget_desc">La carga como líquido dentro del cristal: se balancea al inclinar el teléfono.</string>
     <string name="glass_widget_desc">Gotas de cristal para jugar: se agarran, se estiran y se funden.</string>
     <string name="glass_elsewhere">Cristal vivo funciona en el escritorio de Hwalux</string>
-    <string name="weather_widget_desc">Tiempo de ahora en tu zona, sobre cristal.</string>
+    <string name="weather_widget_desc">El tiempo de tu zona con su propio cielo: sol, nubes, lluvia, nieve o noche.</string>
+    <string name="calendar_label">Calendario</string>
+    <string name="calendar_widget_desc">El día de hoy con su semana o, a lo ancho, el mes entero.</string>
 </resources>

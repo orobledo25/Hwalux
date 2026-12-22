@@ -115,8 +115,12 @@ abstract class LiveView(ctx: Context) : View(ctx) {
         val tilted = abs(tx - tiltX) + abs(ty - tiltY) > 0.004f
         val first = this.soft == null
         this.soft = soft; atX = x; atY = y; corner = radius
+        if (moved || first) moved()
         if (tilted) { tiltX = tx; tiltY = ty; wake(true) } else if (first || moved || ambient || rides) invalidate()
     }
+
+    /** Ha cambiado de sitio en la pantalla: al pasar de página, por ejemplo. */
+    protected open fun moved() {}
 
     /** Deja ver el fondo: se repite cada vez que se dibuja el escritorio, pero nunca pide cuadros por su cuenta. */
     protected open val rides: Boolean get() = false
@@ -189,21 +193,32 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             ClockWidget::class.java.name -> ClockView(ctx)
             BatteryWidget::class.java.name -> BatteryView(ctx)
             GlassWidget::class.java.name -> GlassView(ctx)
+            WeatherWidget::class.java.name -> WeatherView(ctx)
+            CalendarWidget::class.java.name -> CalendarView(ctx)
+            else -> null
+        }
+
+        /** El otro tamaño con el que se ofrece, además del suyo. */
+        fun alsoIn(provider: String): Pair<Int, Int>? = when (provider) {
+            ClockWidget::class.java.name -> Pair(4, 1)
+            BatteryWidget::class.java.name -> Pair(2, 1)
+            WeatherWidget::class.java.name, CalendarWidget::class.java.name -> Pair(4, 2)
             else -> null
         }
 
         /** Muestra para el selector: el mismo dibujo, sobre una luz de ejemplo. */
-        /** [wide]: en una fila (el reloj 4 × 1, la batería 2 × 1). */
-        fun preview(ctx: Context, provider: String, wide: Boolean = false): Drawable? = try {
+        /** [sx] × [sy]: en celdas. */
+        fun preview(ctx: Context, provider: String, sx: Int, sy: Int): Drawable? = try {
             val v = of(ctx, provider)!!
-            val h = ((if (wide) 74 else 148) * ctx.resources.displayMetrics.density).toInt()
-            val s = if (v is ClockView) h * (if (wide) 4 else 2) else if (wide) h * 2 else h
+            val h = (74 * sy.coerceIn(1, 2) * ctx.resources.displayMetrics.density).toInt()
+            val s = h * sx / sy
             v.measure(MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             v.layout(0, 0, s, h)
             val light = LinearGradient(0f, 0f, s.toFloat(), h.toFloat(), intArrayOf(0xFF7C9BFF.toInt(), 0xFFA9A2FF.toInt(), 0xFF7FCBE6.toInt()), null, Shader.TileMode.CLAMP)
             v.feed(light, 0f, 0f, 0f, 0f, 30f * v.d)
             (v as? BatteryView)?.refresh(null)
             (v as? ClockView)?.still = true
+            (v as? WeatherView)?.let { WeatherWidget.sample(ctx, it) }
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
             c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)

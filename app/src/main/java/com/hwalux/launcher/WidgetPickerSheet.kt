@@ -174,8 +174,8 @@ class WidgetPickerSheet(
             val label = try { p.loadLabel(pm) } catch (_: Throwable) { null } ?: ""
             val (sx, sy) = spans(p)
             g.entries.add(Entry(p, label, sx, sy))
-            // El reloj y la batería, también en una fila.
-            if (pkg == act.packageName && (p.provider.className == ClockWidget::class.java.name || p.provider.className == BatteryWidget::class.java.name) && sy > 1) g.entries.add(Entry(p, label, sx, 1))
+            // Los nuestros, también en su otro tamaño.
+            if (pkg == act.packageName) LiveView.alsoIn(p.provider.className)?.let { (x, y) -> if (x != sx || y != sy) g.entries.add(Entry(p, label, x, y)) }
         }
         val collator = Collator.getInstance()
         // Los propios, primero.
@@ -204,7 +204,7 @@ class WidgetPickerSheet(
             if (j.view.tag !== j.entry) continue
             val info = j.entry.info
             val b = cache.get(j.entry.key) ?: try {
-                (if (info.provider.packageName == act.packageName) (if (info.provider.className == WeatherWidget::class.java.name) WeatherWidget.preview(act) else LiveView.preview(act, info.provider.className, j.entry.sy == 1)) else info.loadPreviewImage(act, dpi) ?: info.loadIcon(act, dpi))?.let { render(it, previewW, previewH) }
+                (if (info.provider.packageName == act.packageName) (LiveView.preview(act, info.provider.className, j.entry.sx, j.entry.sy)) else info.loadPreviewImage(act, dpi) ?: info.loadIcon(act, dpi))?.let { render(it, previewW, previewH) }
             } catch (_: Throwable) { null } ?: continue
             cache.put(j.entry.key, b)
             act.runOnUiThread {

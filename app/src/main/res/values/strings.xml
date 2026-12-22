@@ -17,5 +17,7 @@
     <string name="battery_widget_desc">The charge as liquid inside the glass: it sways when you tilt the phone.</string>
     <string name="glass_widget_desc">Glass drops to play with: grab them, stretch them and merge them.</string>
     <string name="glass_elsewhere">Living glass works on the Hwalux home screen</string>
-    <string name="weather_widget_desc">Current weather in your area, on glass.</string>
+    <string name="weather_widget_desc">Your area\'s weather with its own sky: sun, clouds, rain, snow or night.</string>
+    <string name="calendar_label">Calendar</string>
+    <string name="calendar_widget_desc">Today\'s date with its week or, when wide, the whole month.</string>
 </resources>

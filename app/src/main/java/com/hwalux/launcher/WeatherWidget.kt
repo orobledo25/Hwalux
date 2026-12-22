@@ -8,16 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.RemoteViews
 
 /**
- * Widget de clima de 2×2 con los mismos datos que el reloj. Es un widget de Android normal: sale en
- * el selector, se apila y se arrastra como los demás. Tocarlo abre la app de clima del teléfono.
+ * Widget de clima con los mismos datos que el reloj. En Hwalux lo dibuja [WeatherView], con su propio cielo; en otros launchers es
+ * texto sobre una tarjeta. Tocarlo abre la app de clima del teléfono.
  */
 class WeatherWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
@@ -45,7 +44,7 @@ class WeatherWidget : AppWidgetProvider() {
                     val key = "${System.currentTimeMillis() / 600000L} ${Weather.updatedAt(ctx)} ${place(ctx)}"
                     if (force || key != shown) {
                         val ids = ids(ctx)
-                        if (ids.isNotEmpty()) { AppWidgetManager.getInstance(ctx).updateAppWidget(ids, views(ctx, Weather.latest(ctx))); shown = key }
+                        if (ids.isNotEmpty()) { AppWidgetManager.getInstance(ctx).updateAppWidget(ids, views(ctx, Weather.latest(ctx))); push(ctx, null); shown = key }
                     }
                 } catch (t: Throwable) { Log.e("Hwalux", "Widget de clima", t) }
                 done()
@@ -72,27 +71,38 @@ class WeatherWidget : AppWidgetProvider() {
             v.setViewVisibility(i("w_icon"), if (now != null) View.VISIBLE else View.GONE)
             if (now == null) {
                 v.setTextViewText(i("w_temp"), "--°")
-                v.setTextViewText(i("w_state"), if (!Weather.manual(ctx) && !Weather.hasPermission(ctx)) L("Falta la ubicación", "Location needed") else L("Sin datos", "No data"))
+                v.setTextViewText(i("w_state"), why(ctx))
             } else {
                 v.setTextViewText(i("w_temp"), Weather.degrees(now.tempC))
                 v.setImageViewBitmap(i("w_icon"), icon(ctx, now.symbol, 30f))
                 v.setTextViewText(i("w_state"), Weather.describe(now.symbol))
             }
-            val open = (if (now != null) ctx.packageManager.getLaunchIntentForPackage(HUAWEI_WEATHER) else null) ?: Intent(ctx, HomeSettingsActivity::class.java)
-            v.setOnClickPendingIntent(i("w_root"), PendingIntent.getActivity(ctx, if (now != null) 1 else 2, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            v.setOnClickPendingIntent(i("w_root"), PendingIntent.getActivity(ctx, if (now != null) 1 else 2, open(ctx, now != null), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             return v
         }
 
-        /** Muestra para el selector de widgets, con el tiempo de ahora si se sabe. */
-        fun preview(ctx: Context): Drawable? = try {
-            val now = try { Weather.latest(ctx) } catch (_: Throwable) { null }
-            val v = views(ctx, now ?: Weather.Now(24, "partlycloudy_day")).apply(ctx, FrameLayout(ctx))
-            val s = (148 * ctx.resources.displayMetrics.density).toInt()
-            v.measure(View.MeasureSpec.makeMeasureSpec(s, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(s, View.MeasureSpec.EXACTLY))
-            v.layout(0, 0, s, s)
-            val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
-            v.draw(Canvas(b))
-            BitmapDrawable(ctx.resources, b)
-        } catch (t: Throwable) { Log.e("Hwalux", "Muestra del clima", t); null }
+        // ---------------- En Hwalux ----------------
+
+        private val watching = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WeatherView, Boolean>())
+        fun watch(v: WeatherView) { watching.add(v); Thread { push(v.context.applicationContext, listOf(v)) }.start() }
+        fun unwatch(v: WeatherView) { watching.remove(v) }
+
+        private fun why(ctx: Context) = if (!Weather.manual(ctx) && !Weather.hasPermission(ctx)) L("Falta la ubicación", "Location needed") else L("Sin datos", "No data")
+
+        /** Lleva el pronóstico a los que están en el escritorio. Fuera del hilo principal. */
+        private fun push(ctx: Context, to: List<WeatherView>?) {
+            val o = try { Weather.outlook(ctx) } catch (t: Throwable) { Log.e("Hwalux", "Pronóstico", t); null }
+            val name = place(ctx); val note = why(ctx)
+            Handler(Looper.getMainLooper()).post { for (v in to ?: ArrayList(watching)) v.show(o, name, note) }
+        }
+
+        fun open(ctx: Context, known: Boolean): Intent =
+            ((if (known) ctx.packageManager.getLaunchIntentForPackage(HUAWEI_WEATHER) else null) ?: Intent(ctx, HomeSettingsActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** Para el selector: el tiempo de ahora si se sabe. */
+        fun sample(ctx: Context, v: WeatherView) {
+            val o = try { Weather.outlook(ctx) } catch (_: Throwable) { null }
+            v.show(o ?: Weather.Outlook(Weather.Now(24, "partlycloudy_day"), 27, 15, emptyList()), place(ctx), "")
+        }
     }
 }

@@ -1528,8 +1528,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             toast(L("Añadido a la pila: desliza arriba o abajo sobre el widget", "Added to the stack: swipe up or down on the widget"))
             return
         }
-        // El reloj se puede elegir en 4 × 2 o en 4 × 1, y la batería en 2 × 2 o en 2 × 1.
-        val (sx, sy) = pickedSpan?.takeIf { info.provider.className == ClockWidget::class.java.name || info.provider.className == BatteryWidget::class.java.name } ?: spansFor(info)
+        // Los nuestros se pueden elegir en dos tamaños.
+        val (sx, sy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className) != null } ?: spansFor(info)
         pickedSpan = null
         val w = m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
         pendingWidgetId = -1; pendingProvider = null

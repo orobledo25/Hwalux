@@ -33,6 +33,78 @@ object Weather {
     private const val MAX_AGE_MS = 3 * 60 * 60 * 1000L
 
     class Now(val tempC: Int, val symbol: String)
+    class Hour(val at: Long, val tempC: Int, val symbol: String)
+    /** [hi] y [lo]: máxima y mínima de hoy, o null si aún no se conoce el día entero. [next]: las horas que vienen. */
+    class Outlook(val now: Now, val hi: Int?, val lo: Int?, val next: List<Hour>)
+
+    /** Lo que enseña el widget. Lee bastante texto: fuera del hilo principal. */
+    fun outlook(ctx: Context): Outlook? {
+        val p = prefs(ctx); val now = System.currentTimeMillis()
+        if (now - p.getLong("at", 0L) > FORECAST_AGE_MS) return null
+        val body = JSONObject(p.getString("body", null) ?: return null)
+        val n = nowIn(body, now) ?: return null
+        val series = body.getJSONObject("properties").getJSONArray("timeseries")
+        val fmt = utc()
+        val hours = ArrayList<Hour>(); val next = ArrayList<Hour>()
+        for (i in 0 until series.length()) {
+            val e = series.getJSONObject(i)
+            val t = fmt.parse(e.getString("time"))?.time ?: continue
+            if (t > now + 40 * 3600000L) break
+            val h = Hour(t, tempOf(e).roundToInt(), symbolOf(e.getJSONObject("data")))
+            hours.add(h)
+            if (t > now && next.size < NEXT) next.add(h)
+        }
+        val day = today(ctx, hours, now)
+        return Outlook(n, day?.first?.let { maxOf(it, n.tempC) }, day?.second?.let { minOf(it, n.tempC) }, next)
+    }
+    private const val NEXT = 6
+    private fun utc() = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+
+    /**
+     * Máxima y mínima de hoy. El pronóstico empieza en la hora actual, así que las horas que ya pasaron se guardan de los anteriores
+     * (solo la temperatura de hoy y de mañana). Si faltan las primeras del día no se dice nada: a media tarde, la mínima sería falsa.
+     */
+    @Synchronized private fun today(ctx: Context, hours: List<Hour>, now: Long): Pair<Int, Int>? {
+        val p = prefs(ctx)
+        val day = java.text.SimpleDateFormat("yyyyMMdd", Locale.US); val hour = java.text.SimpleDateFormat("H", Locale.US)
+        val here = p.getString("key", null)
+        val kept = HashMap<String, Array<String>>()
+        // A otra ciudad no le valen las horas de esta; moverse por la misma no importa.
+        if (close(p.getString("days_at", null), here)) p.getString("days", null)?.split(";")?.forEach { d ->
+            val (k, v) = d.split(":").takeIf { it.size == 2 } ?: return@forEach
+            v.split(",").takeIf { it.size == 24 }?.let { kept[k] = it.toTypedArray() }
+        }
+        val at = day.format(java.util.Date(now)); val tomorrow = day.format(java.util.Date(now + 24 * 3600000L))
+        for (h in hours) {
+            val k = day.format(java.util.Date(h.at))
+            if (k == at || k == tomorrow) kept.getOrPut(k) { Array(24) { "" } }[hour.format(java.util.Date(h.at)).toInt()] = h.tempC.toString()
+        }
+        kept.keys.retainAll(setOf(at, tomorrow))
+        val text = kept.entries.sortedBy { it.key }.joinToString(";") { it.key + ":" + it.value.joinToString(",") }
+        if (text != p.getString("days", null) || here != p.getString("days_at", null)) p.edit().putString("days", text).putString("days_at", here).apply()
+        val t = kept[at] ?: return null
+        val known = t.mapNotNull { it.toIntOrNull() }
+        if (known.size < 16 || (0..5).all { t[it].isEmpty() }) return null
+        return Pair(known.max(), known.min())
+    }
+    private fun close(a: String?, b: String?): Boolean {
+        val x = a?.split(",")?.mapNotNull { it.toDoubleOrNull() }; val y = b?.split(",")?.mapNotNull { it.toDoubleOrNull() }
+        return x?.size == 2 && y?.size == 2 && Math.abs(x[0] - y[0]) < 0.4 && Math.abs(x[1] - y[1]) < 0.4
+    }
+
+    /** Grados del sol sobre el horizonte en la zona del pronóstico (negativo: es de noche), o NaN si no se sabe dónde. Se calcula aquí mismo. */
+    fun sunAt(ctx: Context, now: Long): Float {
+        val c = prefs(ctx).getString("key", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }
+        if (c?.size != 2) return Float.NaN
+        val n = now / 86400000.0 - 10957.5
+        val g = Math.toRadians((357.528 + 0.9856003 * n) % 360.0)
+        val l = Math.toRadians((280.460 + 0.9856474 * n + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) % 360.0)
+        val tilt = Math.toRadians(23.439)
+        val ra = Math.atan2(Math.cos(tilt) * Math.sin(l), Math.cos(l)); val dec = Math.asin(Math.sin(tilt) * Math.sin(l))
+        val turn = Math.toRadians((280.46062 + 360.98564737 * n + c[1]) % 360.0) - ra
+        val lat = Math.toRadians(c[0])
+        return Math.toDegrees(Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(turn))).toFloat()
+    }
 
     /** Donde se usan grados Fahrenheit, o si lo pide el teléfono (Android 14: Preferencias regionales, que llegan como «-u-mu-…»). */
     private val fahrenheit: Boolean get() {
