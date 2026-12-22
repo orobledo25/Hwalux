@@ -5,7 +5,7 @@
 **English**
 
 Fixes
-- Going back to the home screen or the app drawer no longer ends with a jolt. The system's own animation was showing underneath.
+- Going back to the home screen or the app drawer no longer ends with a jolt. The system's own animation was showing underneath. I missed it because my test phone had Android's transition animation scale set to 0, which hides that animation; the usual value is 1. Now it is tested with 1.
 - The app drawer list no longer gets stuck after you pull it down past the top.
 - The music capsule and the music widget start working as soon as you give notification access, even if they were already on.
 
@@ -15,7 +15,7 @@ Easier
 **Español**
 
 Arreglos
-- Volver al escritorio o al cajón de apps ya no acaba con un tirón. Se veía por debajo la animación del propio sistema.
+- Volver al escritorio o al cajón de apps ya no acaba con un tirón. Se veía por debajo la animación del propio sistema. Se me escapó porque mi teléfono de pruebas tenía la «Escala de animación de transición» de Android a 0, que oculta esa animación; lo normal es 1. Ahora está probado con 1.
 - La lista del cajón ya no se queda bloqueada al seguir bajando el dedo cuando ya está arriba del todo.
 - La cápsula y el widget de música funcionan en cuanto das el acceso a notificaciones, aunque ya estuvieran encendidos.
 
