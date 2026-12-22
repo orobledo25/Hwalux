@@ -16,7 +16,8 @@ import java.util.IdentityHashMap
 
 /** Una app lanzable. */
 class AppInfo(val component: ComponentName, val label: String, val icon: Bitmap, /** Cambia al actualizar la app. */ val stamp: Int = 0,
-    /** Categoría que declara la app (ApplicationInfo.CATEGORY_*; -1 = ninguna). */ val category: Int = -1) {
+    /** Categoría que declara la app (ApplicationInfo.CATEGORY_*; -1 = ninguna). */ val category: Int = -1,
+    /** Acceso directo fijado (por ejemplo, una app clonada de GBox): su id; el paquete es el de quien lo creó. */ val shortcut: String? = null) {
     val key: String = component.flattenToString()
 }
 
@@ -141,10 +142,20 @@ class HomeModel(private val context: Context) {
                 Pair(label, reader.read(ri, source))
             })
         }
+        // Accesos directos fijados en el escritorio, como las apps clonadas de GBox: van como una app más.
+        val pins = Pins.load(context)
+        for (si in pins) {
+            val cn = Pins.component(si)
+            cns.add(cn); stamps.add(si.lastChangedTimestamp.hashCode()); cats.add(-1)
+            reqs.add(IconStore.Request("${cn.flattenToString()}|${si.lastChangedTimestamp}|$look") {
+                Pair((si.shortLabel ?: si.longLabel ?: si.`package`).toString(), Pins.icon(context, si))
+            })
+        }
         val entries = IconStore.loadAll(context, reqs, iconPx, shapeMode)
+        val firstPin = cns.size - pins.size
         for (i in entries.indices) {
             val e = entries[i] ?: continue
-            apps[cns[i].flattenToString()] = AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i])
+            apps[cns[i].flattenToString()] = AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i], if (i >= firstPin) pins[i - firstPin].id else null)
         }
 
         val placed = HashSet<String>()
@@ -197,14 +208,18 @@ class HomeModel(private val context: Context) {
                     "W" -> if (p.size >= 8) {
                         val id = p[1].toIntOrNull()
                         val cn = ComponentName.unflattenFromString(p[2])
-                        if (id != null && cn != null && awm.getAppWidgetInfo(id) != null) {
-                            val wi = WidgetItem(id, cn, p[6].toIntOrNull() ?: 2, p[7].toIntOrNull() ?: 2)
-                            if (p.size >= 9) for (part in splitOn(p[8], ',')) {
-                                val bar = part.indexOf('|'); if (bar <= 0) continue
-                                val sid = part.substring(0, bar).toIntOrNull() ?: continue
-                                val scn = ComponentName.unflattenFromString(part.substring(bar + 1)) ?: continue
-                                if (awm.getAppWidgetInfo(sid) != null) wi.stack.add(Pair(sid, scn))
-                            }
+                        // El visible primero y luego la pila. Si se desinstaló la app del visible, la pila sigue: pasa al frente el siguiente.
+                        val alive = ArrayList<Pair<Int, ComponentName>>()
+                        if (id != null && cn != null && awm.getAppWidgetInfo(id) != null) alive.add(Pair(id, cn))
+                        if (p.size >= 9) for (part in splitOn(p[8], ',')) {
+                            val bar = part.indexOf('|'); if (bar <= 0) continue
+                            val sid = part.substring(0, bar).toIntOrNull() ?: continue
+                            val scn = ComponentName.unflattenFromString(part.substring(bar + 1)) ?: continue
+                            if (awm.getAppWidgetInfo(sid) != null) alive.add(Pair(sid, scn))
+                        }
+                        if (alive.isNotEmpty()) {
+                            val wi = WidgetItem(alive[0].first, alive[0].second, p[6].toIntOrNull() ?: 2, p[7].toIntOrNull() ?: 2)
+                            for (k in 1 until alive.size) wi.stack.add(alive[k])
                             item = wi
                             posAt = 3
                         }
@@ -244,12 +259,16 @@ class HomeModel(private val context: Context) {
         // Las carpetas y las apps nuevas van de la segunda página en adelante.
         val from = if (savedLayout == null || pageCount() > 1) 1 else 0
         val fresh = freshPackages(apps.values, now)
-        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && it.app.component.packageName in fresh) { if (placeFree(it, from)) items.add(it) }
+        // Un acceso directo recién fijado va al escritorio también en modo cajón: se pidió ponerlo ahí.
+        val asked = Pins.asked(context); pinsPlaced = asked
+        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && (it.app.component.packageName in fresh && it.app.shortcut == null || it.app.key in asked)) { if (placeFree(it, from)) items.add(it) }
         return this
     }
 
     /** Las apps vistas en esta carga y cuándo; se apuntan con el primer [save], cuando la carga ya se ha dado por buena. */
     private var seen: String? = null
+    /** Accesos directos pedidos que esta carga ya colocó; se olvidan con el primer [save]. */
+    private var pinsPlaced: Set<String> = emptySet()
     private var seenAt = 0L
 
     /**
@@ -272,7 +291,7 @@ class HomeModel(private val context: Context) {
     // ---------------- Cuadrícula ----------------
 
     fun pageCount(): Int {
-        var m = 0
+        var m = maxOf(0, holdPage)
         for (it in items) if (it.page > m) m = it.page
         return m + 1
     }
@@ -345,6 +364,7 @@ class HomeModel(private val context: Context) {
     fun compactPages() {
         val used = java.util.TreeSet<Int>()
         for (it in items) used.add(it.page)
+        val hold = holdPage; if (hold > 0) used.add(hold)
         val map = HashMap<Int, Int>()
         var next = 1
         for (p in used) { if (p == 0) map[0] = 0 else map[p] = next++ }
@@ -378,6 +398,7 @@ class HomeModel(private val context: Context) {
         dock.forEachIndexed { i, a -> if (i > 0) dk.append(','); dk.append(a.key) }
         val e = prefs.edit().putString(KEY_LAYOUT, sb.toString()).putString(KEY_DOCK, dk.toString())
         seen?.let { e.putString(KEY_SEEN, it).putLong(KEY_SEEN_AT, seenAt); seen = null }
+        if (pinsPlaced.isNotEmpty()) { Pins.placed(context, pinsPlaced); pinsPlaced = emptySet() }
         e.apply()
     }
 
@@ -667,6 +688,11 @@ class HomeModel(private val context: Context) {
         fun phoneIconRes(ctx: Context): Int =
             ctx.resources.getIdentifier("ic_hg_phone", "drawable", "com.hwalux.launcher")
 
+        /**
+         * Página que no se quita aunque se quede vacía: la de un icono que se está haciendo polvo. Sin esto la página
+         * desaparecía al instante y el polvo, que se dibuja en ella, no se veía. La suelta la vista al terminar el polvo.
+         */
+        @Volatile var holdPage = -1
         private const val KEY_LAYOUT = "layout"
         private const val KEY_SEEN = "seen_apps"
         private const val KEY_SEEN_AT = "seen_apps_at"

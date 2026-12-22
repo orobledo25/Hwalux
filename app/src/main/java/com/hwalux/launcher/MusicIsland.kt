@@ -151,17 +151,23 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         // Huawei y Honor declaran un rectángulo más alto que el lente, que queda en su parte baja: ahí la cápsula baja un poco
         // y crece un poco para que el borde real de la cámara no asome. Si el sistema declara el círculo del lente, se usa tal cual.
         // Lo demás lo afina cada quien en Ajustes → Música.
+        // Ancha (cámara y sensor 3D juntos, como en los Mate): la cápsula toma su alto y se estira a lo ancho para taparla entera.
+        flat = 0f
         if (cut != null) {
             val tall = cut.height() > cut.width() * 1.3f
+            val wideCut = cut.width() > cut.height() * 1.3f
             cx = cut.exactCenterX(); cy = cut.exactCenterY() + ((if (tall) DROP else 0f) + down) * d
-            ring = cut.width() / 2f + ((if (tall) 4f else 3f) + grow) * d
+            ring = (if (wideCut) cut.height() else cut.width()) / 2f + ((if (tall) 4f else 3f) + grow) * d
+            if (wideCut) flat = (cut.width() - cut.height()) / 2f
         }
         else { cx = screenW / 2f; cy = 14f * d; ring = 14f * d }
         card.set(10f * d, 8f * d, screenW - 10f * d, 8f * d + CARD_H * d)
         wide = sp.getBoolean("island_wide", true)
         val side = if (wide) SIDE * d else 0f
-        pill.set(cx - ring - side, cy - ring, cx + ring + side, cy + ring)
+        pill.set(cx - ring - side - flat, cy - ring, cx + ring + side + flat, cy + ring)
     }
+    /** Lo que la cámara se alarga a cada lado de un círculo, si es ancha; 0 si es redonda. */
+    private var flat = 0f
 
     private fun params(x: Int, w: Int, h: Int, touch: Boolean, name: String): WindowManager.LayoutParams {
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

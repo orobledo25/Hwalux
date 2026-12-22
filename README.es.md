@@ -66,11 +66,11 @@ Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conect
 |---|---|
 | Huawei, EMUI 16 | En uso a diario. Todas las funciones |
 | Honor Magic 6 Lite, MagicOS | Probado por encima. Sin el gesto de subir desde la barra |
-| Huawei, EMUI 15 o anterior | Sin probar. Puede que no funcione bien |
+| Huawei, EMUI 15 o anterior | No se instala: usan Android 12 y Hwalux necesita Android 13 o posterior |
 | Otras marcas | Sin probar. [Cuéntanos cómo te va](../../issues) |
 
 > [!WARNING]
-> Hwalux solo se ha probado en **EMUI 16** y en un **Honor Magic 6 Lite con MagicOS**. Con EMUI 15 o anterior puede que no funcione bien o que fallen algunas funciones, sobre todo el gesto desde la barra y el reloj del bloqueo. Si lo pruebas, ten a mano cómo volver a tu launcher (abajo) y [cuéntanos cómo te fue](../../issues).
+> Hwalux necesita **Android 13 o posterior**, así que **no se instala en EMUI 15 ni en versiones anteriores**, que usan Android 12: el teléfono dice que la app no es compatible o que no se pudo instalar. Solo se ha probado en **EMUI 16** y en un **Honor Magic 6 Lite con MagicOS**. En otros teléfonos con Android 13 o posterior puede que fallen algunas funciones, sobre todo el gesto desde la barra y el reloj del bloqueo. Si lo pruebas, ten a mano cómo volver a tu launcher (abajo) y [cuéntanos cómo te fue](../../issues).
 
 ## Instalar
 
