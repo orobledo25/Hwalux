@@ -116,7 +116,7 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
         if (LockNotices.listener === notice) LockNotices.listener = null
         if (LockMusic.listener === notice) { LockMusic.listener = null; LockMusic.stop() }
         box = null; view = null; night = null
-        after?.let { LockActivity.send(act, it) }; after = null
+        after?.let { n -> if (!RecentsGesture.openCovered(n.pkg, n.icon) { LockActivity.send(act, n) }) LockActivity.send(act, n) }; after = null
     }
 
     /** El escritorio deja de ser lo de delante: solo se queda si es porque se está apagando la pantalla. */

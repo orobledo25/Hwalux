@@ -318,6 +318,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Lo trae el reloj del bloqueo al irse, no el botón de inicio: se queda como estaba.
+        if (intent.getBooleanExtra(LockActivity.QUIET, false)) return
         if (LockActivity.backFromCamera(this)) return
         splitAt = 0L
         // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
@@ -337,8 +339,22 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Se vuelve de una app con el escenario por encima. */
+    private var hiddenBack = false
+    /** El sistema anima el cambio entre pantallas; con esa escala a 0 no hay nada que tapar. */
+    private val systemMoves: Boolean get() = try {
+        android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) > 0f
+    } catch (_: Throwable) { true }
+
     override fun onStart() {
         super.onStart()
+        // Con «atrás» es la app la que se va, y el sistema mete el escritorio de lado sin que se le pueda pedir otra cosa: se veían su
+        // animación y, a la vez, la ventana volviendo a su icono. El escenario enseña solo la segunda, desde antes de que empiece la otra.
+        val calm = !home.held && isHome && !RecentsGesture.openingNotice && !RecentsGesture.browsing && !LockActivity.present && systemMoves
+        // Abierta desde un aviso o desde otra app: Hwalux no la lanzó, pero la vuelta es la misma.
+        val seen = if (calm && !launchedApp && !splitOpen) RecentsGesture.appSince(leftAt) else null
+        if (seen != null && model?.let { home.adopt(seen, it.allApps) } == true) { launchedApp = true; lockedAway = false }
+        hiddenBack = calm && (launchedApp && home.windowShown || seen != null) && RecentsGesture.coverBack(this, !home.windowShown)
         // Al volver de una app, los widgets se actualizan después de la animación de vuelta
         // (si no, todos se redibujan a la vez justo durante la animación).
         // Al desbloquear, igual: primero la entrada del escritorio y luego los widgets.
@@ -425,6 +441,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         lockAway.drop()
         lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        behindLock = lockedAway || LockActivity.present
         home.removeCallbacks(notCovered)
         if (aside) { aside = false; home.stepBack() }
         else if (leftFrom >= 0 && !launchedApp && !lockedAway) { home.openedFrom(leftFrom, windowColor(null)); launchedApp = home.windowShown }
@@ -440,6 +457,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private var away = false
     /** Nos tapó el bloqueo (no otra app), y se acaba de volver de él. */
     private var lockedAway = false
+    private var behindLock = false
+    /** Lo que hay justo detrás del reloj del bloqueo es el escritorio, y no una app. */
+    val underLock: Boolean get() = !isFinishing && if (away) behindLock else !launchedApp
     /** El reloj del bloqueo se está desvaneciendo encima: el escritorio ya ha empezado a salir, aún sin ser lo de delante. */
     private var arrived = false
     private fun arrive() {
@@ -613,10 +633,12 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             // Se vuelve al cajón, a su icono; tras un buen rato fuera, al escritorio.
             if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
             home.playReturn(!fromRecents)
+            // El relevo, como con el gesto: cuando el sistema ha terminado de meter el escritorio.
+            if (hiddenBack) takeOver()
         } else if (arrived) {
             // Ya está saliendo, bajo el reloj del bloqueo.
         } else if (fromLock) { if (home.holdRise()) { fast.roll(true); home.removeCallbacks(calm); home.postDelayed(calm, 1500L); waitedFrom = SystemClock.uptimeMillis(); litAfter = if (waitedFrom - leftAt < 1200L) 340L else 120L; whenLit.run() } else home.playReturn(false) }
-        fromLock = false
+        fromLock = false; hiddenBack = false
         PowerSave.watch(this) { if (home.saver) tilt.stop() else tilt.start(); home.invalidate() }
         if (!home.saver) tilt.start()
         home.invalidate()
@@ -812,7 +834,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         return true
     }
 
-    private fun windowColor(pkg: String?): Int =
+    internal fun windowColor(pkg: String?): Int =
         model?.allApps?.firstOrNull { it.component.packageName == pkg }?.let { LaunchColors.known(it, isNight) }
             ?: if (isNight) 0xFF121316.toInt() else Color.WHITE
 
@@ -835,6 +857,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     // ---------------- ¿Seguimos siendo el launcher? ----------------
 
     private var wasHome = false
+    /** Es el launcher del teléfono. */
+    val isHome: Boolean get() = wasHome
     private val homeChanged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { if (!resumedNow) leaveIfReplaced() }
     }
@@ -1124,7 +1148,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         menu(x, y, app.label, list) { id ->
             if (id == 10) { removePin(app); return@menu }
             if (id >= 100) {
-                try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, null) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
+                try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
                 return@menu
             }
             when (id) {

@@ -230,8 +230,12 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val pi = LockMusic.track?.open
         close()
         if (pi == null) return
+        if (!RecentsGesture.openCovered(pi.creatorPackage) { send(pi) }) send(pi)
+    }
+
+    private fun send(pi: android.app.PendingIntent) {
         try {
-            val o = android.app.ActivityOptions.makeBasic()
+            val o = android.app.ActivityOptions.makeCustomAnimation(svc, 0, 0)
             if (Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
             pi.send(svc, 0, null, null, null, null, o.toBundle())
         } catch (_: Throwable) { }

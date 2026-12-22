@@ -822,6 +822,26 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private val HELD_MIN = 0.3f
 
     /**
+     * Se vuelve de una app que no se abrió desde aquí (un aviso, un enlace): su ventana, llena, para recogerla en su icono.
+     * False si no tiene icono en el escritorio ni en el cajón.
+     */
+    fun adopt(pkg: String, apps: List<AppInfo>): Boolean {
+        if (windowShown || held) return false
+        val app = apps.firstOrNull { it.component.packageName == pkg } ?: return false
+        launchAnim?.cancel(); closeAnim?.cancel(); endRise(); stopWave()
+        closing = false; returnProgress = 1f; forgetShot(); apart = false
+        launchWidget = -1; launchPkg = pkg; launchApp = app; launchIcon = app.icon
+        launchColor = LaunchColors.known(app, dark) ?: averageColor(app.icon)
+        readIconColors(app.icon)
+        launchIn = IN_PLACE; launchScroll = 0f
+        if (drawerAmt > 0f) { launchIn = IN_DRAWER; followDrawer(true) }
+        else if (openFolder == null) findReturnPlace()
+        else { fadeInMiddle(); aimFolder() }
+        opening = true; launchProgress = 1f; fromFull()
+        return true
+    }
+
+    /**
      * El dedo sube desde la barra con la app de [pkg] delante: desde ahora su ventana la lleva él.
      * Si se abrió desde aquí volverá al mismo icono; si no, al que esté a la vista.
      */
@@ -3145,6 +3165,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (zoomed && !isBehind) {
             canvas.save()
             canvas.scale(deskScale, deskScale, width / 2f, height / 2f)
+            // Alejado, por los lados cabría el principio de la página vecina: una tira de su primer widget.
+            canvas.clipRect(0f, -height.toFloat(), width.toFloat(), 2f * height)
             super.dispatchDraw(canvas)
             canvas.restore()
         } else if (!isBehind) super.dispatchDraw(canvas) // detrás de algo ya van en sceneNode
