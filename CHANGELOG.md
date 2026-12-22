@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.2
+
+**English**
+
+Fixes
+- Going back to the home screen or the app drawer no longer ends with a jolt. The system's own animation was showing underneath.
+- The app drawer list no longer gets stuck after you pull it down past the top.
+- The music capsule and the music widget start working as soon as you give notification access, even if they were already on.
+
+Easier
+- If notification access is missing, the Music screen now opens it when you tap the message, and tells you when you turn on the capsule or the lock screen music.
+
+**Español**
+
+Arreglos
+- Volver al escritorio o al cajón de apps ya no acaba con un tirón. Se veía por debajo la animación del propio sistema.
+- La lista del cajón ya no se queda bloqueada al seguir bajando el dedo cuando ya está arriba del todo.
+- La cápsula y el widget de música funcionan en cuanto das el acceso a notificaciones, aunque ya estuvieran encendidos.
+
+Más fácil
+- Si falta el acceso a notificaciones, la pantalla de Música lo abre al tocar el mensaje, y avisa al encender la cápsula o la música del bloqueo.
+
 ## 1.1.1
 
 **English**
