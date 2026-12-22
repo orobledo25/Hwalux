@@ -88,8 +88,13 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
         private var handed = false
         private var lastRaw = 0f
         private var topRaw = Float.NaN
-        override fun onTouchEvent(e: MotionEvent): Boolean {
+        // Cada gesto empieza de cero. Aquí y no en onTouchEvent: el primer toque se lo queda la cuadrícula, y tras ceder
+        // un gesto la lista seguía cediéndolos todos y ya no se movía.
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { handed = false; lastRaw = e.rawY; topRaw = Float.NaN }
+            return super.dispatchTouchEvent(e)
+        }
+        override fun onTouchEvent(e: MotionEvent): Boolean {
             if (handed) { closeTouch(e); return true }
             if (e.actionMasked == MotionEvent.ACTION_MOVE && !closing && !swiping) {
                 if (scrollY == 0 && e.rawY >= lastRaw) {
@@ -548,7 +553,7 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
                 }
                 val dx = e.x - downX
                 val list = content.top + body.top
-                if (!swiping && chips.names.size > 1 && search.text.isEmpty() && abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.4f && downY > list && downY < list + body.height && downX < body.width - 34f * d) {
+                if (!closing && !swiping && chips.names.size > 1 && search.text.isEmpty() && abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.4f && downY > list && downY < list + body.height && downX < body.width - 34f * d) {
                     swiping = true; swipeFrom = e.x; slide.cancel(); slideAt = 0f
                     tracker?.recycle(); tracker = VelocityTracker.obtain()
                     return true
