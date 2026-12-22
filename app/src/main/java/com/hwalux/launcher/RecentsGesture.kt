@@ -161,6 +161,7 @@ class RecentsGesture : AccessibilityService() {
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
         if (pkg != packageName) sheetArrived()
+        if (cls != HomeActivity::class.java.name) { landedAt = SystemClock.uptimeMillis(); if (solid) leaveSolid() }
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
         if (pkg == EMUI_LAUNCHER) {
             // Pedidas por un gesto que ya se cerró: cuentan como abiertas de la forma normal.
@@ -1063,6 +1064,8 @@ class RecentsGesture : AccessibilityService() {
         var first: (() -> Unit)? = null
         var bar: Bitmap? = null
         var over = false
+        /** La app llega de lado por debajo: no se deja ver hasta que está en su sitio. */
+        var solid = false
         /** Desde cuándo esconde la app la barra de estado (la cámara), o 0. */
         var barAway = 0L
         private val barPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
@@ -1090,7 +1093,7 @@ class RecentsGesture : AccessibilityService() {
             erase.alpha = 128; c.drawRoundRect(hole, 60f, 60f, erase); c.drawPaint(erase)
         }
         private fun uncoverApp(c: Canvas, home: HomeActivity) {
-            val a = home.windowHole(hole)
+            val a = home.windowHole(hole).let { if (solid) 0f else it }
             // Esta ventana va por encima de la barra de estado. Mientras llega su imagen se dejan ver sus iconos de verdad; después, la imagen,
             // hasta que la ventana de la app pasa por delante. Sin imagen se funden y vuelven con la app.
             val b = bar
@@ -1110,7 +1113,7 @@ class RecentsGesture : AccessibilityService() {
             // Por la ventana que crece se ve la app de verdad.
             if (a > 0f) { erase.alpha = (255 * a).toInt(); c.drawRoundRect(hole, home.windowRadius, home.windowRadius, erase) }
             // Lo de alrededor se funde con la app antes de que el borde llegue arriba; sin nada que enseñar, el escenario sobra.
-            val gone = home.windowGone()
+            val gone = if (solid) 0f else home.windowGone()
             if (gone > 0f) { erase.alpha = (255 * gone).toInt(); c.drawPaint(erase) }
             if (gone >= 1f && !over) { over = true; post { coverDone() } }
         }
@@ -1125,12 +1128,13 @@ class RecentsGesture : AccessibilityService() {
      * Tapa la pantalla con el escritorio tal como está y, en cuanto se ha dibujado, [ready] pide la app. Antes se pedía casi al final
      * del crecimiento (a los 297 ms del toque, y el launcher de EMUI a los 40), porque al llegar tapaba la animación a medias.
      */
-    private fun coverOpen(home: HomeActivity, ready: Runnable): Boolean {
+    private fun coverOpen(home: HomeActivity, ready: Runnable, slides: Boolean): Boolean {
         if (stage != null && !passing || tracker != null || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return false
         openStage()
         val s = stage ?: return false
         gesture++; handOver()
         covering = true
+        solid = slides && moves(this) > 0f; grown = false; landedAt = 0L; s.solid = solid
         var asked = false
         val go = Runnable { if (!asked) { asked = true; ready.run() } }
         s.first = { main.post(go) }
@@ -1144,6 +1148,24 @@ class RecentsGesture : AccessibilityService() {
         return true
     }
 
+    /** Abriendo lo de un widget ajeno: el sistema lo mete de lado diga lo que se diga, y el escenario lo tapa hasta que llega. */
+    private var solid = false
+    /** La ventana ya llena la pantalla. */
+    private var grown = false
+    /** Cuándo salió la última pantalla nueva. */
+    private var landedAt = 0L
+    private fun leaveSolid() {
+        val s = stage ?: return
+        if (!covering || !solid || !grown || landedAt == 0L) return
+        val me = gesture; val now = SystemClock.uptimeMillis(); val at = landedAt
+        // Cada pantalla de paso vuelve a empezar la cuenta.
+        val wait = at + SHEET_REST_MS + slideMs(this) - now
+        if (wait > 0L) { later(wait) { if (at == landedAt) leaveSolid() }; return }
+        solid = false
+        fade?.cancel()
+        fade = Timeline { t, end -> if (me == gesture) { s.alpha = 1f - (t * 1000f / SHEET_OUT_MS).coerceIn(0f, 1f); if (end) { gesture++; closeStage() } } }.also { it.start(SHEET_OUT_MS / 1000f, 1f) }
+    }
+
     /** El escenario solo espera a quitarse, con el escritorio ya debajo: se puede aprovechar para lo siguiente. */
     private var passing = false
     private fun handOver() { passing = false; leaveAt = 0L; leading = false; early = false; behind = false; dropped = false; homeward = false; regret = false }
@@ -1155,7 +1177,7 @@ class RecentsGesture : AccessibilityService() {
         openStage()
         val s = stage ?: return false
         gesture++; handOver()
-        covering = false; passing = true
+        covering = false; passing = true; solid = false; fade?.cancel(); s.alpha = 1f
         s.cover = null; s.first = null; s.bar = null; s.source = home.homeRoot
         s.roll(true)
         // Por si el escritorio no llegara a salir.
@@ -1245,12 +1267,12 @@ class RecentsGesture : AccessibilityService() {
 
     private fun closeStage() {
         leaveAt = 0L
-        shot = null; waitingRecents = false; covering = false; passing = false
+        shot = null; waitingRecents = false; covering = false; passing = false; solid = false
         val s = stage ?: return
         stage = null
         fade?.cancel()
         s.forgetDesk()
-        s.source = null; s.swipe = null; s.rest = 1f; s.cover = null; s.first = null; s.bar = null; s.roll(false)
+        s.source = null; s.swipe = null; s.rest = 1f; s.solid = false; s.cover = null; s.first = null; s.bar = null; s.roll(false)
         dropIdle.run()
         idle = s; s.postDelayed(dropIdle, IDLE_MS)
     }
@@ -1465,7 +1487,7 @@ class RecentsGesture : AccessibilityService() {
         fun warm(home: HomeActivity): Boolean = instance?.warmStage(home) ?: false
 
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
-        fun cover(home: HomeActivity, ready: Runnable): Boolean = instance?.coverOpen(home, ready) ?: false
+        fun cover(home: HomeActivity, ready: Runnable, slides: Boolean = false): Boolean = instance?.coverOpen(home, ready, slides) ?: false
         /** De vuelta de una app sin gesto: lo mismo, con la ventana volviendo a su icono. */
         /** Con [soft], sin ventana que recoger (una llamada, unos ajustes): el escritorio aparece fundiéndose en vez de entrar de lado. */
         fun coverBack(home: HomeActivity, soft: Boolean = false): Boolean {
@@ -1482,7 +1504,7 @@ class RecentsGesture : AccessibilityService() {
         /** Se está abriendo lo de un aviso, con la lámina puesta. */
         val openingNotice: Boolean get() = instance?.sheet != null
         /** La ventana ya llena la pantalla, o se canceló. */
-        fun coverDone() { instance?.let { if (it.covering) { it.gesture++; it.closeStage() } } }
+        fun coverDone() { instance?.let { if (it.covering && it.stage?.solid == true) { it.grown = true; it.leaveSolid() } else if (it.covering) { it.gesture++; it.closeStage() } } }
 
         /** El escritorio se ha movido: el escenario, si está, lo refleja. */
         fun frame() { instance?.stage?.let { if (it.source != null) it.invalidate() } }

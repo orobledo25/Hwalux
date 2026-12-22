@@ -509,16 +509,19 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun tappedWidget(within: Long): Int = if (tapId >= 0 && widgetViews.containsKey(tapId) && SystemClock.uptimeMillis() - tapAt <= within) tapId else -1
 
     /** Como [playLaunch], desde el widget [id]; [pkg], la app que se espera. */
-    fun playWidget(id: Int, pkg: String?, bgColor: Int, onOpen: Runnable) {
+    fun playWidget(id: Int, pkg: String?, bgColor: Int, soft: Boolean, onOpen: Runnable) {
+        settleStack(id)
         launchApp = null; launchIcon = null; launchPkg = pkg; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id
         if (pkg != null) fromWidget[pkg] = id
-        if (!placeWidget()) { launchWidget = -1; onOpen.run(); return }
-        open(onOpen)
+        // Sin sitio del que salir (ya no está a la vista), se abre sin más; con [soft] de la app ya se encarga el escenario.
+        if (!placeWidget()) { launchWidget = -1; onOpen.run(); onWindowFrame?.invoke(); return }
+        open(onOpen, soft)
     }
 
     /** Una app ya nos tapa y la abrió el widget [id] por su cuenta: al cerrarse volverá a él. */
     fun openedFrom(id: Int, bgColor: Int) {
+        settleStack(id)
         launchApp = null; launchIcon = null; launchPkg = null; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id
         if (!placeWidget()) { launchWidget = -1; return }
@@ -624,7 +627,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     val windowPkg: String? get() = launchPkg
     val windowApp: AppInfo? get() = launchApp
     /** Sitio de una app en el cajón tal como está ahora; false si no se ve. */
-    var drawerIcon: ((AppInfo, RectF) -> Boolean)? = null
+    var drawerIcon: ((AppInfo, RectF, Boolean) -> Boolean)? = null
+    /** Lo que se ve de la lista del cajón. */
+    var drawerList: ((RectF) -> Unit)? = null
 
     /** La apertura del launcher de EMUI: un solo muelle lleva a la vez la posición, el tamaño, el alto
      *  y las esquinas, así que cada borde va recto a su sitio; el escritorio se aleja con él. */
@@ -668,7 +673,22 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Con el cajón abierto la ventana crece y vuelve por encima de él: la dibuja el cajón. */
     private val launchOverDrawer: Boolean get() = (opening || closing) && launchIn == IN_DRAWER && drawerAmt > 0f
-    fun drawLaunchOverDrawer(c: Canvas) { if (launchOverDrawer && launchProgress >= 0f && !apart) drawWindow(c) }
+    fun drawLaunchOverDrawer(c: Canvas) {
+        if (!launchOverDrawer || launchProgress < 0f || apart) return
+        val app = launchApp
+        val list = drawerList
+        if (!closing || launchFade || app == null || list == null || !drawerMoved || drawerIcon?.invoke(app, drawerRect, true) != true) { drawWindow(c); return }
+        // Con la lista en marcha, el icono es parte de ella: se mueve lo que haya avanzado en este mismo cuadro y se esconde
+        // por sus bordes, sin pasar por encima del buscador. El recorte se cierra a medida que la ventana llega.
+        val p = closeMove.coerceIn(0f, 1f)
+        val dy = (drawerRect.centerY() - launchFrom.centerY()) * p
+        list(drawerRect)
+        c.save()
+        c.clipRect(0f, lerp(0f, drawerRect.top, p), width.toFloat(), lerp(height.toFloat(), drawerRect.bottom, p))
+        c.translate(0f, dy)
+        drawWindow(c)
+        c.restore()
+    }
 
     // Dónde vive el icono que se abrió: si su página se mueve mientras vuelve, va con ella.
     private val IN_PLACE = 0
@@ -780,9 +800,16 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun followDrawer(start: Boolean) {
         val app = launchApp ?: return
         if (!start && launchFade) return
-        if (drawerIcon?.invoke(app, drawerRect) == true) { launchFade = false; launchFrom.set(drawerRect) }
-        else if (start) fadeInMiddle()
+        // Una vez en marcha se le sigue también fuera de la vista: si no, la ventana volaba al último sitio donde se vio el icono
+        // y se quedaba flotando debajo del buscador.
+        if (drawerIcon?.invoke(app, drawerRect, !start) == true) {
+            launchFade = false; launchFrom.set(drawerRect)
+            if (!start) { if (drawerFrom.isNaN()) drawerFrom = drawerRect.top else if (abs(drawerRect.top - drawerFrom) > 1f) drawerMoved = true }
+        } else if (start) fadeInMiddle()
     }
+    /** Dónde estaba el icono al empezar a volver, y si la lista se ha movido desde entonces. */
+    private var drawerFrom = Float.NaN
+    private var drawerMoved = false
     private var tappedIn = IN_PLACE
     private var launchIn = IN_PLACE
     private var launchScroll = 0f
@@ -1131,6 +1158,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     private fun runReturn() {
+        drawerFrom = Float.NaN; drawerMoved = false
         val a = Timeline { t, end ->
             stepReturn(t)
             if (end) endReturn()
@@ -1170,6 +1198,21 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // El impulso del dedo se suma y se agota enseguida.
         if (flingX != 0f || flingY != 0f) { val k = t * exp(-13f * t); closeRect.offset(flingX * k, flingY * k) }
         launchProgress = (1f - p).coerceIn(0f, 1f)
+        followStack(p)
+        // Con la lista en marcha, en cuanto llega se queda el icono de la lista: nada va por encima mientras el muelle se asienta.
+        if (launchIn == IN_DRAWER && drawerMoved && !apart && p > 0.995f) finishReturn()
+    }
+
+    /**
+     * Se desliza la pila de la que salió la app mientras esta aún vuelve. Su ventana lleva dentro la tarjeta de delante y va por encima de
+     * todo: se quedaba quieta tapando el giro y, al acabar, aparecía la siguiente de golpe. Va con el dedo y, en cuanto llega, deja paso.
+     */
+    private fun followStack(p: Float) {
+        val w = stackSwipe ?: return
+        if (!closing || launchWidget < 0 || w.widgetId != launchWidget) return
+        val h = max(targetRect(w, RectF()).height(), 1f)
+        if (p > 0.985f || abs(stackOffset) > h * 0.4f) finishReturn()
+        else if (stackOffset != 0f) closeRect.offset(0f, turnPose(0, h).dy * p)
     }
 
     /** Coloca la ventana de la app entre la pantalla completa (0) y su icono (1); [corner], sus esquinas. */
@@ -1548,7 +1591,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             (v as? SafeWidgetView)?.shine = 0f
             ((v as? SafeWidgetView)?.live as? ClockView)?.look(dark, weather)
             if (r.right > 0f && r.left < width) (v as? SafeWidgetView)?.live?.feed(soft, r.left, r.top, tilt.x, tilt.y, radiusOf(w, tr), widgetSharp, widgetVeil)
-            if (w === stackSwipe && stackOffset != 0f) poseStacked(v, role, r)
+            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget) v.alpha = 0f }
         }
     }
 
@@ -1653,6 +1696,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         stackSwipe = w; stackGrab = e.y
         val r = targetRect(w, RectF()); r.offset(-scrollX0, 0f)
         stackGrabX = ((e.x - r.centerX()) / max(r.width() / 2f, 1f)).coerceIn(-1f, 1f)
+        followStack(closeMove)
     }
 
     private fun handleStackSwipe(e: MotionEvent, w: WidgetItem) {
@@ -1693,6 +1737,15 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         stackPower = 0f; stackLanded = 0L
         invalidate()
     }
+
+    /**
+     * El widget que se ve delante en [w]. En una pila recién deslizada el nuevo ya está a la vista y se puede tocar, pero hasta que el rebote
+     * se apaga el actual sigue siendo el anterior: la app se apuntaba a ese y, al cerrarla, no encontraba a dónde volver.
+     */
+    private fun frontOf(w: WidgetItem): Int =
+        if (w === stackSwipe && stackTurn != 0 && abs(stackOffset) > targetRect(w, RectF()).height() * 0.5f) w.peek(stackTurn) else w.widgetId
+    /** Se abre algo desde el widget [id]: si su pila aún rebotaba, ya ha llegado. */
+    private fun settleStack(id: Int) { if (stackTurn != 0 && stackSwipe?.peek(stackTurn) == id) endStackTurn() }
 
     /**
      * El de delante sale en el sentido del dedo, volcándose hacia atrás, y a mitad de camino pasa
@@ -4319,7 +4372,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (openFolder != null || widgetAt(e.x, e.y) == null) { widgetTouch = false; return true }
                 stackTouch = widgetAt(e.x, e.y)?.stack?.isNotEmpty() == true
                 widgetTouch = true
-                tapId = widgetAt(e.x, e.y)?.widgetId ?: -1; tapAt = 0L
+                tapId = widgetAt(e.x, e.y)?.let { frontOf(it) } ?: -1; tapAt = 0L
                 handleDown(e)
                 return false
             }

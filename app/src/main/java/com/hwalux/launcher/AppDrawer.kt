@@ -976,13 +976,15 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
     var zoom = 1f
         set(v) { if (field == v) return; field = v; content.pivotX = width / 2f; content.pivotY = height / 2f; content.scaleX = v; content.scaleY = v }
 
-    /** Dónde se ve ahora el icono de [app]; false si no está en la lista o queda fuera de la vista. */
-    fun iconRect(app: AppInfo, out: RectF): Boolean {
+    /** Dónde se ve ahora el icono de [app]; false si no está en la lista o, salvo con [anywhere], si queda fuera de la vista. */
+    fun iconRect(app: AppInfo, out: RectF, anywhere: Boolean = false): Boolean {
         if (!isOpen || !grid.rectOf(app, out)) return false
         out.offset(0f, (content.top + (scroll.parent as View).top - scroll.scrollY).toFloat())
         val top = content.top + body.top
-        return out.centerY() > top && out.centerY() < top + body.height - lift
+        return anywhere || out.centerY() > top && out.centerY() < top + body.height - lift
     }
+    /** Lo que se ve de la lista, de arriba abajo: los iconos no salen de ahí. */
+    fun listRect(out: RectF) { val top = (content.top + body.top).toFloat(); out.set(0f, top, width.toFloat(), top + body.height - lift) }
     private var crushedShown = false
     /** Ya no se dibujan en la lista, pero conservan su hueco. */
     private val hiddenApps = HashSet<AppInfo>()
