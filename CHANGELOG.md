@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.4
+
+**English**
+
+Fixes
+- Closing an app opened from a widget stack returns it to its widget, even if you tap the card right after swiping the stack. It went to the app's icon instead, sometimes off the screen, and the system's sideways animation showed.
+- Opening an app from a widget no longer shows the system's sideways animation. Widgets from other apps take a moment longer to show the app: the cover waits until it is in place.
+- App drawer: scrolling the list right after closing an app no longer leaves its icon floating at the top.
+
+**Español**
+
+Arreglos
+- Cerrar una app abierta desde una pila de widgets la devuelve a su widget, aunque toques la tarjeta justo después de deslizar la pila. Antes se iba hacia el icono de la app, a veces fuera de la pantalla, y se veía la animación lateral del sistema.
+- Abrir una app desde un widget ya no enseña la animación lateral del sistema. Los widgets de otras apps tardan un poco más en mostrar la app: lo que la tapa espera a que esté en su sitio.
+- Cajón de apps: desplazar la lista justo después de cerrar una app ya no deja su icono flotando arriba.
+
 ## 1.1.3
 
 **English**

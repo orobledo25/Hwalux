@@ -353,7 +353,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         // animación y, a la vez, la ventana volviendo a su icono. El escenario enseña solo la segunda, desde antes de que empiece la otra.
         val calm = !home.held && isHome && !RecentsGesture.openingNotice && !RecentsGesture.browsing && !LockActivity.present && systemMoves
         // Abierta desde un aviso o desde otra app: Hwalux no la lanzó, pero la vuelta es la misma.
-        val seen = if (calm && !launchedApp && !splitOpen) RecentsGesture.appSince(leftAt) else null
+        // También si la lanzó Hwalux pero no quedó ventana que recoger, salvo que se haya elegido la animación del sistema.
+        val lost = !launchedApp || !home.windowShown && !systemOpens
+        val seen = if (calm && lost && !splitOpen) RecentsGesture.appSince(leftAt) else null
         if (seen != null && model?.let { home.adopt(seen, it.allApps) } == true) { launchedApp = true; lockedAway = false }
         hiddenBack = calm && (launchedApp && home.windowShown || seen != null) && RecentsGesture.coverBack(this, !home.windowShown)
         // Al volver de una app, los widgets se actualizan después de la animación de vuelta
@@ -809,15 +811,22 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Acaban de tocar un widget: lo que se abra ahora es suyo. */
     val widgetTapped: Boolean get() = resumedNow && home.tappedWidget(TAP_MS) >= 0
 
-    /** Un widget quiere abrir algo: sale de él con la misma animación que un icono. False si debe abrirse sin más. */
-    fun openFromWidget(pkg: String?, options: Bundle?, send: (Bundle?) -> Unit): Boolean {
+    /** Se ha elegido abrir las apps con la animación del sistema. */
+    private val systemOpens: Boolean get() = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1
+
+    /**
+     * Un widget quiere abrir algo: sale de él con la misma animación que un icono. False si debe abrirse sin más. [slides]: el sistema
+     * meterá la app de lado aunque se le pida que no.
+     */
+    fun openFromWidget(pkg: String?, options: Bundle?, slides: Boolean, send: (Bundle?) -> Unit): Boolean {
         if (!widgetTapped || home.isLaunching || splitOpen || drawer.isOpen || home.isMenuOpen) return false
-        if (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1) return false
+        if (systemOpens) return false
         // El clima nuestro abre la app del tiempo de Huawei: cuál es se sabrá al verla.
         val app = if (pkg == packageName) null else pkg
         // Sin datos, el clima abre nuestros ajustes: su mismo color de partida.
         val color = if (pkg == packageName && Weather.current(this) == null) 0xFF8CA8FA.toInt() else windowColor(app)
-        home.playWidget(home.tappedWidget(TAP_MS), app, color, Runnable {
+        val id = home.tappedWidget(TAP_MS)
+        val go = Runnable {
             try {
                 val o = Bundle(); if (options != null) o.putAll(options)
                 o.putAll(ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
@@ -831,7 +840,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 home.cancelLaunch()
                 toast(L("No se pudo abrir", "Couldn’t open it"))
             }
-        })
+        }
+        // Como con los iconos: el crecimiento, por encima de todo. Sin el escenario se veía llegar la app con la animación del sistema.
+        val early = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("open_early", true) && RecentsGesture.cover(this, go, slides)
+        home.playWidget(id, app, color, early, if (early) Runnable { } else go)
         return true
     }
 

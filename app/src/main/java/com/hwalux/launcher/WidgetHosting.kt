@@ -136,18 +136,19 @@ class App : Application() {
 
     // Lo que abre un widget pasa por aquí: él solo conoce el contexto con el que se creó.
     override fun startIntentSender(intent: IntentSender, fill: Intent?, mask: Int, values: Int, extra: Int, options: Bundle?) {
-        if (opensActivity(intent) && fromWidget(intent.creatorPackage, options) { super.startIntentSender(intent, fill, mask, values, extra, it) }) return
+        if (opensActivity(intent) && fromWidget(intent.creatorPackage, options, true) { super.startIntentSender(intent, fill, mask, values, extra, it) }) return
         super.startIntentSender(intent, fill, mask, values, extra, options)
     }
     override fun startActivity(intent: Intent) = startActivity(intent, null)
     override fun startActivity(intent: Intent, options: Bundle?) {
-        if (fromWidget(intent.component?.packageName ?: intent.`package`, options) { super.startActivity(intent, it) }) return
+        // A lo que se abre con un Intent propio, EMUI sí le hace caso cuando se le pide que no lo anime.
+        if (fromWidget(intent.component?.packageName ?: intent.`package`, options, false) { super.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION), it) }) return
         super.startActivity(intent, options)
     }
 
-    private fun fromWidget(pkg: String?, options: Bundle?, send: (Bundle?) -> Unit): Boolean {
+    private fun fromWidget(pkg: String?, options: Bundle?, slides: Boolean, send: (Bundle?) -> Unit): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper()) return false
-        return HomeActivity.current?.openFromWidget(pkg, options, send) == true
+        return HomeActivity.current?.openFromWidget(pkg, options, slides, send) == true
     }
 
     /** Un widget también usa esto para avisos que no abren nada (pausar la música, por ejemplo). */

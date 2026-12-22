@@ -509,16 +509,19 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun tappedWidget(within: Long): Int = if (tapId >= 0 && widgetViews.containsKey(tapId) && SystemClock.uptimeMillis() - tapAt <= within) tapId else -1
 
     /** Como [playLaunch], desde el widget [id]; [pkg], la app que se espera. */
-    fun playWidget(id: Int, pkg: String?, bgColor: Int, onOpen: Runnable) {
+    fun playWidget(id: Int, pkg: String?, bgColor: Int, soft: Boolean, onOpen: Runnable) {
+        settleStack(id)
         launchApp = null; launchIcon = null; launchPkg = pkg; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id
         if (pkg != null) fromWidget[pkg] = id
-        if (!placeWidget()) { launchWidget = -1; onOpen.run(); return }
-        open(onOpen)
+        // Sin sitio del que salir (ya no está a la vista), se abre sin más; con [soft] de la app ya se encarga el escenario.
+        if (!placeWidget()) { launchWidget = -1; onOpen.run(); onWindowFrame?.invoke(); return }
+        open(onOpen, soft)
     }
 
     /** Una app ya nos tapa y la abrió el widget [id] por su cuenta: al cerrarse volverá a él. */
     fun openedFrom(id: Int, bgColor: Int) {
+        settleStack(id)
         launchApp = null; launchIcon = null; launchPkg = null; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id
         if (!placeWidget()) { launchWidget = -1; return }
@@ -1720,6 +1723,15 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         stackPower = 0f; stackLanded = 0L
         invalidate()
     }
+
+    /**
+     * El widget que se ve delante en [w]. En una pila recién deslizada el nuevo ya está a la vista y se puede tocar, pero hasta que el rebote
+     * se apaga el actual sigue siendo el anterior: la app se apuntaba a ese y, al cerrarla, no encontraba a dónde volver.
+     */
+    private fun frontOf(w: WidgetItem): Int =
+        if (w === stackSwipe && stackTurn != 0 && abs(stackOffset) > targetRect(w, RectF()).height() * 0.5f) w.peek(stackTurn) else w.widgetId
+    /** Se abre algo desde el widget [id]: si su pila aún rebotaba, ya ha llegado. */
+    private fun settleStack(id: Int) { if (stackTurn != 0 && stackSwipe?.peek(stackTurn) == id) endStackTurn() }
 
     /**
      * El de delante sale en el sentido del dedo, volcándose hacia atrás, y a mitad de camino pasa
@@ -4346,7 +4358,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (openFolder != null || widgetAt(e.x, e.y) == null) { widgetTouch = false; return true }
                 stackTouch = widgetAt(e.x, e.y)?.stack?.isNotEmpty() == true
                 widgetTouch = true
-                tapId = widgetAt(e.x, e.y)?.widgetId ?: -1; tapAt = 0L
+                tapId = widgetAt(e.x, e.y)?.let { frontOf(it) } ?: -1; tapAt = 0L
                 handleDown(e)
                 return false
             }
