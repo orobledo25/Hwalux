@@ -1371,6 +1371,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun addDissolve(b: android.graphics.Bitmap, r: RectF, fixed: Boolean, label: String?, crush: Boolean): Boolean {
         val x = if (fixed) r.centerX() else r.centerX() - scrollX0
         if (x < 0f || x > width) return false
+        // Su página aguanta hasta que acabe el polvo, aunque fuera lo único que tenía.
+        if (!fixed && width > 0 && HomeModel.holdPage < 0) { val pg = (r.centerX() / width).toInt(); if (pg > 0) HomeModel.holdPage = pg }
         dissolves.add(Dissolve(b, r, fixed, label, crush, d, animScale / 0.75f))
         performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
         invalidate()
@@ -1414,6 +1416,22 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 labelPaint.alpha = 255
             }
         }
+        if (dissolves.isEmpty()) releasePage()
+    }
+
+    /** Terminó el polvo: si su página se quedó vacía, se vuelve a la anterior y, ya allí, la página se quita. */
+    private var releasing = false
+    private fun releasePage() {
+        val p = HomeModel.holdPage
+        if (p < 0 || releasing) return
+        val m = model
+        if (m == null || m.items.any { it.page == p }) { HomeModel.holdPage = -1; return }
+        releasing = true
+        if (currentPage == p) goToPage(p - 1)
+        postDelayed({
+            releasing = false
+            if (HomeModel.holdPage == p) { HomeModel.holdPage = -1; model?.let { it.compactPages(); it.save() }; refresh() }
+        }, (420 * speed).toLong())
     }
 
     fun removeWidgetView(id: Int) {

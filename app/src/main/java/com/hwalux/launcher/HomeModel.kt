@@ -291,7 +291,7 @@ class HomeModel(private val context: Context) {
     // ---------------- Cuadrícula ----------------
 
     fun pageCount(): Int {
-        var m = 0
+        var m = maxOf(0, holdPage)
         for (it in items) if (it.page > m) m = it.page
         return m + 1
     }
@@ -364,6 +364,7 @@ class HomeModel(private val context: Context) {
     fun compactPages() {
         val used = java.util.TreeSet<Int>()
         for (it in items) used.add(it.page)
+        val hold = holdPage; if (hold > 0) used.add(hold)
         val map = HashMap<Int, Int>()
         var next = 1
         for (p in used) { if (p == 0) map[0] = 0 else map[p] = next++ }
@@ -687,6 +688,11 @@ class HomeModel(private val context: Context) {
         fun phoneIconRes(ctx: Context): Int =
             ctx.resources.getIdentifier("ic_hg_phone", "drawable", "com.hwalux.launcher")
 
+        /**
+         * Página que no se quita aunque se quede vacía: la de un icono que se está haciendo polvo. Sin esto la página
+         * desaparecía al instante y el polvo, que se dibuja en ella, no se veía. La suelta la vista al terminar el polvo.
+         */
+        @Volatile var holdPage = -1
         private const val KEY_LAYOUT = "layout"
         private const val KEY_SEEN = "seen_apps"
         private const val KEY_SEEN_AT = "seen_apps_at"

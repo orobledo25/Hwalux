@@ -231,6 +231,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 val shown = old.dock + old.items.filterIsInstance<AppItem>().map { it.app } + old.folders().flatMap { it.apps }
                 for (a in shown) if (a.component.packageName in uninstalled && a.component !in kept) home.dissolve(a, true)
                 if (drawer.isOpen) for (a in old.allApps) if (a.component.packageName in uninstalled && a.component !in kept) drawer.dissolve(a)
+                // La carga nueva ya quitó la página que se quedó vacía: se le devuelve el hueco hasta que acabe el polvo.
+                val held = HomeModel.holdPage
+                val oldMax = old.items.maxOfOrNull { it.page } ?: 0; val newMax = m.items.maxOfOrNull { it.page } ?: 0
+                if (held > 0 && newMax < oldMax && held <= newMax) for (it in m.items) if (it.page >= held) it.page++
             }
             uninstalled.clear()
         }
