@@ -137,7 +137,7 @@ class HomeModel(private val context: Context) {
             val cn = ComponentName(ai.packageName, ai.name)
             val src = ai.applicationInfo?.sourceDir ?: ""
             cns.add(cn); stamps.add(src.hashCode()); cats.add(ai.applicationInfo?.category ?: -1)
-            reqs.add(IconStore.Request("${cn.flattenToString()}|$src|$look") {
+            reqs.add(IconStore.Request("${cn.flattenToString()}|$src|$look${OwnIcons.tag(context, ai)}") {
                 val label = ri.loadLabel(pm)?.toString() ?: ai.packageName
                 Pair(label, reader.read(ri, source))
             })

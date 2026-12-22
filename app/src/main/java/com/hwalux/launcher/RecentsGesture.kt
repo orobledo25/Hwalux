@@ -72,7 +72,7 @@ class RecentsGesture : AccessibilityService() {
                 return
             }
             if (intent.action == Safety.HOME_CHANGED) { recentsMade = false; if (!Safety.isHome(context)) stepDown() }
-            else if (intent.action == Intent.ACTION_SCREEN_OFF) { abort(); dropIdle.run(); hide(); island?.update(); LockActivity.open(context) }
+            else if (intent.action == Intent.ACTION_SCREEN_OFF) { abort(); dropIdle.run(); hide(); island?.update(); LockActivity.dimmed(); LockActivity.open(context) }
         }
     }
 
@@ -818,6 +818,8 @@ class RecentsGesture : AccessibilityService() {
         if (homeLeaving || homeBehind || home == null || !home.inFront || s == null) return
         homeLeaving = true; homeRegret = false
         s.rest = 1f; s.source = home.homeRoot
+        // Con el primer cuadro del escenario ya entregado: antes, el escritorio se quedaría quieto a la vista.
+        s.viewTreeObserver.registerFrameCommitCallback { main.post { if (homeAway) home.waitForRecents() } }
         performGlobalAction(GLOBAL_ACTION_RECENTS)
         later(RECENTS_WAIT_MS) { if (homeLeaving) settleHome() }
     }
@@ -880,6 +882,7 @@ class RecentsGesture : AccessibilityService() {
         lastX = downX; lastY = downY
         lead()
         val home = HomeActivity.current
+        home?.setApart(false)
         if (leading && home != null) { home.releaseApp(v[0], v[1]); later(HOME_WAIT_MS) { abort() } } else closeStage()
         goHomeSurely()
     }
@@ -947,7 +950,8 @@ class RecentsGesture : AccessibilityService() {
                     later(SHOT_WAIT_MS) { if (waiting != null) leaveNow() }
                     return
                 }
-                if (early) { homeward = true; unreveal() }
+                // Desde aquí el escritorio crece hasta su sitio: vuelve a dibujarse en vivo, con la ventana dentro.
+                if (early) { homeward = true; unreveal() } else home?.setApart(false)
                 if (leading && home != null) { home.releaseApp(vx, vy); later(HOME_WAIT_MS) { abort() } } else closeStage()
                 goHomeSurely()
             }
@@ -978,19 +982,41 @@ class RecentsGesture : AccessibilityService() {
         override fun onDraw(c: Canvas) {
             swipe?.let { if (it.draw(c, width.toFloat(), height.toFloat())) postInvalidateOnAnimation(); return }
             val s = source ?: return
-            if (rest >= 1f) {
+            val still = HomeActivity.current?.deskStill == true && c.isHardwareAccelerated
+            if (rest >= 1f && !still) {
+                forgetDesk()
                 s.draw(c)
+                HomeActivity.current?.drawApart(c)
                 cover?.let { uncoverApp(c, it) }
+                if (dry) drawDry(c)
                 first?.let { first = null; it() }
                 return
             }
             if (rest > 0f) {
-                c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * rest).toInt())
-                s.draw(c)
-                c.restore()
+                if (still) {
+                    // Con la ventana en el dedo no cambia: se guarda una vez como imagen y encima solo se mueve ella; al irse, solo cambia
+                    // su transparencia. Antes la GPU lo dibujaba entero en cada cuadro, y en una capa nueva mientras se desvanecía.
+                    if (!desk.hasDisplayList() || desk.width != width || desk.height != height) {
+                        desk.setPosition(0, 0, width, height)
+                        val r = desk.beginRecording(width, height)
+                        try { s.draw(r) } finally { desk.endRecording() }
+                    }
+                    desk.alpha = rest.coerceAtMost(1f)
+                    c.drawRenderNode(desk)
+                } else {
+                    forgetDesk()
+                    c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * rest).toInt())
+                    s.draw(c)
+                    c.restore()
+                }
             }
             HomeActivity.current?.drawApart(c)
         }
+
+        /** El escritorio, quieto, detrás de la ventana que lleva el dedo. */
+        private val desk = android.graphics.RenderNode("hg-desk-still").apply { setUseCompositingLayer(true, null) }
+        /** Ocupa lo que una pantalla: no se guarda más de lo que dura. */
+        fun forgetDesk() { if (desk.hasDisplayList()) desk.discardDisplayList() }
 
         /** Abriendo una app desde este escritorio; [born], desde cuándo; [first], al dibujarse por primera vez. */
         var cover: HomeActivity? = null
@@ -1008,6 +1034,22 @@ class RecentsGesture : AccessibilityService() {
         private val strip = android.graphics.Rect()
         private val edge = android.graphics.Path()
         private val erase = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { blendMode = android.graphics.BlendMode.DST_OUT }
+        /** Nadie la ve: solo prepara lo que se usa al abrir una app. */
+        var dry = false
+        private fun drawDry(c: Canvas) {
+            val w = width.toFloat(); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            hole.set(w * 0.2f, w * 0.2f, w * 0.7f, w * 0.9f)
+            p.shader = android.graphics.LinearGradient(0f, hole.top, 0f, hole.bottom, -1, 0xFFCCCCCC.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            for (a in intArrayOf(255, 128)) { p.alpha = a; c.drawRoundRect(hole, 60f, 60f, p) }
+            p.shader = null; p.color = 0xFF888888.toInt()
+            for (a in intArrayOf(255, 128)) { p.alpha = a; c.drawRoundRect(hole, 60f, 60f, p) }
+            try {
+                val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.HARDWARE, false)
+                c.save(); edge.rewind(); edge.addRoundRect(hole, 60f, 60f, android.graphics.Path.Direction.CW); c.clipOutPath(edge)
+                strip.set(0, 0, 16, 16); onto.set(0f, 0f, w, w); c.drawBitmap(b, strip, onto, barPaint); c.restore()
+            } catch (_: Throwable) { }
+            erase.alpha = 128; c.drawRoundRect(hole, 60f, 60f, erase); c.drawPaint(erase)
+        }
         private fun uncoverApp(c: Canvas, home: HomeActivity) {
             val a = home.windowHole(hole)
             // Esta ventana va por encima de la barra de estado. Mientras llega su imagen se dejan ver sus iconos de verdad; después, la imagen,
@@ -1100,6 +1142,21 @@ class RecentsGesture : AccessibilityService() {
         } catch (_: Throwable) { }
     }
 
+    /**
+     * La primera app que se abría tras arrancar el launcher esperaba a que la GPU preparase el dibujo de esta ventana (medido: 98 ms con
+     * todo parado) y luego crecía de golpe. Se hace antes, con el escritorio quieto y en una ventana del todo transparente.
+     */
+    private fun warmStage(home: HomeActivity): Boolean {
+        if (stage != null || idle != null || tracker != null || covering) return false
+        val v = Stage(this)
+        v.dry = true; v.source = home.homeRoot
+        val p = params(MATCH_PARENT, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        p.title = "Hwalux escenario"; p.alpha = 0f
+        try { wm.addView(v, p) } catch (_: Throwable) { return false }
+        main.postDelayed({ v.source = null; try { wm.removeViewImmediate(v) } catch (_: Throwable) { } }, 300L)
+        return true
+    }
+
     /** Ya al bajar el dedo, vacío: crear una ventana cuesta más de un cuadro. */
     private fun openStage() {
         if (stage != null || HomeActivity.current == null) return
@@ -1115,6 +1172,7 @@ class RecentsGesture : AccessibilityService() {
         val s = stage ?: return
         stage = null
         fade?.cancel()
+        s.forgetDesk()
         s.source = null; s.swipe = null; s.rest = 1f; s.cover = null; s.first = null; s.bar = null; s.roll(false)
         dropIdle.run()
         idle = s; s.postDelayed(dropIdle, IDLE_MS)
@@ -1278,6 +1336,9 @@ class RecentsGesture : AccessibilityService() {
         /** Abre las recientes, si el servicio está encendido. */
         fun openRecents(): Boolean = instance?.let { (it.stage == null || it.homeLeaving) && it.performGlobalAction(GLOBAL_ACTION_RECENTS) } ?: false
 
+        /** Prepara el escenario antes de que haga falta; false si ahora no se puede. */
+        fun warm(home: HomeActivity): Boolean = instance?.warmStage(home) ?: false
+
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
         fun cover(home: HomeActivity, ready: Runnable): Boolean = instance?.coverOpen(home, ready) ?: false
         /** La ventana ya llena la pantalla, o se canceló. */
@@ -1285,6 +1346,15 @@ class RecentsGesture : AccessibilityService() {
 
         /** El escritorio se ha movido: el escenario, si está, lo refleja. */
         fun frame() { instance?.stage?.let { if (it.source != null) it.invalidate() } }
+
+        /** Lo último que se abrió es de esta app: con el teléfono bloqueado, no hay una alarma ni una cámara delante. */
+        val ownInFront: Boolean get() = instance?.let { it.front == null || it.front == it.packageName } ?: false
+
+        /** Se va a las recientes desde el escritorio, o ya están debajo del escenario. */
+        val homeAway: Boolean get() = instance?.let { it.homeLeaving || it.homeBehind } ?: false
+
+        /** El escenario tapa la pantalla con el escritorio entero. */
+        val onTop: Boolean get() = instance?.stage?.let { it.source != null && it.rest >= 1f && it.isAttachedToWindow } ?: false
 
         /** El escritorio ya se dibuja en su sitio: el escenario sobra. */
         fun homeDrawn() {

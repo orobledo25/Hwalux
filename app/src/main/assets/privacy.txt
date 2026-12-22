@@ -20,6 +20,10 @@ The app sees which apps can be opened, because that is what it shows on the home
 # Wallpaper photo and backups
 If you choose a photo, a copy is kept inside the app and the part you frame is also set as the phone's wallpaper. Backups are files you create yourself and are saved wherever you choose. Neither is sent to anyone. If you turn on depth for the lock screen clock (only in the edition installed from the file), the person in the photo is cut out on the phone itself, offline; the photo doesn't leave it either.
 
+# Calendar and notes
+Showing your events in the calendar widget is optional and asks for permission. They are read on the phone to show them, and are neither stored nor sent.
+The notes you write in Hwalux are kept only on your phone and are not sent to anyone. If you make a backup, they go inside that file, unencrypted: keep it somewhere you trust.
+
 # Widgets from other apps
 Widgets you add belong to their apps and follow those apps' own privacy policies.
 

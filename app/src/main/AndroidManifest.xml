@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Solo para el widget de calendario y solo si la persona lo permite: los eventos no salen del teléfono. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- Visibilidad de paquetes: el launcher necesita ver las apps lanzables. -->
     <queries>
@@ -168,6 +170,24 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/weather_widget" />
+        </receiver>
+        <receiver android:name=".CalendarWidget" android:exported="true" android:label="@string/calendar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_widget" />
+        </receiver>
+        <receiver android:name=".MusicWidget" android:exported="true" android:label="@string/music_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/music_widget" />
+        </receiver>
+        <receiver android:name=".NotesWidget" android:exported="true" android:label="@string/notes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/notes_widget" />
         </receiver>
         <receiver android:name=".ClockWidget" android:exported="true" android:label="@string/clock_label">
             <intent-filter>

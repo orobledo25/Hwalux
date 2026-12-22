@@ -21,6 +21,10 @@ La app ve qué aplicaciones se pueden abrir, porque es lo que muestra en el escr
 ## Foto de fondo y copias de seguridad
 Si eliges una foto, se guarda una copia dentro de la app y la parte que encuadras se pone también como fondo del teléfono. Las copias de seguridad son archivos que creas tú y se guardan donde tú digas. Ninguna de las dos cosas se envía a nadie. Si enciendes la profundidad del reloj del bloqueo (solo en la edición que se instala desde el archivo), la persona de la foto se recorta en el propio teléfono, sin internet; la foto tampoco sale de él.
 
+## Calendario y notas
+Ver tus eventos en el widget de calendario es opcional y pide permiso. Se leen en el teléfono para enseñarlos y no se guardan ni se envían.
+Las notas que escribes en Hwalux se guardan solo en tu teléfono y no se envían a nadie. Si creas una copia de seguridad, van dentro de ese archivo, sin cifrar: guárdalo en un sitio de confianza.
+
 ## Widgets de otras aplicaciones
 Los widgets que añadas pertenecen a sus aplicaciones y siguen sus propias políticas de privacidad.
 

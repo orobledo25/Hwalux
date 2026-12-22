@@ -135,7 +135,7 @@ class IconReader(private val ctx: Context, infos: List<ResolveInfo>) {
             ?: ctx.getDrawable(HomeModel.phoneIconRes(ctx)) ?: ri.loadIcon(pm)
     } else ri.loadIcon(pm)
 
-    fun read(ri: ResolveInfo, source: Int): Drawable = when (source) {
+    fun read(ri: ResolveInfo, source: Int): Drawable = OwnIcons.load(ctx, ri.activityInfo) ?: when (source) {
         IconVault.SAVED -> IconVault.load(ctx, ri.activityInfo) ?: themed(ri)
         IconVault.ORIGINAL -> if (isDialer(ri)) ctx.getDrawable(HomeModel.phoneIconRes(ctx)) ?: ri.loadIcon(pm) else IconVault.original(ctx, ri.activityInfo) ?: ri.loadIcon(pm)
         else -> themed(ri)

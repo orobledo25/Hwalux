@@ -327,7 +327,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         // (Estando delante, Android pausa la actividad justo antes de llamar aquí: cuenta si llegó a pararse.)
         if (launchedApp || away || RecentsGesture.browsing) return
         if (lockAway.on) { lockAway.leave(); return }
-        endNaming(); addSheet?.close()
+        endNaming(); addSheet?.close(); notesSheet?.close()
         val menu = home.isMenuOpen
         if (menu) home.dismissMenu()
         when {
@@ -372,6 +372,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
         home.hold(pkg, shot, m.allApps)
         if (drawer.isOpen) drawer.launching = home.windowApp
+        setApart(true)
         return root
     }
     fun dragApp(dx: Float, up: Float) = home.dragHeld(dx, up)
@@ -382,6 +383,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun cardApp(centered: Boolean, response: Float = 0.36f) = home.toCard(centered, response)
     fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate() }
     fun drawApart(c: android.graphics.Canvas) = home.drawApart(c)
+    val deskStill: Boolean get() = home.deskStill
     /** Hacia las recientes desde el escritorio: lo que dibuja el escenario mientras llegan, y cuánto se aleja el escritorio. */
     val homeRoot: View get() = root
     fun windowHole(out: RectF) = home.windowHole(out)
@@ -488,7 +490,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     /** Forma y origen de los iconos con los que se cargó el escritorio. */
     private var iconShape = ""
-    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}"
+    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}${OwnIcons.look(this)}"
 
     /** Barras del sistema: 0 integradas (transparentes), 1 translúcidas (bandera de EMUI), 2 del sistema. */
     private fun applySystemBars() {
@@ -513,12 +515,22 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (!home.isIdle || drawer.isOpen) { home.postDelayed(this, 700); return }
             warmed = true
             home.warmUp(); drawer.prewarm()
+            home.postDelayed(warmStage, 600)
+        }
+    }
+    /** Lo mismo con la ventana en la que crecen las apps; el servicio puede tardar algo más en estar. */
+    private val warmStage: Runnable = object : Runnable {
+        override fun run() {
+            if (!resumedNow || stageWarm) return
+            if (!home.isIdle || drawer.isOpen || !hasWindowFocus()) { home.postDelayed(this, 700); return }
+            stageWarm = RecentsGesture.warm(this@HomeActivity)
         }
     }
 
     override fun onResume() {
         super.onResume()
         home.removeCallbacks(warmUp); if (!warmed) home.postDelayed(warmUp, 700)
+        home.removeCallbacks(warmStage); if (warmed && !stageWarm) home.postDelayed(warmStage, 1300)
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
         home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
         home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
@@ -624,6 +636,29 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
                 home.viewTreeObserver.registerFrameCommitCallback { home.post { RecentsGesture.homeDrawn() } }
+                waitUnder()
+                return true
+            }
+        })
+    }
+
+    /**
+     * El gesto sigue encima un poco más (ver OVERLAP_MS) y lo tapa todo: pintar también aquí era hacer dos escritorios por cuadro
+     * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
+     */
+    private fun waitUnder() {
+        val until = SystemClock.uptimeMillis() + UNDER_MS
+        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && SystemClock.uptimeMillis() < until }
+    }
+
+    /** Hacia las recientes desde aquí: el escenario ya enseña el escritorio alejándose, y esta ventana lo repetía debajo en cada cuadro. */
+    fun waitForRecents() = waitWhile { RecentsGesture.homeAway && RecentsGesture.onTop }
+
+    private fun waitWhile(hidden: () -> Boolean) {
+        home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (hidden()) return false
+                home.viewTreeObserver.removeOnPreDrawListener(this)
                 return true
             }
         })
@@ -702,8 +737,20 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Los eventos para el widget de calendario. Si ya se negó del todo, Android no vuelve a preguntar: se abren los permisos de la app. */
+    fun askCalendar() {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val what = android.Manifest.permission.READ_CALENDAR
+        if (sp.getBoolean("cal_asked", false) && !shouldShowRequestPermissionRationale(what)) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } catch (_: Throwable) { }
+            return
+        }
+        requestPermissions(arrayOf(what), REQ_CAL)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Cerrar la pregunta sin contestar no cuenta como un no.
+        if (requestCode == REQ_CAL && grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("cal_asked", true).apply()
         if (requestCode == REQ_LOC) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
@@ -715,6 +762,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Cuándo se salió del escritorio por última vez. */
     private var leftAt = 0L
     private val TAKE_OVER_MS = 60L
+    /** Menos que OVERLAP_MS: el resto es lo que tiene esta ventana para ponerse al día antes de verse. */
+    private val UNDER_MS = 150L
     private val DRAWER_KEEP_MS = 10 * 60 * 1000L
 
     // ---------------- Apps abiertas desde un widget ----------------
@@ -861,6 +910,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         // Pulsar Inicio en el propio escritorio también quita y devuelve el mando, pero pasando por aquí, a veces en el mismo milisegundo.
         home.removeCallbacks(relight); underAt = 0L
         resumedNow = false; leftAt = SystemClock.uptimeMillis()
+        notesSheet?.keep()
         lockAway.paused()
         endNaming()
         home.removeCallbacks(neverOpened); home.removeCallbacks(unstick); home.removeCallbacks(uncover)
@@ -875,7 +925,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     override fun onDestroy() {
-        addSheet?.close()
+        addSheet?.close(); notesSheet?.close()
         try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
         try { getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(pinWatch) } catch (_: Throwable) { }
         try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
@@ -1491,8 +1541,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             toast(L("Añadido a la pila: desliza arriba o abajo sobre el widget", "Added to the stack: swipe up or down on the widget"))
             return
         }
-        // El reloj se puede elegir en 4 × 2 o en 4 × 1, y la batería en 2 × 2 o en 2 × 1.
-        val (sx, sy) = pickedSpan?.takeIf { info.provider.className == ClockWidget::class.java.name || info.provider.className == BatteryWidget::class.java.name } ?: spansFor(info)
+        // Los nuestros se pueden elegir en varios tamaños.
+        val (sx, sy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className).isNotEmpty() } ?: spansFor(info)
         pickedSpan = null
         val w = m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
         pendingWidgetId = -1; pendingProvider = null
@@ -1541,6 +1591,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     override fun dismissMenus() {
         home.dismissMenu()
+    }
+
+    // ---------------- Notas ----------------
+
+    private var notesSheet: NotesSheet? = null
+    /** La nota [id], o una nueva. */
+    fun openNotes(id: Long?) {
+        if (notesSheet != null || !resumedNow) return
+        home.paused = true
+        val s = NotesSheet(this) { notesSheet = null; home.paused = !resumedNow; home.invalidate() }
+        notesSheet = s
+        s.show(id?.let { Notes.get(this, it) })
     }
 
     private var addSheet: AppPickerSheet? = null
@@ -1598,6 +1660,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         private var lastPage = 0
         /** Los efectos ya se prepararon: basta una vez mientras el launcher siga vivo. */
         private var warmed = false
+        private var stageWarm = false
         /** Apps de muestra para Ajustes: las sueltas del escritorio y, detrás, el resto. */
         fun sampleApps(n: Int): List<AppInfo> {
             val m = cachedModel ?: return emptyList()
@@ -1607,6 +1670,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         private const val REQ_CONFIG = 42
         private const val REQ_RECONFIG = 43
         private const val REQ_LOC = 44
+        private const val REQ_CAL = 45
         private const val REQ_PHOTO = 45
         private const val REQ_FRAME = 46
     }

@@ -282,8 +282,8 @@ class ClockView(ctx: Context) : LiveView(ctx) {
         } catch (_: Throwable) { }
     }
 
-    // El color del fondo se ve a través de las cifras: siguen el ritmo del escritorio.
-    override val ambient: Boolean get() = true
+    // El color del fondo se ve a través de las cifras: siguen el ritmo del escritorio, sin marcarlo. Como [ambient] lo tenían a 60 sin parar.
+    override val rides: Boolean get() = true
     override fun step(dt: Float) = false
 
     fun shape() = face.shape()

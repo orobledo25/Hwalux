@@ -25,7 +25,7 @@
 - Immersive light wallpaper with nine palettes, or your own photo.
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
-- Clock, weather, battery and "living glass" widgets.
+- Clock, weather, calendar, music, notes, battery and "living glass" widgets.
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)
@@ -121,8 +121,9 @@ They are all optional, and you grant them yourself.
 | Permission | What it is for |
 |---|---|
 | Accessibility service | Drawing the swipe-up gesture, double tap to lock, the lock screen clock and the music capsule. It does not read text or what you type |
-| Notification access | Badges on the icons, and notifications and music on the lock screen |
+| Notification access | Badges on the icons, notifications and music on the lock screen, and the music widget |
 | Approximate location | Weather in your area. You can also pick a city by hand |
+| Calendar | Optional: shows your events in the calendar widget. They are only read on the phone and never leave it |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.
 

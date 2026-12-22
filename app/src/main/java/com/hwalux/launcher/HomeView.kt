@@ -488,6 +488,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         held = false; forgetShot(); fromFull()
         stepOpen(0f)
         launchAnim = a
+        a.gentle = true
         a.start(whole, speed)
     }
 
@@ -893,7 +894,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** La ventana se dibuja aparte, encima del escritorio que se desvanece ([drawApart]). */
     var apart = false
         set(v) { if (field != v) { field = v; invalidate() } }
-    fun drawApart(c: Canvas) { if (held && launchProgress >= 0f) drawWindow(c) }
+    /** El escritorio no cambia: solo se mueve la ventana, que va aparte. Al volver al inicio sí, porque crece hasta su sitio. */
+    val deskStill: Boolean get() = apart && held && !closing && !settling && !rectsSettling
+    fun drawApart(c: Canvas) { if (apart && held && launchProgress >= 0f) drawWindow(c) }
 
     /**
      * Se paró el dedo a medio camino: la ventana va al sitio exacto que tendrá su tarjeta en la vista de recientes.
@@ -2735,7 +2738,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     )
 
     private fun somethingMovesAbove(): Boolean = waveAnim?.isRunning != true &&
-        (riseAnim?.isRunning == true || covered || folderAnim?.isRunning == true || folderScrollAnim.isRunning || dragFolderH && touching || panelApp != null || panelSettling ||
+        // Con el dedo llevando la ventana de una app, o alejando el escritorio hacia las recientes, se grababa entero en cada cuadro
+        // sin que cambiara nada (medido: 3,6 ms del hilo principal por cuadro; sin grabarlo, 1,8).
+        ((held || lift > 0f) && !settling || riseAnim?.isRunning == true || covered || folderAnim?.isRunning == true || folderScrollAnim.isRunning || dragFolderH && touching || panelApp != null || panelSettling ||
             menuAnim?.isRunning == true || menuFx || closeAnim?.isRunning == true || launchAnim?.isRunning == true || dissolves.isNotEmpty() && glow == 0f && !touching && (hole == null || openFolder != null)) &&
             !isDragging && resizing == null && stackSwipe == null && !rectsSettling && !scrollAnim.isRunning && !(dragH && touching)
 

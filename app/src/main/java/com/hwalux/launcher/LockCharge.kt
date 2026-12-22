@@ -35,7 +35,7 @@ internal class LockCharge(ctx: Context, private val d: Float) : View(ctx) {
     private val turn = FloatArray(4)
     private fun text(weight: Int, size: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = size * d; typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
     private val big = text(300, 62f); private val unit = text(300, 28f); private val small = text(400, 15f).apply { textAlign = Paint.Align.CENTER }
-    private var now = Battery.Now(0, false, "")
+    private var now = Battery.Now(0, false, false, 0, -1L, 0f, 0f, "")
     private var from = 0L
     private var last = 0L
     private val phase = FloatArray(4)

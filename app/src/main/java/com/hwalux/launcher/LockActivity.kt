@@ -36,8 +36,8 @@ import kotlin.math.min
 
 /**
  * Experimental. El reloj de cristal a toda la pantalla, delante del bloqueo de Huawei. No sustituye nada: el PIN, la huella
- * y la cara siguen siendo los del sistema, que está justo detrás. Deslizar hacia arriba pide desbloquear; mantener
- * pulsado la aparta y deja ver el bloqueo de siempre. Si fallara, al cerrarse queda el bloqueo normal.
+ * y la cara siguen siendo los del sistema, que está justo detrás. Deslizar hacia arriba pide desbloquear. Mantener pulsado la
+ * apartaba, y al coger el teléfono se hacía sin querer: ya no. Si fallara, al cerrarse queda el bloqueo normal.
  */
 class LockActivity : Activity() {
     private lateinit var view: LockView
@@ -68,7 +68,7 @@ class LockActivity : Activity() {
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val fast = FastRoll(this)
-        view = LockView(this, fast, false, ::ask, ::leave) { n -> after = n; ask() }
+        view = LockView(this, fast, false, ::ask, null) { n -> after = n; ask() }
         // Al salir de la cámara se vuelve aquí, no al bloqueo del teléfono: esta pantalla se queda debajo.
         view.onCamera = { camera() }
         sheet = FrameLayout(this).apply { addView(view); addView(fast); addView(night) }
@@ -194,18 +194,19 @@ class LockActivity : Activity() {
         // Primero la pantalla de la llamada, mientras esta aún es la de delante; luego se va sin animación.
         show(full)
         after = null; opening = null; fade.cancel()
+        ended = true
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 
-    override fun onResume() { super.onResume(); fore = true; touched = false; view.hand = flyWanted(); val back = camAway; camAway = false; seenAt = SystemClock.uptimeMillis(); slept = false; watchDrawn(); hideBar(); LockMusic.listener = Runnable { view.noticed() }; LockMusic.start(this); view.wake(); view.removeCallbacks(check); check.run()
+    override fun onResume() { super.onResume(); fore = true; touched = false; asking = false; val hid = covered; covered = false; view.hand = flyWanted(); val back = camAway; camAway = false; seenAt = SystemClock.uptimeMillis(); slept = false; watchDrawn(); hideBar(); LockMusic.listener = Runnable { view.noticed() }; LockMusic.start(this); view.wake(); view.removeCallbacks(check); check.run()
         Badges.ensureConnected(this); LockNotices.listener = Runnable { view.noticed() }; LockNotices.refresh()
         try { audio.addOnModeChangedListener(mainExecutor, modeWatch) } catch (_: Throwable) { }
         // Al colgar, la pantalla de la llamada puede irse un instante antes de que el teléfono la dé por terminada.
         val called = callAway; view.removeCallbacks(uncalled)
         if (inCall()) { callAway = true; view.postDelayed(uncalled, if (called) 900L else 300L) } else callAway = false
-        if (called && !back) view.instant()
+        if ((called || hid) && !back) view.instant()
         // De vuelta de la cámara: ya estaba a la vista, sin volver a nacer; la imagen de encima se va cuando esto ya se ve.
         if (back) { view.instant(); view.viewTreeObserver.registerFrameCommitCallback { view.post { RecentsGesture.cameraClosed() } } } else RecentsGesture.cameraClosed() }
     override fun onPause() { fore = false; disarm(); try { audio.removeOnModeChangedListener(modeWatch) } catch (_: Throwable) { }; edge(false); LockNotices.listener = null; LockMusic.listener = null; LockMusic.stop(); view.rest(); view.removeCallbacks(check); super.onPause() }
@@ -213,7 +214,18 @@ class LockActivity : Activity() {
     override fun onStop() { super.onStop()
         // Ya se apagó: a la vuelta se ve el reloj, sin el negro.
         if (dark && !power.isInteractive) { dark = false; night.removeCallbacks(darkLock); night.removeCallbacks(darkStuck); night.alpha = 0f }
-        seenAt = 0L; drawn = false; slept = !power.isInteractive; if (slept) opening = null; if (parting || due) end() else if (!slept && !camAway && !callAway) leave() }
+        seenAt = 0L; drawn = false; slept = !power.isInteractive; if (slept) { opening = null; asking = false }; if (parting || due) end() else if (isFinishing) { if (!ended && !slept && !camAway && !callAway && keyguard.isKeyguardLocked) hidden() } else if (!slept && !camAway && !callAway) { if (keyguard.isKeyguardLocked) hidden() else leave() } }
+    /** Otra pantalla la tapa con el teléfono aún bloqueado. */
+    private var covered = false
+    /** Se pidió desbloquear: lo que hay delante es el PIN. */
+    private var asking = false
+    /** Se cerró por su cuenta, no porque la quitara el sistema. */
+    private var ended = false
+    /**
+     * Antes se cerraba, y el bloqueo de Huawei se quedaba a la vista hasta desbloquear. Ahora espera debajo: si es una alarma o la cámara,
+     * reaparece sola al cerrarse; si no hay ninguna app delante, vuelve ella (ver [comeBack]).
+     */
+    private fun hidden() { covered = true; if (!asking) comeBackSoon(applicationContext) }
     /** Se abrió la cámara desde aquí. */
     private var camAway = false
     /**
@@ -233,7 +245,7 @@ class LockActivity : Activity() {
         } catch (_: Throwable) { RecentsGesture.cameraOpened(null); LockKeys.camera(this) }
     }
     /** Desde la cámara se desbloqueó (para ver la galería): ya no hace falta, y no se enseña ni un momento. */
-    override fun onStart() { super.onStart(); if ((camAway || callAway) && !keyguard.isKeyguardLocked) { sheet.alpha = 0f; RecentsGesture.cameraClosed(); end() } }
+    override fun onStart() { super.onStart(); if ((camAway || callAway || covered) && !keyguard.isKeyguardLocked) { sheet.alpha = 0f; RecentsGesture.cameraClosed(); end() } }
 
     /** Se detuvo al apagarse la pantalla, no porque otra la tapara. */
     private var slept = false
@@ -262,10 +274,11 @@ class LockActivity : Activity() {
 
     /** El aviso que se tocó: se abre al terminar de desbloquear. */
     private var after: LockAlert? = null
-    private fun still() { after = null; view.settle() }
+    private fun still() { after = null; view.settle(); asking = false; if (covered) hidden() }
 
     private fun ask() {
         if (!keyguard.isKeyguardLocked) { leave(); return }
+        asking = true
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = leave()
             override fun onDismissCancelled() = still()
@@ -344,6 +357,7 @@ class LockActivity : Activity() {
     private fun end() {
         if (isFinishing) return
         openNotice()
+        ended = true
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
@@ -390,7 +404,7 @@ class LockActivity : Activity() {
          */
         fun backFromCamera(ctx: Context): Boolean {
             val a = showing ?: return false
-            if (!a.camAway || a.isFinishing || !a.keyguard.isKeyguardLocked) return false
+            if (!a.camAway && !a.covered || a.isFinishing || !a.keyguard.isKeyguardLocked) return false
             return try {
                 ctx.startActivity(Intent(ctx, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_USER_ACTION))
                 true
@@ -428,6 +442,22 @@ class LockActivity : Activity() {
             n.open?.send(ctx, 0, null, null, null, null, o.toBundle()); LockNotices.opened(n)
         } catch (_: Throwable) { }
 
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+        private var cameBack = false
+        /** Se apagó la pantalla: otra oportunidad. */
+        fun dimmed() { cameBack = false; main.removeCallbacksAndMessages(null) }
+        /** Desde fuera de la pantalla: al ir a Inicio con el teléfono bloqueado, el sistema no la tapa, la elimina. */
+        private fun comeBackSoon(ctx: Context) { main.removeCallbacksAndMessages(null); main.postDelayed({ comeBack(ctx) }, 250L) }
+        /** Una vez por encendido, para no pelearse con el sistema (su PIN tras varias huellas fallidas, por ejemplo). */
+        private fun comeBack(ctx: Context) {
+            val a = showing
+            if (cameBack || parting || a != null && (a.fore || a.asking)) return
+            if (!ctx.getSystemService(PowerManager::class.java).isInteractive || !ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+            if (ringing || !RecentsGesture.ownInFront) return
+            cameBack = true
+            open(ctx)
+        }
+
         /** Al apagarse la pantalla, para que ya esté cuando se encienda. Solo con un bloqueo de verdad y sin una llamada. */
         fun open(service: Context) {
             if (!wanted(service)) return
@@ -447,7 +477,7 @@ class LockActivity : Activity() {
 }
 
 /** La luz de Hwalux con la hora grande. [editing]: es la muestra del editor, que no se desliza ni enseña la ayuda. */
-internal class LockView(ctx: Context, private val fast: FastRoll, private val editing: Boolean, private val onUp: () -> Unit, private val onHold: () -> Unit, private val onNotice: (LockAlert) -> Unit = {}) : android.widget.FrameLayout(ctx) {
+internal class LockView(ctx: Context, private val fast: FastRoll, private val editing: Boolean, private val onUp: () -> Unit, private val onHold: (() -> Unit)?, private val onNotice: (LockAlert) -> Unit = {}) : android.widget.FrameLayout(ctx) {
     private val d = resources.displayMetrics.density
     private val dark = Prefs.isDark(ctx) || Wallpaper.lockDeep(ctx)
     private val palette = Palettes.index(ctx)
@@ -654,7 +684,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     private var sideways = false
     private var asked = false
     private var speed: VelocityTracker? = null
-    private val hold = Runnable { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHold() }
+    private val hold = Runnable { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHold?.invoke() }
 
     private val calm = object : Runnable {
         // Con la animación de carga a la vista, los 120 Hz siguen aunque lo que los pidió (un aviso, el reloj al salir) ya haya acabado.
@@ -1116,7 +1146,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
                 if (part != MusicCard.NONE) music.press(part, true)
                 else if (cards.held == null && !under) cards.held = cards.at(e.x, e.y)
                 speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }
-                if (!editing && (part == MusicCard.NONE || part == MusicCard.COVER || part == MusicCard.TITLE)) postDelayed(hold, 900L)
+                if (!editing && onHold != null && (part == MusicCard.NONE || part == MusicCard.COVER || part == MusicCard.TITLE)) postDelayed(hold, 900L)
                 quick(4000L)
             }
             MotionEvent.ACTION_MOVE -> {
