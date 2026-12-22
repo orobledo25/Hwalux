@@ -242,8 +242,21 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             else -> emptyList()
         }
 
-        /** Muestra para el selector: el mismo dibujo, sobre una luz de ejemplo. */
-        /** [sx] × [sy]: en celdas. */
+        /** Un widget con datos de ejemplo ya puestos, como imagen de [w] × [h] encogida [k] veces. Puede hacerse fuera del hilo principal. */
+        internal fun shot(v: LiveView, w: Int, h: Int, k: Float, corner: Float): Bitmap? = try {
+            v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+            val light = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(0xFF7C9BFF.toInt(), 0xFFA9A2FF.toInt(), 0xFF7FCBE6.toInt()), null, Shader.TileMode.CLAMP)
+            v.feed(light, 0f, 0f, 0f, 0f, corner)
+            val pw = max(1, (w * k).toInt()); val ph = max(1, (h * k).toInt())
+            val pic = Picture(); val c = pic.beginRecording(pw, ph)
+            c.scale(pw / w.toFloat(), ph / h.toFloat())
+            c.clipPath(Path().apply { addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), corner, corner, Path.Direction.CW) })
+            v.paint(c, light)
+            pic.endRecording()
+            Bitmap.createBitmap(pic, pw, ph, Bitmap.Config.HARDWARE)
+        } catch (t: Throwable) { Log.e("Hwalux", "Imagen de widget", t); null }
+
+        /** Muestra para el selector: el mismo dibujo, sobre una luz de ejemplo. [sx] × [sy]: en celdas. */
         fun preview(ctx: Context, provider: String, sx: Int, sy: Int): Drawable? = try {
             val v = of(ctx, provider)!!
             val h = (74 * sy.coerceIn(1, 4) * ctx.resources.displayMetrics.density).toInt()
@@ -299,6 +312,9 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
     private val changes = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = refresh(i) }
 
     init { setOnClickListener { try { context.startActivity(Battery.settings()) } catch (_: Throwable) { } } }
+
+    /** Para la bienvenida. */
+    internal fun sample(n: Battery.Now) { now = n; level = n.level / 100f }
 
     fun refresh(i: Intent?) {
         val n = Battery.read(context, i)

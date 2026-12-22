@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -214,7 +215,7 @@ object Tour {
     val ALL = listOf(
         Scene(HELLO, "Hwalux", L("Launcher inmersivo hecho con amor", "Immersive launcher made with love"), 3.4f),
         Scene(GLASS, L("Cristal que reacciona", "Glass that reacts"), L("Carpetas, dock y widgets dejan ver el fondo y siguen la luz al inclinar el teléfono", "Folders, dock and widgets let the wallpaper show through and follow the light as you tilt the phone"), 5.6f),
-        Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Hora, clima y batería en el mismo cristal, al tamaño que quieras", "Time, weather and battery in the same glass, at any size you like"), 4.8f),
+        Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Clima, calendario, música, batería y notas, al tamaño que quieras", "Weather, calendar, music, battery and notes, at any size you like"), 6.4f),
         Scene(STYLE, L("A tu manera", "Your way"), L("Elige los colores de la luz, una foto tuya, la forma de los iconos y las transiciones", "Choose the light colors, your own photo, the icon shape and the transitions"), 5.4f),
         Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Reloj, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Bloqueo y clima", "Full-screen clock, notifications and music. It starts off: turn it on in Settings → Lock & weather"), 7f),
         Scene(END, L("Hazlo tuyo", "Make it yours"), L("Podrás cambiarlo todo después en Ajustes", "You can change everything later in Settings"), 4f),
@@ -276,8 +277,6 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
     private fun text(size: Float, weight: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * d; color = Color.WHITE; typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
     private val title = text(29f, 700).apply { textAlign = Paint.Align.CENTER }
     private val body = text(16f, 400)
-    private val big = text(40f, 300)
-    private val small = text(15f, 400)
     private var layouts: List<StaticLayout> = emptyList()
     private val box = RectF(); private val clip = Path()
     private val logo = listOf("ic_launcher_bg", "ic_launcher_fg").mapNotNull { val id = resources.getIdentifier(it, "drawable", "com.hwalux.launcher"); if (id != 0) ctx.getDrawable(id) else null }
@@ -323,6 +322,7 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         val wide = w - (64f * d).toInt()
         layouts = scenes.map { StaticLayout.Builder.obtain(it.text, 0, it.text.length, body, max(1, wide)).setAlignment(Layout.Alignment.ALIGN_CENTER).setLineSpacing(0f, 1.2f).build() }
+        if (w > 0 && h > 0) prepare(w, h)
     }
 
     override fun onDraw(c: Canvas) {
@@ -471,7 +471,7 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
                 val r = (if (on) 17f + 4f * smooth(blend) else 17f) * d
                 fill.shader = LinearGradient(x - r, cy - r, x + r, cy + r, tone(col[0]), tone(col[1]), Shader.TileMode.CLAMP); fill.alpha = 255
                 c.drawCircle(x, cy, r, fill); fill.shader = null
-                if (on) { line.strokeWidth = 2.5f * d; line.color = Color.WHITE; line.alpha = (255 * smooth(blend)).toInt(); c.drawCircle(x, cy, r + 5f * d, line) }
+                if (on) { line.strokeWidth = 2.5f * d; line.color = Color.WHITE; line.alpha = (255 * smooth(blend) * k.coerceIn(0f, 1f)).toInt(); c.drawCircle(x, cy, r + 5f * d, line) }
             }
         }
     }
@@ -482,41 +482,62 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         return shapes[i] + (shapes[i + 1] - shapes[i]) * smooth((p - i - 0.55f) / 0.45f)
     }
 
-    private fun widgets(c: Canvas, w: Int, h: Int, back: Shader, tx: Float, ty: Float) {
-        val side = 18f * d; val gap = 14f * d; val half = (w - 2f * side - gap) / 2f
-        val a = pop(0.2f)
-        c.saveLayerAlpha(0f, 0f, w.toFloat(), h * 0.40f, (255 * a.coerceIn(0f, 1f)).toInt())
-        box.set(side, h * 0.09f + (1f - a) * 40f * d, w - side, h * 0.345f + (1f - a) * 40f * d); face.draw(c, box, back, 0f, 0f, tx, ty, true, false, null); c.restore()
+    // ---- Los widgets: son los de verdad, con datos inventados, ya en imagen para que la escena no pierda cuadros. ----
+    private class Shots(val sky: List<Bitmap>, val calendar: Bitmap, val music: Bitmap, val battery: Bitmap, val notes: List<Bitmap>)
+    @Volatile private var shots: Shots? = null
+    private var side = 0f; private var half = 0f
 
-        fun card(s: Float, x: Float, y: Float, cw: Float, ch: Float, inside: (Float) -> Unit) {
-            val k = pop(s); if (k <= 0f) return
-            val z = 0.85f + 0.15f * k
-            c.save(); c.translate(0f, (1f - k) * 50f * d); c.scale(z, z, x + cw / 2f, y + ch / 2f)
-            box.set(x, y, x + cw, y + ch); pane.draw(c, box, 28f * d, back, k.coerceIn(0f, 1f), tx, ty); inside(k.coerceIn(0f, 1f)); c.restore()
+    /** Se preparan durante el saludo, en otro hilo. */
+    private fun prepare(w: Int, h: Int) {
+        // Los cinco, en tres filas y bajo el reloj, también en pantallas anchas o cortas.
+        half = min((w - 36f * d - GAP * d) / 2f, (h * 0.66f - 2f * GAP * d) / 3f); side = (w - 2f * half - GAP * d) / 2f
+        val one = half.toInt(); val two = (2f * half + GAP * d).toInt(); if (one <= 0) return
+        val ctx = context; val round = CORNER * d
+        Thread({
+            try {
+                fun sky(symbol: String, sun: Float, now: Int, hi: Int, lo: Int, next: List<Pair<String, Int>>): Bitmap? {
+                    val at = System.currentTimeMillis()
+                    val v = WeatherView(ctx); v.fixedSun = sun
+                    v.show(Weather.Outlook(Weather.Now(now, symbol), hi, lo, next.mapIndexed { i, n -> Weather.Hour(at + (i + 1) * 3_600_000L, n.second, n.first) }), L("Tu ciudad", "Your city"), "")
+                    return LiveView.shot(v, two, one, SHOT, round)
+                }
+                val list = Notes.sample(); val first = list[0]
+                val ticked = first.with(text = first.text.replaceFirst(Notes.OPEN, Notes.DONE))
+                val skies = listOf(
+                    sky("fair_day", 50f, 24, 27, 15, listOf("fair_day" to 25, "clearsky_day" to 26, "clearsky_day" to 27, "partlycloudy_day" to 25, "fair_day" to 22, "clearsky_night" to 19)),
+                    sky("heavyrain", 30f, 16, 18, 12, listOf("rain" to 16, "rain" to 15, "cloudy" to 15, "cloudy" to 14, "partlycloudy_night" to 13, "clearsky_night" to 12)),
+                    sky("clearsky_night", -30f, 13, 21, 11, listOf("clearsky_night" to 13, "clearsky_night" to 12, "clearsky_night" to 12, "clearsky_night" to 11, "fair_night" to 11, "fair_day" to 13))).map { it ?: return@Thread }
+                shots = Shots(skies,
+                    LiveView.shot(CalendarView(ctx).also { it.sample() }, one, one, SHOT, round) ?: return@Thread,
+                    LiveView.shot(MusicView(ctx).also { it.sample(LockMusic.sample(ctx, L("Tu canción", "Your song"), L("De cualquier app", "From any app"))) }, one, one, SHOT, round) ?: return@Thread,
+                    LiveView.shot(BatteryView(ctx).also { it.sample(Battery.Now(72, false, false, 29, 50_400_000L, 5f, 0f, L("Quedan unas 14 h", "About 14 h left"))) }, one, one, SHOT, round) ?: return@Thread,
+                    listOf(list, listOf(ticked) + list.drop(1)).map { l -> LiveView.shot(NotesView(ctx).also { it.sample(l) }, one, one, SHOT, round) ?: return@Thread })
+            } catch (t: Throwable) { android.util.Log.e("Hwalux", "Widgets de la bienvenida", t) }
+        }, "hwalux-tour").start()
+    }
+
+    private val shotPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    /** Llegan de abajo, uno tras otro; el cielo cambia de tiempo y una casilla se marca sola. */
+    private fun widgets(c: Canvas, w: Int, h: Int, back: Shader, tx: Float, ty: Float) {
+        val top = (h - 3f * half - 2f * GAP * d + 130f * d) / 2f - 134f * d; val a = pop(0.05f)
+        c.saveLayerAlpha(0f, 0f, w.toFloat(), top + 134f * d, (255 * a.coerceIn(0f, 1f)).toInt())
+        box.set(side, top + (1f - a) * 40f * d, w - side, top + 122f * d + (1f - a) * 40f * d); face.draw(c, box, back, 0f, 0f, tx, ty, true, false, null); c.restore()
+        val s = shots ?: return
+        val gap = GAP * d; val row = half + gap; val y0 = (h - 3f * half - 2f * gap + 130f * d) / 2f; val x2 = side + row
+        fun card(at: Float, x: Float, y: Float, cw: Float, pics: List<Bitmap>, show: Float) {
+            val k = pop(at); if (k <= 0f) return
+            val z = 0.85f + 0.15f * k; val i = show.toInt().coerceIn(0, pics.size - 1); val q = show - i
+            c.save(); c.translate(0f, (1f - k) * 50f * d); c.scale(z, z, x + cw / 2f, y + half / 2f)
+            box.set(x, y, x + cw, y + half)
+            shotPaint.alpha = (255 * k.coerceIn(0f, 1f)).toInt(); c.drawBitmap(pics[i], null, box, shotPaint)
+            if (q > 0f && i + 1 < pics.size) { shotPaint.alpha = (255 * q).toInt(); c.drawBitmap(pics[i + 1], null, box, shotPaint) }
+            c.restore()
         }
-        val y1 = h * 0.385f; val y2 = y1 + half + gap
-        card(0.45f, side, y1, half, half) { k ->
-            WeatherIcon.draw(c, "partlycloudy_day", side + half * 0.5f, y1 + half * 0.34f + 3f * d * sin(time * 1.6f), half * 0.42f)
-            big.alpha = (255 * k).toInt(); small.alpha = (190 * k).toInt(); big.textAlign = Paint.Align.CENTER; small.textAlign = Paint.Align.CENTER
-            c.drawText(Weather.degrees(24), side + half / 2f + 5f * d, y1 + half * 0.76f, big); c.drawText(L("Algo nublado", "Partly cloudy"), side + half / 2f, y1 + half * 0.90f, small)
-        }
-        val x2 = side + half + gap
-        card(0.65f, x2, y1, half, half) { k ->
-            val r = half * 0.30f; val cx = x2 + half / 2f; val cy = y1 + half / 2f; val v = 0.82f * smooth((t - 0.8f) / 1.4f)
-            line.strokeWidth = 11f * d; line.color = Color.argb((48 * k).toInt(), 255, 255, 255); c.drawCircle(cx, cy, r, line)
-            line.color = Color.argb((255 * k).toInt(), 0x7C, 0xEB, 0xC6); c.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * v, false, line)
-            small.alpha = (255 * k).toInt(); small.textAlign = Paint.Align.CENTER; small.textSize = 22f * d
-            c.drawText("${(v * 100).toInt()} %", cx, cy + 8f * d, small); small.textSize = 15f * d
-        }
-        card(0.85f, side, y2, w - 2f * side, 128f * d) { k ->
-            val one = (w - 2f * side) / HOURS.size
-            for (i in HOURS.indices) {
-                val x = side + one * (i + 0.5f); val q = smooth((t - 1.1f - 0.09f * i) / 0.45f) * k
-                small.textAlign = Paint.Align.CENTER; small.alpha = (170 * q).toInt(); c.drawText(HOURS[i].first, x, y2 + 30f * d, small)
-                c.save(); c.scale(q.coerceAtLeast(0.01f), q.coerceAtLeast(0.01f), x, y2 + 62f * d); WeatherIcon.draw(c, HOURS[i].second, x, y2 + 62f * d, 36f * d); c.restore()
-                small.alpha = (240 * q).toInt(); c.drawText(HOURS[i].third, x + 2f * d, y2 + 108f * d, small)
-            }
-        }
+        card(0.15f, side, y0, 2f * half + gap, s.sky, smooth((t - 2.2f) / 0.7f) + smooth((t - 4.0f) / 0.7f))
+        card(0.35f, side, y0 + row, half, listOf(s.calendar), 0f)
+        card(0.50f, x2, y0 + row, half, listOf(s.music), 0f)
+        card(0.65f, side, y0 + 2f * row, half, listOf(s.battery), 0f)
+        card(0.80f, x2, y0 + 2f * row, half, s.notes, smooth((t - 3.3f) / 0.22f))
     }
 
     private var downX = 0f; private var downY = 0f; private var downAt = 0L
@@ -544,6 +565,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         private const val FOLDER = 5
         private val CHOICES = intArrayOf(0, 1, 2, 3, 5)
         private val SKY: Weather.Now? = null
-        private val HOURS = listOf(Triple("12", "clearsky_day", Weather.degrees(24)), Triple("14", "partlycloudy_day", Weather.degrees(25)), Triple("16", "cloudy", Weather.degrees(23)), Triple("18", "rain", Weather.degrees(21)), Triple("20", "clearsky_night", Weather.degrees(18)))
+        /** En dp: lo que separa los widgets, sus esquinas y a qué tamaño se guardan, algo más que el del teléfono de muestra. */
+        private const val GAP = 14f
+        private const val CORNER = 28f
+        private const val SHOT = 0.62f
     }
 }

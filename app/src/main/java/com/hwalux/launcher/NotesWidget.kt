@@ -78,6 +78,7 @@ class NotesView(ctx: Context) : LiveView(ctx) {
 
     /** Para el selector: las suyas o, si aún no hay, unas de ejemplo. */
     internal fun sample() { if (notes.isEmpty()) notes = Notes.sample() }
+    internal fun sample(l: List<Notes.Note>) { notes = l }
 
     override fun step(dt: Float) = false
 

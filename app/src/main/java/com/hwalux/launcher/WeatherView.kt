@@ -39,6 +39,9 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         }
     }
 
+    /** En las muestras, la altura del sol la pone quien las hace. */
+    internal var fixedSun: Float? = null
+
     fun show(o: Weather.Outlook?, place: String, note: String) {
         val turned = o?.now?.symbol != data?.now?.symbol
         data = o; this.place = place; this.note = note
@@ -123,7 +126,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val o = data
         val symbol = o?.now?.symbol ?: "clearsky"
         val s = symbol.substringBefore('_')
-        val sun = Weather.sunAt(context, now).let { if (it.isNaN()) (if (symbol.endsWith("_night")) -20f else 40f) else it }
+        val sun = (fixedSun ?: Weather.sunAt(context, now)).let { if (it.isNaN()) (if (symbol.endsWith("_night")) -20f else 40f) else it }
         val force = when { s.startsWith("light") -> 0.4f; s.startsWith("heavy") -> 1f; else -> 0.7f }
         val storm = "thunder" in s; val sleet = "sleet" in s
         val rain = if ("rain" in s || sleet) force * (if (sleet) 0.6f else 1f) else 0f

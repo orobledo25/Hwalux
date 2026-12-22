@@ -113,7 +113,7 @@ class MusicView(ctx: Context) : LiveView(ctx) {
     }
 
     /** Para el selector. */
-    internal fun sample() { val t = LockMusic.track ?: LockMusic.last ?: LockMusic.sample(context); track = t; tone = t.cover?.tone ?: BRAND; tone2 = t.cover?.tone2 ?: BRAND2 }
+    internal fun sample(t: LockTrack = LockMusic.track ?: LockMusic.last ?: LockMusic.sample(context)) { track = t; tone = t.cover?.tone ?: BRAND; tone2 = t.cover?.tone2 ?: BRAND2 }
 
     // ---------------- Cuándo se mueve ----------------
 

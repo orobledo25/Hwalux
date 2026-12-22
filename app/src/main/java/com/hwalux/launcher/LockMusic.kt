@@ -281,11 +281,11 @@ internal object LockMusic {
     fun seek(ms: Long) { val t = track ?: return; now?.transportControls?.seekTo(ms); track = t.with(position = ms); tell() }
 
     /** Para la muestra del editor: una carátula con los colores de Hwalux. */
-    fun sample(ctx: Context): LockTrack {
+    fun sample(ctx: Context, title: String = L("Canción de ejemplo", "Sample song"), artist: String = L("Así se ve lo que suena", "This is how what’s playing looks")): LockTrack {
         val n = 420; val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         p.shader = LinearGradient(0f, 0f, n.toFloat(), n.toFloat(), intArrayOf(0xFF2E5BFF.toInt(), 0xFF8A5CF6.toInt(), 0xFFFF9FD6.toInt()), null, Shader.TileMode.CLAMP); c.drawPaint(p)
         p.shader = RadialGradient(n * 0.34f, n * 0.30f, n * 0.62f, 0xB3FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP); c.drawCircle(n * 0.52f, n * 0.54f, n * 0.30f, p)
-        return LockTrack(L("Canción de ejemplo", "Sample song"), L("Así se ve lo que suena", "This is how what’s playing looks"), cover(ctx, b, null), 214_000L, true, 72_000L, SystemClock.elapsedRealtime(), 1f, true, null)
+        return LockTrack(title, artist, cover(ctx, b, null), 214_000L, true, 72_000L, SystemClock.elapsedRealtime(), 1f, true, null)
     }
 
     private fun cover(ctx: Context, from: Bitmap, old: Cover?): Cover {
