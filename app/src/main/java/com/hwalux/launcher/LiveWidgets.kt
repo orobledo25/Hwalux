@@ -140,10 +140,13 @@ abstract class LiveView(ctx: Context) : View(ctx) {
         protected set
     protected var corner = 22f * d
     private var last = 0L
+    private var tinted = WidgetTint.rev
 
     /** El escritorio se ha vuelto a dibujar: qué hay detrás, dónde está el widget y cómo se inclina el teléfono. */
     fun feed(soft: Shader, x: Float, y: Float, tx: Float, ty: Float, radius: Float, sharp: Shader? = null, veil: Float = 0f) {
         this.sharp = sharp; this.veil = veil
+        // Otra paleta: se rehace como al cambiar entre día y noche.
+        if (tinted != WidgetTint.rev) { tinted = WidgetTint.rev; onConfigurationChanged(resources.configuration) }
         val moved = abs(x - atX) + abs(y - atY) > 0.5f
         val tilted = abs(tx - tiltX) + abs(ty - tiltY) > 0.004f
         val first = this.soft == null
@@ -488,7 +491,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         when {
             now.charging -> { top = 0xFF4BE36A.toInt(); deep = 0xFF06A836.toInt() }
             now.level <= 20 -> { top = 0xFFF5432F.toInt(); deep = 0xFFD81E3C.toInt() }
-            else -> { top = 0xFF5C95FF.toInt(); deep = 0xFF4138EE.toInt() }
+            else -> { val t = WidgetTint.liquid; top = t.a; deep = WidgetTint.blend(t.b, 0xFF000000.toInt(), 0.06f) }
         }
         shader.setFloatUniform("iTop", Color.red(top) / 255f, Color.green(top) / 255f, Color.blue(top) / 255f)
         shader.setFloatUniform("iDeep", Color.red(deep) / 255f, Color.green(deep) / 255f, Color.blue(deep) / 255f)

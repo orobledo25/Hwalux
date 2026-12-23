@@ -132,7 +132,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         set(v) { field = v; sceneRev++ }
     /** Foto de fondo (null = luz inmersiva animada). */
     var photo: android.graphics.Bitmap? = null
-        set(v) { field = v; photoLight = if (v == null) 0f else Wallpaper.lightness(v); invalidate() }
+        set(v) { field = v; photoLight = if (v == null) 0f else Wallpaper.lightness(v); WidgetTint.photo(context, v); sceneRev++; invalidate() }
     private var photoLight = 0f
     /**
      * Texto sobre el fondo: blanco con sombra, también en tema claro. Solo es oscuro si el fondo
@@ -1529,6 +1529,35 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Ancho (dp) a partir del cual una lista se dibuja a su tamaño natural. */
     private val LIST_WIDTH = 188f
 
+    /** Escala de una lista: usan la misma letra a cualquier ancho y en dos celdas cortan los textos, así que se preparan para un ancho cómodo y se dibujan reducidas. */
+    private fun listScale(v: View, w: Int): Float = if (v is SafeWidgetView && v.hasList) (w / (LIST_WIDTH * d)).coerceIn(0.76f, 1f) else 1f
+
+    /** Le da su tamaño y, si cambió, se lo dice al widget. */
+    private fun sizeWidget(id: Int, v: View, w: Int, h: Int, tell: Boolean) {
+        val lp = v.layoutParams
+        if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; v.layoutParams = lp }
+        val key = (w.toLong() shl 32) or h.toLong()
+        if (tell && widgetSizes[id] != key) { widgetSizes[id] = key; host.widgetResized(id, w, h) }
+    }
+
+    /**
+     * La cuadrícula cambió con otra pantalla delante: todo aparece ya en su sitio, sin venir deslizándose desde el de antes. Los widgets se
+     * miden aquí, y no al dibujar, para que el primer cuadro los tenga a su tamaño; también los que esperan en una pila.
+     */
+    fun regrid() {
+        anim.clear()
+        if (width == 0) return
+        computeGeometry()
+        val tr = RectF()
+        for ((id, v) in widgetViews) {
+            val w = widgetItems[id] ?: continue
+            if (v.parent == null) continue
+            targetRect(w, tr)
+            val tw = tr.width().roundToInt(); val k = listScale(v, tw)
+            sizeWidget(id, v, (tw / k).roundToInt(), (tr.height().roundToInt() / k).roundToInt(), true)
+        }
+    }
+
     /** Coloca cada vista de widget sobre su rectángulo (animado) en pantalla. */
     private fun positionWidgets(rects: IdentityHashMap<HomeItem, RectF>, soft: Shader) {
         val m = model
@@ -1553,21 +1582,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             val tr = targetRect(w, RectF())
             val tw = if (w === drag) dragW.roundToInt() else tr.width().roundToInt()
             val th = if (w === drag) dragHt.roundToInt() else tr.height().roundToInt()
-            // Las listas (calendario, notas) usan la misma letra a cualquier ancho y en dos celdas
-            // cortan los textos: se preparan para un ancho cómodo y se dibujan reducidas.
-            val k = if (v is SafeWidgetView && v.hasList) (tw / (LIST_WIDTH * d)).coerceIn(0.76f, 1f) else 1f
+            val k = listScale(v, tw)
             val lw = (tw / k).roundToInt(); val lh = (th / k).roundToInt()
             (v as? SafeWidgetView)?.let { it.contentScale = k; it.onDark = onDark; it.whiteText = !darkInk; it.corner = radiusOf(w, tr); it.edgeToEdge = isSquare(w) && !widgetGlass }
-            val lp = v.layoutParams
-            if (lp.width != lw || lp.height != lh) {
-                lp.width = lw; lp.height = lh
-                v.layoutParams = lp
-            }
-            val key = (lw.toLong() shl 32) or lh.toLong()
-            if (w !== drag && widgetSizes[id] != key) {
-                widgetSizes[id] = key
-                host.widgetResized(id, lw, lh)
-            }
+            sizeWidget(id, v, lw, lh, w !== drag)
             v.translationX = r.left
             v.translationY = r.top
             v.scaleX = r.width() / max(lw.toFloat(), 1f)

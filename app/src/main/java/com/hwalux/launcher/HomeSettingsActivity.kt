@@ -533,6 +533,10 @@ class HomeSettingsActivity : Activity() {
         card(
             ui.row(L("Fondo de cristal del dock", "Glass behind the dock"), L("Desactívalo para dejar solo los iconos", "Turn it off to leave just the icons"), ui.switchView(s.dockGlass) { v -> HomeSettings.putBool(this, "dock_glass", v) }),
             ui.row(L("Fondo de cristal de los widgets", "Glass behind widgets"), L("Tarjeta de cristal detrás de cada widget", "A glass card behind each widget"), ui.switchView(s.widgetGlass) { v -> HomeSettings.putBool(this, "widget_glass", v) }),
+            ui.row(L("Color de los widgets", "Widget color"), L("Relojes, calendario, mapa y batería de Hwalux", "Hwalux clocks, calendar, map and battery"), null).apply { tag = "nodiv" },
+            sized(WidgetTint.picker(this, ui) { }, -1f),
+            spacer(12f),
+            ui.dividerView(),
             ui.row(L("Barra de navegación", "Navigation bar"), L("Integrada: transparente. Si el sistema la pinta blanca, prueba Translúcida", "Integrated: transparent. If the system paints it white, try Translucent"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Integrada", "Integrated"), L("Translúcida", "Translucent"), L("Sistema", "System")), sp.getInt("nav_style", 0).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "nav_style", i) }, -1f),
             *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Ocultar la barra en el escritorio", "Hide the bar on the home screen"), L("Solo se ve dentro de las apps. Necesita el gesto natural desde la barra", "It only shows inside apps. Needs the natural gesture from the bar"), ui.switchView(sp.getBoolean("nav_hide_home", true)) { v -> HomeSettings.putBool(this, "nav_hide_home", v) }))),

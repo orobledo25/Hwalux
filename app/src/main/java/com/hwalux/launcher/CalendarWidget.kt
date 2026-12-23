@@ -179,7 +179,7 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
         paper.edge(c, w, h, corner)
     }
 
-    private fun brand(x0: Float, y0: Float, x1: Float, y1: Float) = LinearGradient(x0, y0, x1, y1, 0xFF4F8BFF.toInt(), 0xFF6B45F5.toInt(), Shader.TileMode.CLAMP)
+    private fun brand(x0: Float, y0: Float, x1: Float, y1: Float) = LinearGradient(x0, y0, x1, y1, paper.deepA, paper.deepB, Shader.TileMode.CLAMP)
 
     private fun put(c: Canvas, p: TextPaint, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, room: Float = 0f) {
         p.textSize = size; p.color = color; p.textAlign = align

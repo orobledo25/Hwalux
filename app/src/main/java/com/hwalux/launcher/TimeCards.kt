@@ -105,7 +105,7 @@ abstract class TimeCard(ctx: Context) : LiveView(ctx) {
     /** El reloj, en un cuadrado de [s] px; [u]: una centésima y media de su lado. */
     protected abstract fun face(c: Canvas, s: Float, u: Float)
 
-    protected fun brand(x0: Float, y0: Float, x1: Float, y1: Float) = LinearGradient(x0, y0, x1, y1, if (paper.night) 0xFF7FB0FF.toInt() else 0xFF4F8BFF.toInt(), if (paper.night) 0xFF9A7CFF.toInt() else 0xFF6B45F5.toInt(), Shader.TileMode.CLAMP)
+    protected fun brand(x0: Float, y0: Float, x1: Float, y1: Float) = LinearGradient(x0, y0, x1, y1, paper.a, paper.b, Shader.TileMode.CLAMP)
     /** Centrado en ([x], [y]). */
     protected fun put(c: Canvas, p: TextPaint, s: String, x: Float, y: Float, size: Float, color: Int, room: Float = 0f) {
         p.textSize = size; p.color = color

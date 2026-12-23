@@ -61,6 +61,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private var reloadPending = false
     private var launchedApp = false
     private var lastSpecKey = ""
+    private var lastFit = ""
     private val createdAt = android.os.SystemClock.elapsedRealtime()
     private var iconsChecked = false
 
@@ -563,7 +564,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         home.dark = Prefs.isDark(this)
         home.palette = Palettes.index(this)
         val hs = HomeSettings.load(this)
+        WidgetTint.sync(this)
         home.applySettings(hs)
+        // El tamaño de los iconos y los nombres también mueven los huecos.
+        val fit = "${hs.iconDp} ${hs.labels} ${hs.folderLabels}"
+        if (fit != lastFit) { if (lastFit.isNotEmpty()) home.regrid(); lastFit = fit }
         home.badgesOn = Badges.enabled(this)
         Badges.ensureConnected(this)
         applySystemBars()
@@ -605,7 +610,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 lastSpecKey = key
                 val m = model
                 clockTried = false
-                if (m != null) { m.normalize(home.gridSpec); m.save(); clockToWidget(m); bindWidgetViews(m); home.refresh() }
+                if (m != null) { m.normalize(home.gridSpec); m.save(); clockToWidget(m); bindWidgetViews(m); home.regrid(); home.refresh() }
             }
         }
         if (sp.getBoolean("ask_organize", false)) {
@@ -1377,6 +1382,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         list.add(tile(4, L("Apilar", "Stack"), G_WIDGET))
         if (info?.configure != null) list.add(tile(3, L("Configurar", "Configure"), G_CONFIG))
         if (info?.provider?.className == ClockWidget::class.java.name) list.add(tile(6, L("Estilo", "Style"), G_CONFIG))
+        if (info?.provider?.className in WidgetTint.WEARERS) list.add(tile(7, "Color", G_THEME))
         list.add(tile(2, L("Quitar", "Remove"), G_REMOVE, true))
         if (widget.stackSize > 1) list.add(e(5, L("Quitar toda la pila (${widget.stackSize})", "Remove the whole stack (${widget.stackSize})"), true, G_TRASH))
         val sub = if (widget.stackSize > 1) L("$title · pila de ${widget.stackSize}, desliza arriba o abajo", "$title · stack of ${widget.stackSize}, swipe up or down") else title.toString()
@@ -1405,11 +1411,20 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                     }
                 }
                 6 -> { clockStyle(); return@menu }
+                7 -> { widgetColor(); return@menu }
                 3 -> try {
                     widgetHost.startAppWidgetConfigureActivityForResult(this, widget.widgetId, 0, REQ_RECONFIG, null)
                 } catch (_: Throwable) { toast(L("Este widget no se puede configurar", "This widget can’t be configured")) }
             }
             home.refresh()
+        }
+    }
+
+    /** Paleta de las tarjetas propias. Sin desenfocar: el cambio se ve en ellas. */
+    private fun widgetColor() {
+        val ui = GlassUi(this, home.dark)
+        PalettePicker.sheet(this, ui, home.dark, L("Color de los widgets", "Widget color"), L("Relojes, calendario, mapa y batería", "Clocks, calendar, map and battery"), blurDp = 0f) { box ->
+            box.addView(WidgetTint.picker(this, ui) { home.refresh() }, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.px(10f) })
         }
     }
 

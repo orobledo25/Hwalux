@@ -5,6 +5,8 @@
 - Folders can now be stretched to 5 columns, the full width of a 5-column home screen, showing up to 21 apps. On a 4-column grid they shrink back without losing any app.
 - Icon packs: Settings lists the ones you have installed. Apps a pack doesn't include keep their usual icon, dressed with the pack's own background when it has one, and packs with a dated calendar icon change it every day.
 - Touch and hold an app and tap Widgets to see only the widgets of that app.
+- Widget color: the clocks, calendar, map and battery take their color from your wallpaper, or from one of seven palettes you choose in Settings or by touching and holding the widget. Charging stays green and low battery stays red.
+- Fixed: when you changed the number of columns, widgets were stretched for a moment before settling into their new size.
 
 ## 1.1.6
 
