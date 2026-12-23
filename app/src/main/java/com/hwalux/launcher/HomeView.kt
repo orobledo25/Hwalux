@@ -903,6 +903,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         } else aimFolder()
         logReturn("con el dedo")
         held = true; opening = true; launchProgress = 1f
+        sceneKey = emptyArray() // una vez por gesto se graba entero
         fromFull(); dragHeld(0f, 0f)
     }
 
@@ -2815,7 +2816,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         }
         // Mientras se anima algo por encima, el escritorio no cambia: se reutiliza tal cual.
         val key = sceneSignature()
-        val reuse = somethingMovesAbove() && pageNode.hasDisplayList() && key.contentEquals(sceneKey)
+        // Al irse el escenario de un gesto, el sistema puede vaciar el fondo y los iconos y dejar solo la página que los contiene: en el
+        // gesto siguiente se veían los widgets, que se redibujan solos, y nada más.
+        val reuse = somethingMovesAbove() && pageNode.hasDisplayList() && bgNode.hasDisplayList() && contentNode.hasDisplayList() && key.contentEquals(sceneKey)
         sceneFresh = !reuse
         if (reuse) lightClock.skip() else {
             if (tilt.gliding || touching || now - lastInteraction < 400) lightClock.stir()

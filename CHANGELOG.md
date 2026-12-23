@@ -11,6 +11,7 @@
 - Closing a folder: the panel now stays solid all the way back to its icon instead of fading out and leaving a trail.
 - Closing a folder whose page is full no longer shows a stray "+" button at the right edge of the screen.
 - Swiping up slowly from an app keeps your home screen behind it until you let go, so the app no longer shows up twice on the way to recent apps.
+- Swiping up from an app several times in a row no longer leaves only your widgets behind it, and after changing your mind mid-swipe the app now lands on its own card.
 - Fixed: some icons (a rounded color tile on white) showed a thin white edge around them.
 
 ## 1.1.6

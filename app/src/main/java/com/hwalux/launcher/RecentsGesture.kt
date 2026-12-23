@@ -179,8 +179,8 @@ class RecentsGesture : AccessibilityService() {
             else { stepDown(); HomeActivity.current?.leaveIfReplaced() }
             return
         }
-        if (pkg == packageName && cls == HomeActivity::class.java.name) { settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
-        if (front != pkg) frontAt = SystemClock.uptimeMillis()
+        if (pkg == packageName && cls == HomeActivity::class.java.name) { stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
+        if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
         front = pkg
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
@@ -658,12 +658,15 @@ class RecentsGesture : AccessibilityService() {
     /** El dedo se arrepintió antes de que llegaran: en cuanto lleguen, se vuelve a la app. */
     private var regret = false
     private var earlyCentered = false
+    /** La app a la que se volvió arrepintiéndose, con las recientes ya pedidas: la próxima vez EMUI la deja en el centro, no a la derecha. */
+    private var stayed: String? = null
+    private fun centered() = !recentsMade || stayed != null && stayed == front
     private var revealAt = 0L
 
     private fun askEarly() {
         if (early || !leading || HomeActivity.current == null) return
         early = true; behind = false; dropped = false; homeward = false; regret = false
-        earlyCentered = !recentsMade
+        earlyCentered = centered()
         // Una sola vez por gesto: pedirlas otra vez las cierra.
         performGlobalAction(GLOBAL_ACTION_RECENTS)
     }
@@ -711,7 +714,7 @@ class RecentsGesture : AccessibilityService() {
     private fun dropEarly() {
         dropped = true
         cardAt = SystemClock.uptimeMillis()
-        HomeActivity.current?.cardApp(earlyCentered, 0.30f)
+        HomeActivity.current?.cardApp(earlyCentered, 0.30f); stayed = null
         if (behind) { reveal(); landEarly() } else later(RECENTS_WAIT_MS) { if (!behind) { early = false; leaveForRecents() } }
     }
 
@@ -946,7 +949,7 @@ class RecentsGesture : AccessibilityService() {
     private fun toRecents() {
         val home = HomeActivity.current
         if (leading && home != null) {
-            home.cardApp(!recentsMade); waitingRecents = true; cardAt = SystemClock.uptimeMillis()
+            home.cardApp(centered()); stayed = null; waitingRecents = true; cardAt = SystemClock.uptimeMillis()
             later(RECENTS_WAIT_MS) { if (waitingRecents) { waitingRecents = false; leaveForRecents() } }
         } else closeStage()
         performGlobalAction(GLOBAL_ACTION_RECENTS)
@@ -978,6 +981,7 @@ class RecentsGesture : AccessibilityService() {
                 if (early && home != null) {
                     // Las recientes ya están (o llegan) debajo: se vuelve a la app mientras su ventana crece y la tapa.
                     val wait = if (behind) 90L else 420L
+                    stayed = front
                     if (behind) performGlobalAction(GLOBAL_ACTION_BACK) else regret = true
                     val me = gesture; home.cancelApp { if (me == gesture) later(wait) { abort() } }
                 }
@@ -998,6 +1002,7 @@ class RecentsGesture : AccessibilityService() {
                     return
                 }
                 // Desde aquí el escritorio crece hasta su sitio: vuelve a dibujarse en vivo, con la ventana dentro.
+                stayed = null
                 if (early) { homeward = true; unreveal() } else home?.setApart(false)
                 if (leading && home != null) { home.releaseApp(vx, vy); later(HOME_WAIT_MS) { abort() } } else closeStage()
                 goHomeSurely()
