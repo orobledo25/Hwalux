@@ -26,4 +26,11 @@
     <string name="notes_label">Notes</string>
     <string name="notes_widget_desc">Your notes and lists on the home screen. Tick items without opening them.</string>
     <string name="notes_open">Write them on the Hwalux home screen</string>
+    <string name="dial_label">Analog clock</string>
+    <string name="dial_widget_desc">Hands and date on a card.</string>
+    <string name="digits_label">Digital clock</string>
+    <string name="digits_widget_desc">Large digits, the date and your next alarm.</string>
+    <string name="map_label">Map</string>
+    <string name="map_widget_desc">A map of your area. Downloads it from OpenFreeMap using your approximate location.</string>
+    <string name="map_open">Tap to open your maps app</string>
 </resources>

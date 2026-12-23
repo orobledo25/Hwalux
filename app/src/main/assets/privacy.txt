@@ -2,10 +2,11 @@ Hwalux Launcher works on your phone. It has no accounts, ads, usage analytics or
 
 # The only thing that leaves your phone
 If weather is turned on, the app asks the Norwegian Meteorological Institute (MET Norway, api.met.no) for the forecast. It sends coordinates rounded to about 1 km, plus the app's name and version. As with any internet connection, that service also sees your IP address. Nothing is sent that says who you are.
-You can turn weather off or pick a city by hand in Hwalux settings, on the weather page. With weather off and no weather widget on the home screen, the app does not connect to the internet.
+You can turn weather off or pick a city by hand in Hwalux settings, on the weather page. With weather off and no weather or map widget on the home screen, the app does not connect to the internet.
+If you add the map widget, it downloads the drawing of your area from OpenFreeMap (tiles.openfreemap.org). That service receives which pieces of the map are requested, about 4 km across, the app's name and version, and your IP address; it does not receive your coordinates. The pieces are kept on the phone so they are not requested again. Tapping the map opens your maps app at the approximate area, and from there that app's policy applies.
 
 # Location
-It is optional and only approximate. It is used for the weather and to show the name of your area, which is looked up in a list of cities stored inside the app. Only the last area stays on the phone, so it doesn't have to be requested again.
+It is optional and only approximate. It is used for the weather, for the map widget and to show the name of your area, which is looked up in a list of cities stored inside the app. Only the last area stays on the phone, so it doesn't have to be requested again.
 
 # Notifications
 Notification access is optional and is used for the numbers on the icons. The app counts how many notifications each app has; it doesn't store or send their content.

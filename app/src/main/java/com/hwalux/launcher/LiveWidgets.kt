@@ -230,6 +230,9 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             CalendarWidget::class.java.name -> CalendarView(ctx)
             MusicWidget::class.java.name -> MusicView(ctx)
             NotesWidget::class.java.name -> NotesView(ctx)
+            DialWidget::class.java.name -> DialView(ctx)
+            DigitsWidget::class.java.name -> DigitsView(ctx)
+            MapWidget::class.java.name -> MapView(ctx)
             else -> null
         }
 
@@ -237,7 +240,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
         fun alsoIn(provider: String): List<Pair<Int, Int>> = when (provider) {
             ClockWidget::class.java.name -> listOf(Pair(4, 1))
             BatteryWidget::class.java.name -> listOf(Pair(2, 1), Pair(4, 2))
-            WeatherWidget::class.java.name, MusicWidget::class.java.name -> listOf(Pair(4, 2))
+            WeatherWidget::class.java.name, MusicWidget::class.java.name, MapWidget::class.java.name -> listOf(Pair(4, 2))
             CalendarWidget::class.java.name, NotesWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
             else -> emptyList()
         }
@@ -271,6 +274,8 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             (v as? CalendarView)?.sample()
             (v as? MusicView)?.sample()
             (v as? NotesView)?.sample()
+            (v as? TimeCard)?.fixed = java.time.ZonedDateTime.now().withHour(10).withMinute(9)
+            (v as? MapView)?.sample()
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
             c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)
@@ -814,15 +819,15 @@ half4 main(float2 p) {
     float bend = 1.0 - sqrt(max(1.0 - edge * edge, 0.0));
     float3 N = normalize(float3(n * edge, 0.12 + sqrt(1.0 - edge * edge)));
 
-    // Lente: lo de detrás se ve vuelto hacia el borde contrario, con algo de color en los cantos.
+    // Lente: lo de detrás se ve vuelto hacia el borde contrario. Sin separar los colores: hacía de prisma.
     float2 off = -n * bend * 95.0 * iDp;
-    half3 c = half3(soft.eval(p + iAt + off * 1.14).r, soft.eval(p + iAt + off).g, soft.eval(p + iAt + off * 0.86).b);
+    half3 c = soft.eval(p + iAt + off).rgb;
     half lum = dot(c, half3(0.2126, 0.7152, 0.0722));
-    c = mix(half3(lum), c, 1.30) + half3(0.07);
+    c = mix(half3(lum), c, 1.12) + half3(0.07);
 
-    // Brillo de burbuja: los colores dependen del grosor y de hacia dónde mira la superficie.
-    half3 film = half3(0.5 + 0.5 * cos(6.2832 * (edge * 1.1 + dot(n, iLight) * 0.30 + float3(0.02, 0.36, 0.68))));
-    c = mix(c, film, half(0.34 * edge * edge));
+    // Reflejo del entorno en el costado: luz casi blanca, más clara hacia la luz, con un resto del fondo.
+    half3 film = mix(half3(0.62 + 0.30 * dot(n, iLight)), c, 0.25);
+    c = mix(c, film, half(0.22 * edge * edge));
     c *= half(1.0 - 0.22 * smoothstep(0.2, 0.95, dot(N.xy, -iLight)));
     float far = dot(N.xy, -iLight);
     c += half3(0.30 * smoothstep(0.45, 0.85, far) * (1.0 - smoothstep(0.85, 1.0, far)));

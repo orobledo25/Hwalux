@@ -785,11 +785,22 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         requestPermissions(arrayOf(what), REQ_CAL)
     }
 
+    /** La zona para el widget de mapas. Si ya se negó del todo, igual que con el calendario. */
+    fun askPlace() {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val what = android.Manifest.permission.ACCESS_COARSE_LOCATION
+        if (sp.getBoolean("loc_asked", false) && !shouldShowRequestPermissionRationale(what)) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } catch (_: Throwable) { }
+            return
+        }
+        requestPermissions(arrayOf(what), REQ_LOC)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Cerrar la pregunta sin contestar no cuenta como un no.
         if (requestCode == REQ_CAL && grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("cal_asked", true).apply()
         if (requestCode == REQ_LOC) {
+            if (grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("loc_asked", true).apply()
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
                 weatherTick.run()

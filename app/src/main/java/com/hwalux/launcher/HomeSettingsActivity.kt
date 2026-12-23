@@ -396,7 +396,7 @@ class HomeSettingsActivity : Activity() {
             }, 200f)),
             place,
             TextView(this).apply {
-                text = Weather.ATTRIBUTION + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + "."
+                text = Weather.ATTRIBUTION + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + "."
                 textSize = 12f; setTextColor(ui.text2); setPadding(0, ui.px(10f), 0, ui.px(12f))
             },
         )

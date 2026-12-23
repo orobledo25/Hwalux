@@ -38,6 +38,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
     </queries>
 
     <application
@@ -188,6 +192,24 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/notes_widget" />
+        </receiver>
+        <receiver android:name=".DialWidget" android:exported="true" android:label="@string/dial_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/dial_widget" />
+        </receiver>
+        <receiver android:name=".DigitsWidget" android:exported="true" android:label="@string/digits_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/digits_widget" />
+        </receiver>
+        <receiver android:name=".MapWidget" android:exported="true" android:label="@string/map_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/map_widget" />
         </receiver>
         <receiver android:name=".ClockWidget" android:exported="true" android:label="@string/clock_label">
             <intent-filter>
