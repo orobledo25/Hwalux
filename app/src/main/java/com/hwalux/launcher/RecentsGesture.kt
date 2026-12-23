@@ -645,9 +645,9 @@ class RecentsGesture : AccessibilityService() {
     // ---------------- Recientes por adelantado ----------------
 
     /**
-     * En cuanto el dedo se para se piden las recientes, sin esperar a que suelte: se abren debajo del escenario, el escritorio se
-     * desvanece y quedan a la vista sus tarjetas detrás de la ventana, que sigue en el dedo. Al soltar ya están ahí. Antes se
-     * pedían al soltar y se tardaba 0,57 s en llegar (medido).
+     * En cuanto el dedo se para se piden las recientes, sin esperar a que suelte: se abren debajo del escenario, que las tapa con
+     * el escritorio. Al soltar ya están ahí: el escritorio se desvanece mientras la ventana va a su tarjeta. Antes se pedían al
+     * soltar y se tardaba 0,57 s en llegar (medido).
      */
     private var early = false
     /** Ya están delante, debajo del escenario. */
@@ -675,7 +675,8 @@ class RecentsGesture : AccessibilityService() {
         when {
             regret -> performGlobalAction(GLOBAL_ACTION_BACK)
             homeward -> Unit
-            else -> { reveal(); if (dropped) landEarly() }
+            // Con la ventana aún en el dedo no se enseñan: traen su propia tarjeta de la misma app y se veía dos veces.
+            dropped -> { reveal(); landEarly() }
         }
     }
 
@@ -711,7 +712,7 @@ class RecentsGesture : AccessibilityService() {
         dropped = true
         cardAt = SystemClock.uptimeMillis()
         HomeActivity.current?.cardApp(earlyCentered, 0.30f)
-        if (behind) landEarly() else later(RECENTS_WAIT_MS) { if (!behind) { early = false; leaveForRecents() } }
+        if (behind) { reveal(); landEarly() } else later(RECENTS_WAIT_MS) { if (!behind) { early = false; leaveForRecents() } }
     }
 
     private fun landEarly() {

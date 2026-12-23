@@ -268,6 +268,13 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var openFolder: FolderItem? = null
     private var folderGeo = 0f
     private var folderFade = 0f
+    /** Cuánto se ve el cristal del panel. Al cerrar no se apaga: llega entero al icono y se confunde con él. */
+    private var folderSolid = 0f
+    /** Cuánto se parece ya el cristal del panel al del icono de la carpeta. */
+    private var folderAsIcon = 0f
+    /** Al final del cierre el cristal del icono lo dibuja el panel, unido al suyo: con los dos a la vez se veía una estela. */
+    private val folderTakes: Boolean get() = folderCloseT >= 0f && folderGeo <= FOLDER_TAKE
+    private val FOLDER_TAKE = 0.25f
     /** Escritorio completo (página y widgets): lo que se aleja y desenfoca detrás de algo. */
     private val sceneNode = RenderNode("hg-scene")
     /** El escritorio nítido mientras se funde con el desenfocado. La transparencia va aquí y no en
@@ -2476,7 +2483,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (openFolder == null) return
         finishReturn()
         endPanelDrag()
-        if (!animate) { folderAnim?.cancel(); openFolder = null; folderGeo = 0f; folderFade = 0f; depthAmt = 0f; invalidate(); return }
+        if (!animate) { folderAnim?.cancel(); openFolder = null; folderGeo = 0f; folderFade = 0f; folderSolid = 0f; folderAsIcon = 0f; folderCloseT = -1f; depthAmt = 0f; invalidate(); return }
         // Volver al icono actual de la carpeta (puede haber cambiado de sitio).
         val f = openFolder
         val m = model
@@ -2490,7 +2497,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /**
      * Abrir: el panel crece desde el icono con un resorte suave.
      * Cerrar: vuelve al icono con algo de impulso, que gasta en un rebote ([folderLanded]), mientras
-     * el desenfoque, el oscurecido y el contenido se desvanecen poco a poco.
+     * el desenfoque y el oscurecido se desvanecen poco a poco. El panel no: llega entero, ya con el aspecto del icono.
      */
     private fun animateFolder(open: Boolean) {
         folderAnim?.cancel()
@@ -2503,6 +2510,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val drop0 = folderDrop
         val g0 = folderGeo
         val f0 = folderFade
+        val s0 = folderSolid; val i0 = folderAsIcon
         val d0 = depthAmt
         val a = ValueAnimator.ofFloat(0f, 1f)
         // Al cerrar, los iconos entran uno tras otro: con más iconos la cola dura un poco más.
@@ -2514,18 +2522,21 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             if (open) {
                 folderGeo = lerp(g0, 1f, openSpring.getInterpolation(t))
                 folderFade = lerp(f0, 1f, min(1f, t * 2.3f))
+                folderSolid = lerp(s0, 1f, min(1f, t * 4.14f)); folderAsIcon = lerp(i0, 0f, min(1f, t * 2.3f))
                 depthAmt = lerp(d0, 1f, menuEase.getInterpolation(min(1f, t * 2.3f)))
             } else {
                 folderDrop = drop0 * (1f - 8f * t).coerceAtLeast(0f)
                 folderCloseT = t
                 folderGeo = lerp(g0, 0f, closeEase.getInterpolation(t))
                 folderFade = lerp(f0, 0f, fadeOut.getInterpolation(t))
+                folderSolid = lerp(s0, 1f, min(1f, t * 4f))
+                folderAsIcon = lerp(i0, 1f, ((1f - folderGeo) / (1f - FOLDER_TAKE)).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) })
                 // El escritorio vuelve a verse nítido antes de que la carpeta llegue al icono,
                 // así el relevo final ocurre sobre el escritorio ya quieto (sin parpadeo).
                 depthAmt = lerp(d0, 0f, menuEase.getInterpolation(min(1f, t * 1.7f)))
                 if (t >= 1f) {
                     val f = openFolder
-                    openFolder = null; folderGeo = 0f; folderFade = 0f; depthAmt = 0f; folderCloseT = -1f
+                    openFolder = null; folderGeo = 0f; folderFade = 0f; folderSolid = 0f; folderAsIcon = 0f; depthAmt = 0f; folderCloseT = -1f
                     if (f != null) folderLanded(f)
                 }
             }
@@ -2824,7 +2835,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     override fun onDescendantInvalidated(child: View, target: View) { if (!recording) super.onDescendantInvalidated(child, target) }
 
     private fun sceneSignature(): Array<Any?> = arrayOf(
-        openFolder, hiddenApp, launchWidget, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
+        openFolder, folderTakes, hiddenApp, launchWidget, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
         width, height, insetTop, insetBottom, System.currentTimeMillis() / 60000L,
     )
 
@@ -2929,7 +2940,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (dockGlass) { glassRects.add(RectF(dockRect)); glassRadii.add(30f * d); glassPages.add(LOOSE) }
         if (m != null) {
             for (it in m.items) {
-                if (it is AppItem || merges.containsKey(it)) continue
+                if (it is AppItem || merges.containsKey(it) || it === openFolder && folderTakes) continue
                 val r = RectF(rects[it]!!); r.offset(-scrollX0, 0f)
                 if (it is WidgetItem && !ownGlass(it, r)) continue
                 if (r.right < 0 || r.left > w) continue
@@ -3202,7 +3213,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * copia del escritorio ya desenfocada a baja resolución.
      */
     private fun drawGlass(canvas: Canvas, node: RenderNode, soft: SoftCopy, glass: GlassMaterial, rect: RectF, radius: Float, blurPx: Float, alpha: Float,
-                          source: RenderNode = pageNode, fresh: Boolean = sceneFresh, sliding: Boolean = false, also: RectF? = null) {
+                          source: RenderNode = pageNode, fresh: Boolean = sceneFresh, sliding: Boolean = false, also: RectF? = null, alsoRadius: Float = -1f) {
         soft.update(source, width, height, blurPx, fresh)
         // Margen para la sombra y la refracción; en pasos de 32 px para no cambiar de capa en cada cuadro.
         val m = 44f * d
@@ -3217,7 +3228,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val local = RectF(rect); local.offset(-l.toFloat(), -t.toFloat())
         if (sliding) local.offsetTo(local.left, m)
         glass.add(local, radius)
-        if (also != null) RectF(also).let { it.offset(-l.toFloat(), -t.toFloat()); glass.add(it, min(it.width(), it.height()) * 0.3f) }
+        if (also != null) RectF(also).let { it.offset(-l.toFloat(), -t.toFloat()); glass.add(it, if (alsoRadius >= 0f) alsoRadius else min(it.width(), it.height()) * 0.3f) }
         glass.shiftX = l.toFloat(); glass.shiftY = t.toFloat()
         glass.fromX = if (sliding) 0f else l.toFloat(); glass.fromY = if (sliding) 0f else t.toFloat()
         node.setPosition(l, t, r, b)
@@ -3707,23 +3718,26 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         pullPanel(panelRect)
         panelGlass.dark = dark
         // Casi sin blanco: el color lo pone el escritorio, doblado en un borde ancho como una gota.
-        panelGlass.refractPx = (refractDp + 26f) * d
-        panelGlass.bezelPx = 30f * d
-        panelGlass.tint = if (dark) tint * 0.7f else tint * 0.35f
-        panelGlass.chroma = 0.14f
+        // Al cerrar acaba con las medidas exactas del cristal del icono (prepareGlass): el relevo no se nota.
+        val near = folderAsIcon
+        panelGlass.refractPx = lerp(refractDp + 26f, refractDp, near) * d
+        panelGlass.bezelPx = lerp(30f, 12f, near) * d
+        panelGlass.tint = lerp(if (dark) tint * 0.7f else tint * 0.35f, tint * 0.6f, near)
+        panelGlass.chroma = lerp(0.14f, 0.09f, near)
         // Lo de alrededor se oscurece: sin esto el panel parece encendido.
-        panelGlass.dim = 0.16f * fade
-        panelGlass.shadow = fade
+        panelGlass.dim = 0.16f * fade * (1f - near)
+        panelGlass.shadow = lerp(fade, 0.6f, near)
         panelGlass.glowX = dragX - dragOffX + dragW / 2f; panelGlass.glowY = dragY - dragOffY + dragHt / 2f
         panelGlass.glowRadius = iconPx * 1.7f; panelGlass.glowStrength = panelGlow
         panelGlass.bulgePx = (10f + 62f * panelTense) * d
         // Lo que queda del icono mientras el panel se aleja de él; el cuello entre los dos lo pone el propio cristal.
         val rest = if (pull > 0.01f && folderDrop >= 1f && p < 0.62f) RectF(from).apply { val k = p.coerceAtLeast(0f) / 0.62f * 0.5f; inset(width() * k, height() * k) } else null
-        panelGlass.mergePx = if (rest != null) (10f + 60f * pull) * d else 0f
         val fromR = folderRadius(f, folderFrom)
+        val takes = folderTakes
+        panelGlass.mergePx = if (rest != null) (10f + 60f * pull) * d else if (takes) 16f * d * (p / FOLDER_TAKE).coerceIn(0f, 1f) else 0f
         // El desenfoque se va con el desvanecido, no de golpe.
         drawGlass(canvas, panelNode, panelSoft, panelGlass, panelRect, max(4f * d, lerp(fromR, 34f * d, p)),
-            max(0.5f, lerp(blurDp * 0.6f, 19f, fade)) * d, min(1f, fade * 1.8f), also = rest)
+            max(0.5f, lerp(lerp(blurDp * 0.6f, blurDp, near), 19f, fade)) * d, folderSolid, also = rest ?: if (takes) from else null, alsoRadius = if (takes) fromR else -1f)
 
         // Contenido: cada app viaja entre su miniatura exacta en el icono de la carpeta y
         // su sitio en el panel. Al terminar de cerrar ya está donde va la miniatura real,

@@ -8,6 +8,8 @@
 - Widget color: the clocks, calendar, map and battery take their color from your wallpaper, or from one of seven palettes you choose in Settings or by touching and holding the widget. Charging stays green and low battery stays red.
 - Fixed: when you changed the number of columns, widgets were stretched for a moment before settling into their new size.
 - Slightly squarer numerals in the clock and calendar widgets.
+- Closing a folder: the panel now stays solid all the way back to its icon instead of fading out and leaving a trail.
+- Swiping up slowly from an app keeps your home screen behind it until you let go, so the app no longer shows up twice on the way to recent apps.
 - Fixed: some icons (a rounded color tile on white) showed a thin white edge around them.
 
 ## 1.1.6
