@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+**English**
+
+New
+- Music capsule: when notification icons reach the camera, the wide capsule shrinks to the glow around it so it doesn't cover them, and opens again once they're gone. Settings → Music → "Shrink when it doesn't fit". Not tested on phones with a wide camera cutout, such as the Mate 80.
+
+Fixes
+- Swiping up or down on a widget that isn't in a stack no longer opens its app. It now acts as it does anywhere else on the home screen.
+
+**Español**
+
+Nuevo
+- Cápsula de música: cuando los iconos de avisos llegan a la cámara, la cápsula ancha se encoge a su halo para no taparlos, y se abre otra vez al quitarlos. Ajustes → Música → «Encoger si no cabe». Sin probar en teléfonos con la cámara ancha, como el Mate 80.
+
+Arreglos
+- Deslizar hacia arriba o hacia abajo sobre un widget que no está en una pila ya no abre su app. Ahora hace lo mismo que en el resto del escritorio.
+
 ## 1.1.4
 
 **English**
