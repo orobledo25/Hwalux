@@ -668,6 +668,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun windowGone(): Float = if (!opening || launchProgress < 0f) 0f else between(GONE_FROM, GONE_TO)
     private fun between(from: Float, to: Float): Float { val x = ((launchProgress - from) / (to - from)).coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
     val windowRadius: Float get() = closeRadius
+    fun behindBar() = "${openFolder != null} $scrollX0 $dark $palette ${System.identityHashCode(photo)}"
     private val HOLE_FROM = 0.52f
     private val HOLE_TO = 0.78f
     private val GONE_FROM = 0.93f

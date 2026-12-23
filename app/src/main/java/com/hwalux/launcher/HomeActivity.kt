@@ -410,6 +410,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     val windowRadius: Float get() = home.windowRadius
     fun windowGone() = home.windowGone()
     val barHeight: Int get() = home.insetTop
+    /** Lo que hay detrás de la barra de estado: si cambia, una imagen suya ya no vale. */
+    fun barLook() = "${drawer.isOpen} ${home.behindBar()}"
     val lifted: Float get() = home.lift
     fun liftHome(p: Float) = home.liftTo(p)
     fun dropLift() = home.liftDone()
