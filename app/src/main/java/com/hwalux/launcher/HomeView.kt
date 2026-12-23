@@ -3758,12 +3758,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val page0 = if (folderAway) shownPage(f) else 0
         val queue = queueOf(f)
         // Recorte con la forma del panel: al pasar de página los iconos no salen de la carpeta.
-        if (!queued) {
-            val clipPath = Path()
-            val cr = max(4f * d, lerp(fromR, 34f * d, p))
-            clipPath.addRoundRect(panelRect, cr, cr, Path.Direction.CW)
-            canvas.clipPath(clipPath)
-        }
+        val inside = Path().apply { val cr = max(4f * d, lerp(fromR, 34f * d, p)); addRoundRect(panelRect, cr, cr, Path.Direction.CW) }
+        if (!queued) canvas.clipPath(inside)
         val dragged = panelApp
         val held = if (dragged != null) f.apps.indexOf(dragged) else -1
         val gap = holeIn(f)
@@ -3838,8 +3834,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 val sx = panelRect.width() / pw; val sy = panelRect.height() / max(target.height(), 1f)
                 val l = panelRect.left + (r.left - target.left) * sx; val t = panelRect.top + (r.top - target.top) * sy
                 r.set(l, t, l + r.width() * sx, t + r.height() * sy)
+                // Al cerrar no hay recorte: la casilla que está en la página de al lado asomaba suelta por el borde.
+                canvas.save(); if (queued) canvas.clipPath(inside)
                 drawAdd(canvas, r, textA)
                 if (showLabels) canvas.drawText(L("Añadir", "Add"), r.centerX(), r.bottom + 16f * d, labelPaint)
+                canvas.restore()
             }
         }
         if (f.big) drawMore(canvas, f, from, (1f - p * 3f).coerceIn(0f, 1f))
