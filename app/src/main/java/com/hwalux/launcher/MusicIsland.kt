@@ -94,7 +94,21 @@ internal class MusicIsland(private val svc: AccessibilityService) {
      * y los iconos del sistema.
      */
     private val pill = RectF()
+    /** La pastilla a todo su ancho: la ventana mide siempre esto, para no moverse cuando la pastilla se encoge. */
+    private val box = RectF()
     private var wide = true
+    /**
+     * Cuánto se abre la pastilla ancha: 1 entera, 0 solo el halo de la cámara. El sistema pone los iconos de avisos desde el reloj
+     * hasta la cámara sin saber de la cápsula: cuando ya no caben a su lado, se encoge, y vuelve a abrirse al irse los avisos.
+     */
+    private var fit = 1f
+    private var fitTo = 1f
+    private var fitFrom = 1f
+    private val fitting: Timeline = Timeline { s, _ ->
+        val p = (s / FIT_S).coerceIn(0f, 1f)
+        fit = fitFrom + (fitTo - fitFrom) * (p * p * (3f - 2f * p))
+        shape(); ringView?.invalidate(); cardView?.invalidate()
+    }
     private val pillArt = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val pillInk = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillClip = Path()
@@ -106,14 +120,15 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         LockMusic.island = Runnable { update() }
         LockMusic.start(svc)
         measure()
+        BarIcons.listener = Runnable { refit() }
         val v = RingView()
         try { wm.addView(v, ringParams(false)); ringView = v } catch (_: Throwable) { LockMusic.island = null; return }
         update()
     }
 
     fun stop() {
-        main.removeCallbacks(recheck); main.removeCallbacks(autoClose); spring.cancel(); shut.cancel()
-        LockMusic.island = null
+        main.removeCallbacks(recheck); main.removeCallbacks(autoClose); spring.cancel(); shut.cancel(); fitting.cancel()
+        LockMusic.island = null; BarIcons.listener = null
         if (LockMusic.listener == null) LockMusic.stop()
         removeCard()
         ringView?.let { it.removeCallbacks(null); try { wm.removeViewImmediate(it) } catch (_: Throwable) { } }
@@ -164,7 +179,27 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         card.set(10f * d, 8f * d, screenW - 10f * d, 8f * d + CARD_H * d)
         wide = sp.getBoolean("island_wide", true)
         val side = if (wide) SIDE * d else 0f
+        box.set(cx - ring - side - flat, cy - ring, cx + ring + side + flat, cy + ring)
+        // Los que caben entre el reloj y la pastilla, según la cámara de cada teléfono: con una ancha (Mate) caben menos, quizá ninguno. Con la cámara a un lado no se sabe por dónde van los iconos: no se toca.
+        val mid = cx > screenW * 0.4f && cx < screenW * 0.6f
+        room = if (!wide || !mid || !sp.getBoolean("island_fit", true)) Int.MAX_VALUE
+            else (kotlin.math.floor((box.left / d - ICONS_GAP - ICONS_FROM - ICON) / ICON_STEP).toInt() + 1).coerceAtLeast(0)
+        fitting.cancel(); fitTo = if (BarIcons.count > room) 0f else 1f; fit = fitTo
+        shape()
+    }
+    /** Cuántos iconos de avisos caben sin quedar debajo de la pastilla. */
+    private var room = Int.MAX_VALUE
+    private fun shape() {
+        val side = if (wide) SIDE * d * fit else 0f
         pill.set(cx - ring - side - flat, cy - ring, cx + ring + side + flat, cy + ring)
+    }
+    /** Cambiaron los iconos de la barra: la pastilla se encoge o se abre, a la vista; si no se ve, ya queda como toca. */
+    private fun refit() {
+        val to = if (BarIcons.count > room) 0f else 1f
+        if (to == fitTo) return
+        android.util.Log.i("Hwalux", "isla iconos=${BarIcons.count} caben=$room ancha=${to == 1f}")
+        fitFrom = fit; fitTo = to; fitting.cancel()
+        if (shown) fitting.start(FIT_S, 1f) else { fit = to; shape() }
     }
     /** Lo que la cámara se alarga a cada lado de un círculo, si es ancha; 0 si es redonda. */
     private var flat = 0f
@@ -184,7 +219,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
     private fun ringParams(touch: Boolean): WindowManager.LayoutParams {
         val m = 12f * d
-        return params((pill.left - m).toInt(), (pill.width() + 2 * m).toInt(), (pill.bottom + m).toInt(), touch, "Hwalux música")
+        return params((box.left - m).toInt(), (box.width() + 2 * m).toInt(), (box.bottom + m).toInt(), touch, "Hwalux música")
     }
     /** La tarjeta pide la frecuencia más alta de la pantalla mientras existe; el anillo, no. */
     private fun cardParams() = params(0, screenW, (card.bottom + 26f * d).toInt(), true, "Hwalux música abierta").apply { preferredRefreshRate = topRate }
@@ -262,8 +297,10 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     fun restyle() { if (cardView == null) ringView?.restyle() }
 
     private fun drawPill(c: Canvas, t: LockTrack, a: Float, live: Boolean) {
-        if (!wide) return
-        val alpha = (a * 255).toInt()
+        // Encogida no hay sitio para la carátula ni las barras: se apagan antes de llegar a la cámara.
+        val seen = a * ((fit - 0.4f) / 0.6f).coerceIn(0f, 1f)
+        if (!wide || seen <= 0f) return
+        val alpha = (seen * 255).toInt()
         // Cada cosa en el centro de su extremo redondo, para que quede a la misma distancia del borde.
         val ar = ring * 0.62f; val ax = pill.left + ring
         val cover = t.cover
@@ -350,7 +387,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
             if (!shown) return false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> downY = e.rawY
-                MotionEvent.ACTION_UP -> if (e.rawY - downY > 24f * d) svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) else openCard()
+                MotionEvent.ACTION_UP -> if (e.rawY - downY > 24f * d) svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+                    // La ventana es más ancha que el halo cuando está encogida: a los lados no hay nada que abrir.
+                    else if (e.rawX > pill.left - 12f * d && e.rawX < pill.right + 12f * d) openCard()
             }
             return true
         }
@@ -637,6 +676,12 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         const val SHUT_S = 0.26f
         /** Lo que la pastilla ancha crece a cada lado del anillo de la cámara. */
         const val SIDE = 28f
+        const val FIT_S = 0.3f
+        /** Dónde empiezan los iconos de avisos (tras el reloj), lo que mide cada uno, de uno al siguiente y el aire que dejan (dp). */
+        const val ICONS_FROM = 87.5f
+        const val ICON = 12.6f
+        const val ICON_STEP = 17.7f
+        const val ICONS_GAP = 2f
         /** Lo que la cápsula baja del centro del recorte declarado cuando es un rectángulo alto (Huawei, Honor). */
         const val DROP = 3f
         const val CARD_H = 172f

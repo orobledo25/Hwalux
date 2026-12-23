@@ -33,7 +33,9 @@ class BadgeService : NotificationListenerService() {
      */
     private fun changed(sbn: StatusBarNotification?, gone: Boolean) {
         if (waiting) return
-        if (!reading && sbn != null && sbn.key !in counted && (gone || sbn.isOngoing)) return
+        if (!reading && sbn != null && sbn.key !in counted) {
+            if (sbn.key in BarIcons.keys) { if (!gone) return } else if (gone || sbn.isOngoing && !BarIcons.shows(sbn)) return
+        }
         waiting = true
         val lit = try { getSystemService(android.os.PowerManager::class.java).isInteractive } catch (_: Throwable) { true }
         main.postDelayed(later, if (lit) 120L else 1000L)
@@ -54,6 +56,7 @@ class BadgeService : NotificationListenerService() {
         reading = true
         LockNotices.refresh { list ->
             val counts = HashMap<String, Int>(); val keys = HashSet<String>()
+            val bar = list?.let { BarIcons.read(it, try { currentRanking } catch (_: Throwable) { null }) }
             for (sbn in list.orEmpty()) {
                 val n = sbn.notification ?: continue
                 if (sbn.isOngoing) continue
@@ -62,9 +65,41 @@ class BadgeService : NotificationListenerService() {
                 val add = if (n.number > 0) n.number else 1
                 counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + add
             }
-            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(counts) } }
+            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(counts); bar?.let { BarIcons.update(it) } } }
         }
     }
+}
+
+/**
+ * Los iconos de avisos que el sistema enseña junto al reloj, contados como los pinta: uno por grupo. Android no dice cuántos hay
+ * ni dónde acaban; la cápsula de música lo necesita para no taparlos. Solo se cuentan: no se lee lo que dicen.
+ */
+object BarIcons {
+    var count = 0
+        private set
+    /** Los avisos con icono, para no volver a leerlos todos cada vez que uno fijo (una descarga) se reescribe. */
+    var keys: Set<String> = emptySet()
+        private set
+    var listener: Runnable? = null
+
+    /** Los avisos fijos del sistema y los de la música no llevan icono en la barra. */
+    fun shows(n: StatusBarNotification): Boolean {
+        val x = n.notification ?: return false
+        if (x.category == Notification.CATEGORY_TRANSPORT || x.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) return false
+        return !n.isOngoing || !(n.packageName == "android" || SYSTEM.any { n.packageName.startsWith(it) })
+    }
+    private val SYSTEM = arrayOf("com.android.", "com.huawei.", "com.hihonor.")
+
+    fun read(all: Array<StatusBarNotification>, ranks: NotificationListenerService.RankingMap?): Pair<Int, Set<String>> {
+        val rank = NotificationListenerService.Ranking(); val groups = HashSet<String>(); val keys = HashSet<String>()
+        for (n in all) {
+            if (!shows(n)) continue
+            if (ranks != null && ranks.getRanking(n.key, rank) && (rank.importance <= android.app.NotificationManager.IMPORTANCE_MIN || rank.isSuspended)) continue
+            keys.add(n.key); groups.add(n.groupKey)
+        }
+        return groups.size to keys
+    }
+    fun update(now: Pair<Int, Set<String>>) { keys = now.second; if (now.first != count) { count = now.first; listener?.run() } }
 }
 
 /** Conteos actuales y aviso al escritorio. */
