@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Folders can now be stretched to 5 columns, the full width of a 5-column home screen, showing up to 21 apps. On a 4-column grid they shrink back without losing any app.
+- Icon packs: Settings lists the ones you have installed. Apps a pack doesn't include keep their usual icon, dressed with the pack's own background when it has one, and packs with a dated calendar icon change it every day.
+- Touch and hold an app and tap Widgets to see only the widgets of that app.
+
 ## 1.1.6
 
 **English**

@@ -39,15 +39,16 @@ class AppItem(val app: AppInfo) : HomeItem() {
     override val spanY get() = 1
 }
 
-/** Carpeta de 1×1 hasta 4×2 celdas. De más de una celda, sus apps se abren sin entrar en ella. */
+/** Carpeta de 1×1 hasta 5×2 celdas (todo el ancho en cualquier cuadrícula). De más de una celda, sus apps se abren sin entrar en ella. */
 class FolderItem(var name: String, val apps: MutableList<AppInfo>, private var sx: Int = 1, private var sy: Int = 1) : HomeItem() {
     override val spanX get() = sx
     override val spanY get() = sy
-    override val maxX get() = 4
+    override val maxX get() = MAX_X
     override val maxY get() = 2
     override fun setSpan(x: Int, y: Int) { sx = x.coerceIn(1, maxX); sy = y.coerceIn(1, maxY) }
 
     val big: Boolean get() = sx > 1 || sy > 1
+    companion object { const val MAX_X = 5 }
     /** Ancha y con pocas apps: dos filas de iconos más grandes en vez de tres con huecos. */
     private val roomy: Boolean get() = sx >= 3 && sy == 2 && apps.size <= 2 * (sx + 1)
     /** Casillas a la vista en una carpeta grande: 3 por cada 2 celdas. */
@@ -126,7 +127,7 @@ class HomeModel(private val context: Context) {
         val reader = IconReader(context, infos)
         // Nombre e icono salen de la caché; solo se leen de la app si es nueva o se actualizó.
         val conf = context.resources.configuration
-        val look = "$iconPx/$shapeMode/${conf.locales.toLanguageTags()}/${conf.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}${IconVault.look(context)}"
+        val look = "$iconPx/$shapeMode/${conf.locales.toLanguageTags()}/${conf.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}${IconVault.look(context)}${IconPacks.look(context)}"
         val cns = ArrayList<ComponentName>()
         val stamps = ArrayList<Int>()
         val cats = ArrayList<Int>()
@@ -137,7 +138,7 @@ class HomeModel(private val context: Context) {
             val cn = ComponentName(ai.packageName, ai.name)
             val src = ai.applicationInfo?.sourceDir ?: ""
             cns.add(cn); stamps.add(src.hashCode()); cats.add(ai.applicationInfo?.category ?: -1)
-            reqs.add(IconStore.Request("${cn.flattenToString()}|$src|$look${OwnIcons.tag(context, ai)}") {
+            reqs.add(IconStore.Request("${cn.flattenToString()}|$src|$look${OwnIcons.tag(context, ai)}${IconPacks.tag(context, ai)}") {
                 val label = ri.loadLabel(pm)?.toString() ?: ai.packageName
                 Pair(label, reader.read(ri, source))
             })
@@ -196,7 +197,7 @@ class HomeModel(private val context: Context) {
                         val list = ArrayList<AppInfo>()
                         for (k in splitOn(p[2], ',')) { val a = apps[k] ?: continue; if (placed.add(k)) list.add(a) }
                         // Antes solo había un número: 1 (normal) o 2 (2×2).
-                        val fx = p.getOrNull(6)?.toIntOrNull()?.coerceIn(1, 4) ?: 1
+                        val fx = p.getOrNull(6)?.toIntOrNull()?.coerceIn(1, FolderItem.MAX_X) ?: 1
                         val fy = (p.getOrNull(7)?.toIntOrNull() ?: fx).coerceIn(1, 2)
                         item = when {
                             list.isEmpty() -> null

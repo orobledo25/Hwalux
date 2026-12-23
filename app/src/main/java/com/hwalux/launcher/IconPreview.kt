@@ -70,7 +70,7 @@ class IconPreview(context: Context, private var apps: List<AppInfo>, private val
             val mode = IconShaper.mode(app)
             val found = try {
                 pm.queryIntentActivities(main, 0).take(12).map { r ->
-                    val icon = IconShaper.render(OwnIcons.load(app, r.activityInfo) ?: r.loadIcon(pm), (64 * d).toInt(), mode)
+                    val icon = IconShaper.render(OwnIcons.load(app, r.activityInfo) ?: IconPacks.load(app, r.activityInfo) { r.loadIcon(pm) } ?: r.loadIcon(pm), (64 * d).toInt(), mode)
                     AppInfo(android.content.ComponentName(r.activityInfo.packageName, r.activityInfo.name), r.loadLabel(pm).toString(), icon)
                 }
             } catch (_: Throwable) { emptyList() }
@@ -98,11 +98,15 @@ class IconPreview(context: Context, private var apps: List<AppInfo>, private val
         val app = context.applicationContext
         val pm = app.packageManager
         Thread {
-            val source = IconVault.source(app)
+            val source = IconVault.source(app); val pack = IconPacks.chosen(app) != null
             fun icon(cn: android.content.ComponentName): android.graphics.drawable.Drawable {
                 if (OwnIcons.on(app)) try { OwnIcons.load(app, pm.getActivityInfo(cn, 0))?.let { return it } } catch (_: Throwable) { }
-                val ai = if (source == IconVault.THEME) null else pm.getActivityInfo(cn, 0)
-                return ai?.let { if (source == IconVault.SAVED) IconVault.load(app, it) else IconVault.original(app, it) } ?: pm.getActivityIcon(cn)
+                fun plain(): android.graphics.drawable.Drawable {
+                    val ai = if (source == IconVault.THEME) null else pm.getActivityInfo(cn, 0)
+                    return ai?.let { if (source == IconVault.SAVED) IconVault.load(app, it) else IconVault.original(app, it) } ?: pm.getActivityIcon(cn)
+                }
+                if (pack) try { IconPacks.load(app, pm.getActivityInfo(cn, 0)) { plain() }?.let { return it } } catch (_: Throwable) { }
+                return plain()
             }
             val out = apps.map { a -> try { IconShaper.render(icon(a.component), a.icon.width, mode) } catch (_: Throwable) { a.icon } }
             post { icons = out; invalidate() }

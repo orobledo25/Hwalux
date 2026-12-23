@@ -2756,7 +2756,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         invalidate()
     }
 
-    /** Casilla k de una carpeta grande [f] dibujada en [r]: 3×3 en la de 2×2, 6×3 en la de 4×2. */
+    /** Casilla k de una carpeta grande [f] dibujada en [r]: 3×3 en la de 2×2, 6×3 en la de 4×2 y 7×3 en la de 5×2. */
     private fun bigSlot(f: FolderItem, r: RectF, k: Int, out: RectF): RectF {
         val nx = f.slotCols; val ny = f.slotRows
         val u = min(r.width() / nx, r.height() / ny)

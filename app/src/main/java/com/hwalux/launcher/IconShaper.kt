@@ -70,6 +70,7 @@ object IconShaper {
     fun render(d: Drawable, px: Int, mode: Int): Bitmap {
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        if (d is PackIcon) { d.setBounds(0, 0, px, px); d.draw(c); return bmp }
         if (mode != UNIFORM) {
             d.setBounds(0, 0, px, px); d.draw(c)
             // EMUI entrega ya recortados los iconos de su tema, pero a los demás adaptativos les da

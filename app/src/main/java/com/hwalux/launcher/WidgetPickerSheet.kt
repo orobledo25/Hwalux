@@ -38,6 +38,8 @@ import kotlin.math.min
 class WidgetPickerSheet(
     private val act: Activity,
     private val dark: Boolean,
+    /** Solo los de una app: hoja más baja y todos a la vista. */
+    private val single: Boolean,
     private val providers: () -> List<AppWidgetProviderInfo>,
     private val spans: (AppWidgetProviderInfo) -> Pair<Int, Int>,
     private val onPick: (AppWidgetProviderInfo, Int, Int) -> Unit,
@@ -118,7 +120,7 @@ class WidgetPickerSheet(
         dialog.setContentView(root)
         dialog.setOnDismissListener { closed = true; loader?.interrupt(); jobs.clear(); onClose() }
         dialog.window?.let { w ->
-            w.setLayout(MATCH_PARENT, (act.resources.displayMetrics.heightPixels * 0.80f).toInt())
+            w.setLayout(MATCH_PARENT, (act.resources.displayMetrics.heightPixels * (if (single) 0.56f else 0.80f)).toInt())
             w.setGravity(Gravity.BOTTOM)
             // Hasta el borde inferior, también detrás de la barra de navegación.
             w.setDecorFitsSystemWindows(false)
@@ -134,6 +136,7 @@ class WidgetPickerSheet(
             act.runOnUiThread {
                 if (closed) return@runOnUiThread
                 groups = g
+                if (single) for (x in g) x.open = true
                 if (g.isEmpty()) status.text = L("No hay widgets disponibles", "No widgets available") else status.visibility = View.GONE
                 rebuild()
             }

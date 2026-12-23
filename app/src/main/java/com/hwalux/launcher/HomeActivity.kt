@@ -513,7 +513,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     /** Forma y origen de los iconos con los que se cargó el escritorio. */
     private var iconShape = ""
-    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}${OwnIcons.look(this)}"
+    private fun iconLook() = "${IconShaper.mode(this)}${IconVault.look(this)}${OwnIcons.look(this)}${IconPacks.lookToday(this)}"
 
     /** Barras del sistema: 0 integradas (transparentes), 1 translúcidas (bandera de EMUI), 2 del sistema. */
     private fun applySystemBars() {
@@ -1169,12 +1169,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
         if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
+        if (!pin && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
         val sc = if (pin) emptyList() else shortcutsOf(app)
         for (i in sc.indices) list.add(e(100 + i, (sc[i].shortLabel ?: sc[i].longLabel ?: "").toString(), false, G_OUT))
         if (inFolder != null) list.add(e(4, L("Sacar de la carpeta", "Remove from folder"), false, G_OUT))
         if (drawerMode) list.add(e(7, L("Quitar del escritorio", "Remove from home screen"), false, G_REMOVE))
         menu(x, y, app.label, list) { id ->
             if (id == 10) { removePin(app); return@menu }
+            if (id == 11) { pickWidget(from = app); return@menu }
             if (id >= 100) {
                 try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
                 return@menu
@@ -1537,13 +1539,17 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     // ---------------- Widgets ----------------
 
-    private fun pickWidget(stack: WidgetItem? = null) {
+    private fun widgetsOf(app: AppInfo) = awm.getInstalledProvidersForPackage(app.component.packageName, android.os.Process.myUserHandle())
+    private fun hasWidgets(app: AppInfo) = try { widgetsOf(app).isNotEmpty() } catch (_: Throwable) { false }
+
+    /** El selector: con todos los widgets, o solo los de la app [from]. */
+    private fun pickWidget(stack: WidgetItem? = null, from: AppInfo? = null) {
         stackTarget = stack?.widgetId ?: -1
         // Puede haber más de mil: la lista se pide y se prepara en segundo plano.
         val cells = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)
         // Con la hoja encima, el escritorio deja de animarse.
         home.paused = true
-        WidgetPickerSheet(this, home.dark, { awm.installedProviders }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
+        WidgetPickerSheet(this, home.dark, from != null, { if (from != null) widgetsOf(from) else awm.installedProviders }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
             home.paused = !resumedNow; home.invalidate()
         }).show()
     }
