@@ -1,19 +1,46 @@
 # Changelog
 
-## Unreleased
+## 1.1.7
 
-- Folders can now be stretched to 5 columns, the full width of a 5-column home screen, showing up to 21 apps. On a 4-column grid they shrink back without losing any app.
+**English**
+
+New
+- Folders can be stretched to 5 columns, the full width of a 5-column home screen, showing up to 21 apps. On a 4-column grid they shrink back without losing any app.
 - Icon packs: Settings lists the ones you have installed. Apps a pack doesn't include keep their usual icon, dressed with the pack's own background when it has one, and packs with a dated calendar icon change it every day.
 - Touch and hold an app and tap Widgets to see only the widgets of that app.
 - Widget color: the clocks, calendar, map and battery take their color from your wallpaper, or from one of seven palettes you choose in Settings or by touching and holding the widget. Charging stays green and low battery stays red.
-- Fixed: when you changed the number of columns, widgets were stretched for a moment before settling into their new size.
-- Slightly squarer numerals in the clock and calendar widgets.
-- Closing a folder: the panel now stays solid all the way back to its icon instead of fading out and leaving a trail.
-- Closing a folder whose page is full no longer shows a stray "+" button at the right edge of the screen.
+
+Changes
+- Closing a folder: the panel stays solid all the way back to its icon instead of fading out and leaving a trail.
 - Swiping up slowly from an app keeps your home screen behind it until you let go, so the app no longer shows up twice on the way to recent apps.
-- Swiping up from an app several times in a row no longer leaves only your widgets behind it, and after changing your mind mid-swipe the app now lands on its own card.
-- Opening and closing apps very quickly: no more bright strip over the status bar, and no more tiny home screen inside the closing window.
-- Fixed: some icons (a rounded color tile on white) showed a thin white edge around them.
+- Slightly squarer numerals in the clock and calendar widgets.
+
+Fixes
+- Opening and closing apps very quickly no longer shows a bright strip over the status bar or a tiny home screen inside the closing window.
+- Swiping up from an app several times in a row could leave only your widgets behind it. After changing your mind mid-swipe, the app now lands on its own card.
+- Closing a folder whose page is full showed a stray "+" button at the right edge of the screen.
+- When you changed the number of columns, widgets were stretched for a moment before settling into their new size.
+- Some icons (a rounded color tile on white) showed a thin white edge around them.
+
+**Español**
+
+Nuevo
+- Las carpetas se pueden estirar hasta 5 columnas, todo el ancho de un escritorio de 5, y enseñan hasta 21 apps. Con 4 columnas se encogen sin perder ninguna.
+- Paquetes de iconos: en Ajustes salen los que tengas instalados. Las apps que el paquete no trae siguen con su icono, con el fondo del paquete si lo tiene, y los calendarios con fecha cambian cada día.
+- Mantén pulsada una app y toca Widgets para ver solo los suyos.
+- Color de los widgets: los relojes, el calendario, el mapa y la batería toman el color de tu fondo o de una de siete paletas, que eliges en Ajustes o manteniendo pulsado el widget. La batería sigue verde al cargar y roja cuando queda poca.
+
+Cambios
+- Al cerrar una carpeta, el panel llega entero a su icono en vez de desvanecerse y dejar una estela.
+- Al subir despacio desde una app, detrás se queda tu escritorio hasta que sueltas, así que la app ya no se ve dos veces de camino a las recientes.
+- Números un poco más cuadrados en los widgets de reloj y calendario.
+
+Correcciones
+- Al abrir y cerrar apps muy rápido ya no sale una franja clara sobre la barra de estado ni un escritorio en pequeño dentro de la ventana que se cierra.
+- Al subir varias veces seguidas desde una app podían quedar detrás solo los widgets. Y si te arrepientes a medio gesto, la app cae ahora en su propia tarjeta.
+- Al cerrar una carpeta con la página llena asomaba un botón «+» suelto por el borde derecho.
+- Al cambiar el número de columnas, los widgets se estiraban un momento antes de ajustarse a su tamaño.
+- Algunos iconos (un cuadro de color redondeado sobre blanco) tenían un filo blanco alrededor.
 
 ## 1.1.6
 

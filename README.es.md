@@ -14,7 +14,7 @@
 <p align="center">
 <img src="docs/es/home.jpg" width="190" alt="Tu escritorio, de cristal">
 <img src="docs/es/light.jpg" width="190" alt="Luz inmersiva: se mueve al inclinar el teléfono">
-<img src="docs/es/folders.jpg" width="190" alt="Carpetas de hasta 4 × 2">
+<img src="docs/es/folders.jpg" width="190" alt="Carpetas grandes">
 <img src="docs/es/your-way.jpg" width="190" alt="A tu tamaño, a tu manera">
 </p>
 
@@ -55,7 +55,7 @@ Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conect
 
 ### Iconos
 
-**Hwalux no incluye paquetes de iconos.** Muestra el icono de cada app o, en Huawei, los del tema que tengas aplicado. Puedes cambiar su tamaño y su forma, y guardar los del tema actual para conservarlos aunque cambies de tema. Los iconos de colores de las imágenes son solo ilustraciones.
+**Hwalux no incluye paquetes de iconos.** Muestra el icono de cada app, los de un paquete que tengas instalado o, en Huawei, los del tema que tengas aplicado. Puedes cambiar su tamaño y su forma, y guardar los del tema actual para conservarlos aunque cambies de tema. Los iconos de colores de las imágenes son solo ilustraciones.
 
 ## Requisitos
 

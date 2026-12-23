@@ -14,7 +14,7 @@
 <p align="center">
 <img src="docs/en/home.jpg" width="190" alt="Your home screen, in glass">
 <img src="docs/en/light.jpg" width="190" alt="Immersive light: it moves as you tilt the phone">
-<img src="docs/en/folders.jpg" width="190" alt="Large folders, up to 4 × 2">
+<img src="docs/en/folders.jpg" width="190" alt="Large folders">
 <img src="docs/en/your-way.jpg" width="190" alt="Your size, your way">
 </p>
 
@@ -55,7 +55,7 @@ Everything is free. There are no ads, accounts or analytics. It only goes online
 
 ### Icons
 
-**Hwalux does not include any icon packs.** It shows each app's own icon or, on Huawei, the ones from the theme you have applied. You can change their size and shape, and save the current theme's icons to keep them after switching themes. The colorful icons in the images are only illustrations.
+**Hwalux does not include any icon packs.** It shows each app's own icon, the ones from an icon pack you have installed or, on Huawei, the ones from the theme you have applied. You can change their size and shape, and save the current theme's icons to keep them after switching themes. The colorful icons in the images are only illustrations.
 
 ## Requirements
 
