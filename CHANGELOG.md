@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.5
+
+**English**
+
+New
+- Music capsule: when notification icons reach the camera, the wide capsule shrinks to the glow around it so it doesn't cover them, and opens again once they're gone. Settings → Music → "Shrink when it doesn't fit". Not tested on phones with a wide camera cutout, such as the Mate 80.
+
+Changes
+- Glass clock: no more rainbow edges, and reflections are almost white instead of taking the wallpaper's yellows and pinks. The numerals are slightly squarer. Lock screen and home screen.
+
+Fixes
+- Swiping up or down on a widget that isn't in a stack no longer opens its app. It now acts as it does anywhere else on the home screen.
+- Lock clock: if another app opened a window right as the phone locked, Huawei's lock screen stayed in view until you unlocked. The clock now comes back when the screen turns on, without covering the camera or a ringing timer.
+
+Not tested yet: a real incoming call while the phone is locked.
+
+**Español**
+
+Nuevo
+- Cápsula de música: cuando los iconos de avisos llegan a la cámara, la cápsula ancha se encoge a su halo para no taparlos, y se abre otra vez al quitarlos. Ajustes → Música → «Encoger si no cabe». Sin probar en teléfonos con la cámara ancha, como el Mate 80.
+
+Cambios
+- Reloj de cristal: sin filos de arcoíris y con reflejos casi blancos, en vez de los amarillos y rosas del fondo. Las cifras son un poco más cuadradas. En el bloqueo y en el escritorio.
+
+Arreglos
+- Deslizar hacia arriba o hacia abajo sobre un widget que no está en una pila ya no abre su app. Ahora hace lo mismo que en el resto del escritorio.
+- Reloj del bloqueo: si otra app abría una ventana justo al bloquear, se quedaba a la vista el bloqueo de Huawei hasta desbloquear. Ahora el reloj vuelve al encender la pantalla, sin tapar la cámara ni un temporizador que suena.
+
+Sin probar todavía: una llamada real con el teléfono bloqueado.
+
 ## 1.1.4
 
 **English**

@@ -72,9 +72,14 @@ class RecentsGesture : AccessibilityService() {
                 return
             }
             if (intent.action == Safety.HOME_CHANGED) { recentsMade = false; if (!Safety.isHome(context)) stepDown() }
-            else if (intent.action == Intent.ACTION_SCREEN_OFF) { abort(); dropIdle.run(); hide(); island?.update(); LockActivity.dimmed(); LockActivity.open(context) }
+            else if (intent.action == Intent.ACTION_SCREEN_OFF) { overLock = null; abort(); dropIdle.run(); hide(); island?.update(); LockActivity.dimmed(); LockActivity.open(context) }
+            else if (intent.action == Intent.ACTION_SCREEN_ON) LockActivity.lit(context)
         }
     }
+
+    /** La app que enseñó una pantalla desde que se apagó el teléfono: con él bloqueado, solo puede ser una llamada, una alarma o la cámara. */
+    private var overLock: ComponentName? = null
+    private var overAt = 0L
 
     /** Este aviso lo manda la interfaz del sistema, no el sistema: a un receptor no exportado no le llega nunca. */
     private val unlocked = object : BroadcastReceiver() {
@@ -116,7 +121,7 @@ class RecentsGesture : AccessibilityService() {
         try { contentResolver.registerContentObserver(Settings.Secure.getUriFor(NAV_KEY), false, navigation) } catch (_: Throwable) { }
         // Encenderlo en Accesibilidad ya es pedir el gesto, salvo que se encienda para el doble toque.
         if (Edition.huawei && !gestureOn(this) && !others(this)) getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).edit().putBoolean("recents_gesture", true).apply()
-        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Safety.HOME_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_SHUTDOWN) }, Context.RECEIVER_NOT_EXPORTED)
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Safety.HOME_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_SHUTDOWN) }, Context.RECEIVER_NOT_EXPORTED)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_EXPORTED)
         try { audio.addOnModeChangedListener(mainExecutor, calls) } catch (_: Throwable) { }
         if (islandOn(this)) island = MusicIsland(this).also { it.start() }
@@ -160,6 +165,7 @@ class RecentsGesture : AccessibilityService() {
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
+        overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis()
         if (pkg != packageName) sheetArrived()
         if (cls != HomeActivity::class.java.name) { landedAt = SystemClock.uptimeMillis(); if (solid) leaveSolid() }
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
@@ -1511,6 +1517,23 @@ class RecentsGesture : AccessibilityService() {
 
         /** Lo último que se abrió es de esta app: con el teléfono bloqueado, no hay una alarma ni una cámara delante. */
         val ownInFront: Boolean get() = instance?.let { it.front == null || it.front == it.packageName } ?: false
+
+        /**
+         * Qué hay de otra app a la vista encima del bloqueo, o null si nada. [lit]: cuándo se encendió la pantalla. Lo que se abrió
+         * mucho antes no la encendió, así que no es una alarma ni una llamada: está debajo. Lo demás se le pregunta al sistema:
+         * si su pantalla no declara que sale sobre el bloqueo, tampoco se ve. Ante la duda, se da por hecho que sí.
+         */
+        fun over(ctx: Context, lit: Long): String? {
+            val s = instance ?: return "?"
+            val c = s.overLock ?: return null
+            val before = lit - s.overAt
+            val shows = try { ctx.packageManager.getActivityInfo(c, 0).flags and SHOW_WHEN_LOCKED != 0 } catch (_: Throwable) { true }
+            val cam = try { c.packageName == ctx.packageManager.resolveActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE), 0)?.activityInfo?.packageName } catch (_: Throwable) { true }
+            android.util.Log.i("Hwalux", "encima del bloqueo: ${c.flattenToShortString()} antes=$before declara=$shows cámara=$cam")
+            return if (cam || shows) c.packageName else if (before > 1500L || Badges.connected) null else c.packageName
+        }
+        /** ActivityInfo.FLAG_SHOW_WHEN_LOCKED, que no es pública. */
+        private const val SHOW_WHEN_LOCKED = 0x800000
 
         /** Se va a las recientes desde el escritorio, o ya están debajo del escenario. */
         val homeAway: Boolean get() = instance?.let { it.homeLeaving || it.homeBehind } ?: false

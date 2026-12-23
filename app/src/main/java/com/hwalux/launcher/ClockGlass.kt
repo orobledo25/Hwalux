@@ -301,21 +301,19 @@ half4 main(float2 p) {
     float3 N = normalize(float3(n, 0.10 + sqrt(1.0 - edge * edge)));
     float fine = step(iSplit, p.y); // la fecha: trazo fino, más llena para leerse bien
 
-    // El fondo a través del relieve, con un poco de aberración cromática en el bisel.
+    // El fondo a través del relieve. Sin separar los colores en el bisel: hacía de prisma y dejaba filos amarillos y rosas.
     float2 off = n * iRefract * mix(1.0, 0.1, fine);
     half3 bg = soft.eval(p + iAt + off).rgb;
-    bg.r = soft.eval(p + iAt + off * 1.25).r;
-    bg.b = soft.eval(p + iAt + off * 0.75).b;
     if (iSharp > 0.0) {
         // Cristal claro: la foto se ve tal cual, solo torcida por el relieve.
         half3 sh = sharp.eval(p + iAt + off).rgb;
-        sh.r = sharp.eval(p + iAt + off * 1.25).r;
-        sh.b = sharp.eval(p + iAt + off * 0.75).b;
         bg = mix(bg, sh * half(1.0 - iVeil), half(iSharp * 0.85 * (1.0 - fine)));
     }
 
     half lum = dot(bg, half3(0.2126, 0.7152, 0.0722));
     half3 vivid = clamp(mix(half3(lum), bg, 1.35), half3(0.0), half3(1.0));
+    // Los reflejos son luz casi blanca, con solo un resto del color del fondo.
+    half3 sheen = mix(half3(dot(vivid, half3(0.2126, 0.7152, 0.0722))), vivid, 0.22);
     // El tono del fondo a toda luz y algo aclarado: el esmerilado se tiñe del fondo en vez de volverse lechoso.
     half top = max(max(vivid.r, vivid.g), vivid.b);
     half3 pale = mix(vivid / max(top, 0.22), half3(1.0), 0.32);
@@ -351,16 +349,17 @@ half4 main(float2 p) {
     float line = 1.0 - smoothstep(0.05, 0.75, deep);
     c += rimCol * half(k * line * (0.22 + 0.55 * spec + 0.30 * back) * mix(1.0, 0.75, iInk));
 
-    // Cifra inflada: el costado refleja el entorno (la luz del fondo, vista del revés y más viva).
+    // Cifra inflada: el costado refleja el entorno (la luz del fondo, vista del revés y casi sin color).
     float fres = pow(1.0 - N.z, 1.6) * k;
     half3 env = soft.eval(p + iAt - n * iRefract * 4.5).rgb;
-    half3 sky = mix(env, mix(pale, half3(1.0), 0.45), half(0.55 * (1.0 - 0.45 * iClear) * smoothstep(0.25, -0.75, N.y)));
+    env = mix(half3(dot(env, half3(0.2126, 0.7152, 0.0722))), env, 0.22);
+    half3 sky = mix(env, mix(pale, half3(1.0), 0.80), half(0.55 * (1.0 - 0.45 * iClear) * smoothstep(0.25, -0.75, N.y)));
     c = mix(c, sky, half(0.72 * fres));
     // Lado en sombra: da volumen sin ensuciar el color.
     c *= half(1.0 - k * 0.26 * smoothstep(0.15, 0.95, dot(N.xy, -iLight)) * (1.0 - line));
-    // La luz que atraviesa el cristal se junta en el lado contrario, con el color del fondo.
+    // La luz que atraviesa el cristal se junta en el lado contrario.
     float through = smoothstep(0.35, 0.80, dot(N.xy, -iLight)) * (1.0 - smoothstep(0.80, 1.0, dot(N.xy, -iLight)));
-    c += half3(vivid) * half(k * 0.40 * through);
+    c += sheen * half(k * 0.40 * through);
     // Brillo nítido de una ventana alargada y, alrededor, uno ancho; los dos siguen la inclinación.
     float3 H = normalize(float3(iLight * 0.85, 1.0));
     float nh = max(dot(N, H), 0.0);

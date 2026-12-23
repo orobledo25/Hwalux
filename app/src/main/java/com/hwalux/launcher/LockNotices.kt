@@ -87,6 +87,11 @@ object LockNotices {
     }
     private val PHONE = setOf("com.huawei.contacts", "com.android.contacts", "com.android.incallui", "com.android.phone", "com.android.server.telecom")
 
+    /** Hay una alarma o una llamada pidiendo la pantalla entera. */
+    fun urgent(): Boolean = try {
+        service?.activeNotifications?.any { val n = it.notification; n?.fullScreenIntent != null && (n.category == Notification.CATEGORY_ALARM || n.category == Notification.CATEGORY_CALL) } ?: false
+    } catch (_: Throwable) { false }
+
     fun wanted(ctx: Context) = LockActivity.wanted(ctx) && ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("lock_notices", true)
 
     private fun setting(ctx: Context, key: String, other: Int) = try { Settings.Secure.getInt(ctx.contentResolver, key, other) } catch (_: Throwable) { other }

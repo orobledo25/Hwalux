@@ -339,12 +339,14 @@ class HomeSettingsActivity : Activity() {
                         onCancel = { HomeSettings.putBool(this, "music_island", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false); accessNext = true })
                     else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess() }
                 }, give).missing(!access),
-            ui.row(L("Forma de la cápsula", "Capsule shape"), L("Ancha: la carátula a un lado de la cámara y las barras al otro. Se recomienda ocultar los iconos de notificación de las apps (Ajustes del teléfono → Notificaciones y barra de estado) para que no queden debajo de la cápsula", "Wide: the cover on one side of the camera and the bars on the other. Hiding app notification icons is recommended (phone Settings → Notifications & status bar) so they don’t end up under the capsule"),
+            ui.row(L("Forma de la cápsula", "Capsule shape"), L("Ancha: la carátula a un lado de la cámara y las barras al otro.", "Wide: the cover on one side of the camera and the bars on the other."),
                 null).apply { tag = "nodiv" },
             // El control va debajo, a todo lo ancho: al lado dejaba la explicación en una columna estrecha.
             sized(ui.segmented(listOf(L("Solo la cámara", "Camera only"), L("Ancha", "Wide")), if (sp.getBoolean("island_wide", true)) 1 else 0) { i ->
                 HomeSettings.putBool(this, "island_wide", i == 1); RecentsGesture.islandRestyle(this)
             }, -1f),
+            ui.row(L("Encoger si no cabe", "Shrink when it doesn’t fit"), L("La cápsula ancha se queda en el halo de la cámara cuando los iconos de avisos llegan hasta ella, y se abre al quitarlos", "The wide capsule becomes just the glow around the camera when notification icons reach it, and opens again once they’re gone"),
+                ui.switchView(sp.getBoolean("island_fit", true)) { on -> HomeSettings.putBool(this, "island_fit", on); RecentsGesture.islandPlace() }),
             spacer(10f),
             ui.dividerView(),
             sliderRow(L("Posición (− sube, + baja)", "Position (− up, + down)"), -8, 8, sp.getInt("island_y", 0), " dp") { v -> HomeSettings.putInt(this, "island_y", v); RecentsGesture.islandPlace() },
