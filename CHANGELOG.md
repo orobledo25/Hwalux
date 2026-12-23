@@ -7,7 +7,8 @@
 - Touch and hold an app and tap Widgets to see only the widgets of that app.
 - Widget color: the clocks, calendar, map and battery take their color from your wallpaper, or from one of seven palettes you choose in Settings or by touching and holding the widget. Charging stays green and low battery stays red.
 - Fixed: when you changed the number of columns, widgets were stretched for a moment before settling into their new size.
-- Fixed: some icons (a rounded color tile on white) showed a thin white edge at the corners.
+- Slightly squarer numerals in the widgets: both clocks, calendar, battery and weather.
+- Fixed: some icons (a rounded color tile on white) showed a thin white edge around them.
 
 ## 1.1.6
 

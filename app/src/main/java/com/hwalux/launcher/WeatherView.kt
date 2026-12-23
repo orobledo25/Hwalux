@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
  */
 class WeatherView(ctx: Context) : LiveView(ctx) {
     private fun text(weight: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
+    private val cifras = Paint(Paint.ANTI_ALIAS_FLAG)
     private val big = text(300); private val title = text(500); private val body = text(400)
     private val shader = RuntimeShader(SKY)
     private val fill = Paint().apply { this.shader = this@WeatherView.shader }
@@ -181,9 +182,20 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         c.drawText(s, x, y, p); p.textSize = was
     }
 
+    /** La temperatura: el signo y el grado son de la letra; las cifras, las de Hwalux. */
+    private fun degrees(c: Canvas, t: String, x: Float, y: Float, size: Float) {
+        big.textSize = size
+        val n = t.filter { it in '0'..'9' }
+        if (n.isEmpty()) { c.drawText(t, x - 0.04f * size, y, big); return }
+        val at = t.indexOf(n); var l = x
+        if (at > 0) { c.drawText(t, 0, at, l - 0.04f * size, y, big); l += big.measureText(t, 0, at) }
+        l += Numerals.write(c, cifras, n, l, y, size, 0.085f)
+        c.drawText(t, at + n.length, t.length, l + 0.02f * size, y, big)
+    }
+
     private fun write(c: Canvas, w: Float, h: Float) {
         // Siempre blanco: va sobre su propio cielo, no sobre el fondo.
-        for (p in arrayOf(big, title, body)) { p.color = Color.WHITE; p.textAlign = Paint.Align.LEFT; p.setShadowLayer(5f * d, 0f, d, 0x4D000000) }
+        for (p in arrayOf(big, cifras, title, body)) { p.color = Color.WHITE; p.textAlign = Paint.Align.LEFT; p.setShadowLayer(5f * d, 0f, d, 0x4D000000) }
         val wide = wide(w, h)
         val u = d * (if (wide) min(h / (150f * d), w / (318f * d)) else min(w, h) / (150f * d))
         val x = 18f * u; val o = data
@@ -193,8 +205,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val state = if (o == null) note else Weather.describe(o.now.symbol)
         if (!wide) {
             put(c, title, place, x, 31f * u, w - 2f * x)
-            big.textSize = 50f * u
-            c.drawText(temp, x - 2f * u, 80f * u, big)
+            degrees(c, temp, x, 80f * u, 50f * u)
             // Abajo del todo, para que en uno más alto quede cielo a la vista.
             val end = h - 19f * u
             if (range != null) { put(c, body, range, x, end, w - 2f * x); put(c, title.also { it.textSize = 13f * u }, state, x, end - 18f * u, w - 2f * x) }
@@ -203,8 +214,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         }
         val half = w * 0.5f
         put(c, title, place, x, 31f * u, half - x)
-        big.textSize = 46f * u
-        c.drawText(temp, x - 2f * u, 75f * u, big)
+        degrees(c, temp, x, 75f * u, 46f * u)
         title.textAlign = Paint.Align.RIGHT; body.textAlign = Paint.Align.RIGHT
         title.textSize = 13.5f * u
         put(c, title, state, w - x, 31f * u, half - x)

@@ -299,6 +299,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
 class BatteryView(ctx: Context) : LiveView(ctx) {
     private val shader = RuntimeShader(LIQUID)
     private val fill = Paint().apply { this.shader = this@BatteryView.shader }
+    private val cifras = Paint(Paint.ANTI_ALIAS_FLAG)
     private val big = text(400); private val small = text(600); private val tiny = text(400)
     private val paper = Paper(d).also { it.dress(resources) }
     private val cell = android.graphics.RectF()
@@ -520,10 +521,9 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         val name = L("Batería", "Battery")
         /** El número, con su «%» pequeño y el rayo si carga. */
         fun number(y: Float, size: Float) {
-            put(c, big, n, x - 0.04f * size, y, size, paper.ink)
-            val nw = big.measureText(n)
-            put(c, big, "%", x + nw + 0.02f * size, y, size * 0.5f, paper.sub)
-            if (charging) bolt(c, x + nw + big.measureText("%") + 0.14f * size, y - 0.53f * size, 0.5f * size)
+            cifras.color = paper.ink; val nw = Numerals.write(c, cifras, n, x, y, size)
+            put(c, big, "%", x + nw + 0.06f * size, y, size * 0.5f, paper.sub)
+            if (charging) bolt(c, x + nw + big.measureText("%") + 0.18f * size, y - 0.53f * size, 0.5f * size)
         }
         when {
             row -> { number(h / 2f + 6f * u, 33f * u); put(c, tiny, brief().ifEmpty { name }, x, h / 2f + 23f * u, 11.5f * u, paper.sub, cell.left - x - 8f * u) }
