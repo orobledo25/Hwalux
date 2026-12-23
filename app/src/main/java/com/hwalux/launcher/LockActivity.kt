@@ -483,6 +483,26 @@ class LockActivity : Activity() {
             open(ctx)
         }
 
+        /**
+         * Se encendió la pantalla. El reloj ya debería estar delante; si otra app abrió una ventana justo al bloquear, el sistema lo
+         * quitó de en medio y enseña su propio bloqueo, y ahí se quedaba hasta desbloquear. Una llamada, una alarma o la cámara sí
+         * se ven encima del bloqueo: con ellas no se toca nada.
+         */
+        fun lit(ctx: Context) { val at = android.os.SystemClock.uptimeMillis(); if (wanted(ctx)) main.postDelayed({ regain(ctx, at) }, LIT_MS) }
+        private fun regain(ctx: Context, at: Long) {
+            val a = showing
+            if (cameBack || parting || a != null && (a.fore || a.asking)) return
+            if (!ctx.getSystemService(PowerManager::class.java).isInteractive || !ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+            val over = RecentsGesture.over(ctx, at)
+            val busy = ringing || over != null || LockNotices.urgent()
+            android.util.Log.i("Hwalux", "bloqueo sin reloj al encender: encima=$over vuelve=${!busy}")
+            if (busy) return
+            cameBack = true
+            open(ctx)
+        }
+        /** Lo que se le da al reloj, o a una alarma, para salir por su cuenta al encenderse la pantalla. */
+        private const val LIT_MS = 300L
+
         /** Al apagarse la pantalla, para que ya esté cuando se encienda. Solo con un bloqueo de verdad y sin una llamada. */
         fun open(service: Context) {
             if (!wanted(service)) return
