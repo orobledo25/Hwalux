@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.5
 
 **English**
 
@@ -12,7 +12,9 @@ Changes
 
 Fixes
 - Swiping up or down on a widget that isn't in a stack no longer opens its app. It now acts as it does anywhere else on the home screen.
-- Lock clock: if another app opened a window right as the phone locked, Huawei's lock screen stayed in view until you unlocked. The clock now comes back when the screen turns on, and never covers the camera or an alarm.
+- Lock clock: if another app opened a window right as the phone locked, Huawei's lock screen stayed in view until you unlocked. The clock now comes back when the screen turns on, without covering the camera or a ringing timer.
+
+Not tested yet: a real incoming call while the phone is locked.
 
 **Español**
 
@@ -24,7 +26,9 @@ Cambios
 
 Arreglos
 - Deslizar hacia arriba o hacia abajo sobre un widget que no está en una pila ya no abre su app. Ahora hace lo mismo que en el resto del escritorio.
-- Reloj del bloqueo: si otra app abría una ventana justo al bloquear, se quedaba a la vista el bloqueo de Huawei hasta desbloquear. Ahora el reloj vuelve al encender la pantalla, sin tapar la cámara ni una alarma.
+- Reloj del bloqueo: si otra app abría una ventana justo al bloquear, se quedaba a la vista el bloqueo de Huawei hasta desbloquear. Ahora el reloj vuelve al encender la pantalla, sin tapar la cámara ni un temporizador que suena.
+
+Sin probar todavía: una llamada real con el teléfono bloqueado.
 
 ## 1.1.4
 
