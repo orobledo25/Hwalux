@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.6
 
 **English**
 
@@ -8,6 +8,7 @@ New
 - Analog clock widget (2 × 2), with the date placed where the hands don't cover it.
 - Digital clock widget (2 × 2), with the day and your next alarm.
 - Map widget (2 × 2 and 4 × 2): streets, water and parks around your approximate area, drawn in Hwalux's own colors for light and dark. Tap it to open your maps app; the 4 × 2 size also looks for food, gas, coffee and pharmacies nearby. Map data comes from OpenFreeMap and OpenStreetMap, and is only downloaded if you add the widget.
+- The first-run introduction shows the new widgets.
 
 Changes
 - Living glass widget: no more yellow and pink tints. Reflections are almost white, like on the glass clock.
@@ -21,6 +22,7 @@ Nuevo
 - Widget de reloj analógico (2 × 2), con la fecha donde no la tapan las agujas.
 - Widget de reloj digital (2 × 2), con el día y tu próxima alarma.
 - Widget de mapa (2 × 2 y 4 × 2): calles, agua y parques de tu zona aproximada, dibujados con los colores de Hwalux de día y de noche. Al tocarlo se abre tu app de mapas; en 4 × 2 también busca comida, gasolina, café y farmacias cerca. Los datos son de OpenFreeMap y OpenStreetMap, y solo se descargan si pones el widget.
+- La presentación de la primera vez enseña los widgets nuevos.
 
 Cambios
 - Widget de cristal vivo: sin tonos amarillos ni rosados. Los reflejos son casi blancos, como en el reloj de cristal.
