@@ -20,9 +20,10 @@ object Numerals {
         return w
     }
 
-    /** Altura de las curvas respecto al ancho: algo más altas que un círculo. */
-    private const val TALL = 0.60f
-    private const val K = 0.5523f
+    /** Altura de las curvas respecto al ancho. */
+    private const val TALL = 0.55f
+    /** Cuánto se abomban las curvas: 0,5523 es una elipse; con más, los hombros se llenan y la cifra es más cuadrada. */
+    private const val K = 0.70f
 
     /** [rows]: los renglones de la hora, con cifras o dos puntos. La esquina de arriba a la izquierda es ([x], [y]). */
     fun path(rows: List<String>, s: Cells, x: Float, y: Float): Path {
@@ -60,7 +61,7 @@ object Numerals {
     }
 
     /** Una caja de lados rectos y cabeza y pie curvos; [k]: cuánto se abomba la curva. */
-    private fun pill(x: Float, y: Float, r: Float, b: Float, rx: Float, ry: Float, k: Float = 0.60f) = Path().apply {
+    private fun pill(x: Float, y: Float, r: Float, b: Float, rx: Float, ry: Float, k: Float = 0.72f) = Path().apply {
         val n = 1f - k
         moveTo(x, y + ry); cubicTo(x, y + ry * n, x + rx * n, y, x + rx, y); lineTo(r - rx, y)
         cubicTo(r - rx * n, y, r, y + ry * n, r, y + ry); lineTo(r, b - ry)
