@@ -142,6 +142,8 @@ object IconShaper {
             val i = queue[q]; val x = i % s; val y = i / s
             for (yy in maxOf(0, y - soft)..minOf(s - 1, y + soft)) for (xx in maxOf(0, x - soft)..minOf(s - 1, x + soft)) wide[yy * s + xx] = true
         }
+        // Entre la esquina y el lado recto queda un píxel tan mezclado que ya no parece blanco: el contorno entero se rehace igual.
+        for (y in 0 until s) for (x in 0 until s) if (minOf(x, y, minOf(s - 1 - x, s - 1 - y)) < soft) wide[y * s + x] = true
         val new = px.copyOf()
         for (i in px.indices) if (wide[i]) {
             var x = (i % s).toFloat(); var y = (i / s).toFloat()
