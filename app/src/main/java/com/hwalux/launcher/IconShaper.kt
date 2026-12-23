@@ -76,7 +76,7 @@ object IconShaper {
             // EMUI entrega ya recortados los iconos de su tema, pero a los demás adaptativos les da
             // una máscara cuadrada: esos se redondean aquí.
             val k = (px * 0.03f).toInt()
-            if (d is AdaptiveIconDrawable && Color.alpha(bmp.getPixel(k, k)) > 200) c.drawPath(outside(px), maskPaint)
+            if (d is AdaptiveIconDrawable && Color.alpha(bmp.getPixel(k, k)) > 200) { fillCorners(bmp); c.drawPath(outside(px), maskPaint) }
             return bmp
         }
         if (d is AdaptiveIconDrawable) {
@@ -85,6 +85,7 @@ object IconShaper {
             val bg = d.background; val fg = d.foreground
             if (bg != null) { bg.setBounds(-ext, -ext, px + ext, px + ext); bg.draw(c) } else c.drawColor(Color.WHITE)
             if (fg != null) { fg.setBounds(-ext, -ext, px + ext, px + ext); fg.draw(c) }
+            fillCorners(bmp)
             c.drawPath(outside(px), maskPaint)
             return bmp
         }
@@ -98,6 +99,7 @@ object IconShaper {
             val e = (px * 0.06f).toInt()
             d.setBounds(-e, -e, px + e, px + e); d.draw(c)
             d.setBounds(0, 0, px, px)
+            fillCorners(bmp)
             c.drawPath(outside(px), maskPaint)
         } else {
             c.drawPath(shape(px), fillPaint)
@@ -107,6 +109,48 @@ object IconShaper {
         }
         probe.recycle()
         return bmp
+    }
+
+    /**
+     * Hay iconos que son un cuadro de color ya redondeado sobre blanco. Si es más redondo que nuestra forma, en las esquinas asoma
+     * un filo blanco: se rellena con el color que tiene al lado, hacia el centro. Si el blanco sigue hacia dentro es el fondo del
+     * icono, y no se toca.
+     */
+    private fun fillCorners(b: Bitmap) {
+        val s = b.width; if (s < 24 || b.height != s) return
+        val px = IntArray(s * s); b.getPixels(px, 0, s, 0, 0, s, s)
+        fun pale(c: Int) = Color.alpha(c) < 128 || minOf(Color.red(c), Color.green(c), Color.blue(c)) >= 226
+        val corners = intArrayOf(0, s - 1, (s - 1) * s, s * s - 1)
+        if (corners.none { pale(px[it]) }) return
+        val out = BooleanArray(s * s); val queue = IntArray(s * s); var head = 0; var tail = 0
+        val mid = (s - 1) / 2f; val deep = mid * 0.86f
+        fun inner(i: Int) = (abs(i % s - mid) / deep).pow(4.6f) + (abs(i / s - mid) / deep).pow(4.6f) < 1f
+        for (k in corners) if (pale(px[k]) && !out[k]) { out[k] = true; queue[tail++] = k }
+        while (head < tail) {
+            val i = queue[head++]; val x = i % s
+            if (inner(i)) return
+            for (n in 0 until 4) {
+                val j = when (n) { 0 -> if (x > 0) i - 1 else -1; 1 -> if (x < s - 1) i + 1 else -1; 2 -> i - s; else -> i + s }
+                if (j < 0 || j >= s * s || out[j] || !pale(px[j])) continue
+                out[j] = true; queue[tail++] = j
+            }
+        }
+        // El borde suavizado aún lleva blanco mezclado: el color se toma un poco más adentro, y él también se cambia.
+        val soft = maxOf(2, s / 48)
+        val wide = out.copyOf()
+        for (q in 0 until tail) {
+            val i = queue[q]; val x = i % s; val y = i / s
+            for (yy in maxOf(0, y - soft)..minOf(s - 1, y + soft)) for (xx in maxOf(0, x - soft)..minOf(s - 1, x + soft)) wide[yy * s + xx] = true
+        }
+        val new = px.copyOf()
+        for (i in px.indices) if (wide[i]) {
+            var x = (i % s).toFloat(); var y = (i / s).toFloat()
+            val dx = mid - x; val dy = mid - y; val l = maxOf(abs(dx), abs(dy), 1f)
+            var j = i
+            while (wide[j]) { x += dx / l; y += dy / l; if (abs(x - mid) < 1f && abs(y - mid) < 1f) return; j = y.toInt() * s + x.toInt() }
+            new[i] = px[j]
+        }
+        b.setPixels(new, 0, s, 0, 0, s, s)
     }
 
     /** Verdadero si el icono ocupa casi todo el cuadro (opaco a 12% del borde en los 4 lados). */
