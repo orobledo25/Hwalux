@@ -16,6 +16,11 @@ internal class Paper(private val d: Float) {
     var sub = 0; private set
     var faint = 0; private set
     var accent = 0; private set
+    /** El degradado de color; el de día sirve también de noche cuando lleva letra blanca encima. */
+    var a = 0; private set
+    var b = 0; private set
+    var deepA = 0; private set
+    var deepB = 0; private set
     var hair = 0; private set
     /** Lo que va hundido en ella: el hueco de la pila, un botón. */
     var well = 0; private set
@@ -23,9 +28,12 @@ internal class Paper(private val d: Float) {
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     fun dress(r: Resources) {
+        val tint = WidgetTint.now
         night = (r.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        if (night) { top = 0xFF20222E.toInt(); low = 0xFF161821.toInt(); ink = 0xFFF3F4FA.toInt(); sub = 0xFFA3A8BC.toInt(); faint = 0xFF6A7086.toInt(); accent = 0xFF97A0FF.toInt(); hair = 0x1FFFFFFF; well = 0xFF2D3040.toInt() }
-        else { top = 0xFFFFFFFF.toInt(); low = 0xFFF5F6FC.toInt(); ink = 0xFF161A2B.toInt(); sub = 0xFF666C82.toInt(); faint = 0xFFA6ACBE.toInt(); accent = 0xFF4A55E8.toInt(); hair = 0x14000000; well = 0xFFE9EBFB.toInt() }
+        if (night) { top = 0xFF20222E.toInt(); low = 0xFF161821.toInt(); ink = 0xFFF3F4FA.toInt(); sub = 0xFFA3A8BC.toInt(); faint = 0xFF6A7086.toInt(); hair = 0x1FFFFFFF; well = 0xFF2D3040.toInt() }
+        else { top = 0xFFFFFFFF.toInt(); low = 0xFFF5F6FC.toInt(); ink = 0xFF161A2B.toInt(); sub = 0xFF666C82.toInt(); faint = 0xFFA6ACBE.toInt(); hair = 0x14000000; well = 0xFFE9EBFB.toInt() }
+        val t = if (night) tint.night else tint.day
+        accent = t.ink; a = t.a; b = t.b; deepA = tint.day.a; deepB = tint.day.b
     }
 
     /** Las esquinas las recorta quien aloja el widget. */

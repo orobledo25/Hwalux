@@ -128,7 +128,7 @@ class MapView(ctx: Context) : LiveView(ctx) {
         val s = scene ?: return
         if (width == 0 || height == 0) return
         val u = lay(); val w = hole.width().roundToInt(); val h = hole.height().roundToInt()
-        val key = "${System.identityHashCode(s)} $w $h ${paper.night}"
+        val key = "${System.identityHashCode(s)} $w $h ${paper.night} ${WidgetTint.rev}"
         if (key == picKey && pic != null) return
         val night = paper.night; val here = name; val ink = paper.sub
         if (demo) { pic = plot(s, w, h, u, night, here, ink); picKey = key; redraw(); return }
@@ -138,7 +138,7 @@ class MapView(ctx: Context) : LiveView(ctx) {
     private fun plot(s: MapData.Scene, w: Int, h: Int, u: Float, night: Boolean, here: String, ink: Int): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
         c.drawColor(if (night) 0xFF1A1C27.toInt() else 0xFFE5E8F1.toInt())
-        val k = min(w, h) / (KM * s.km).toFloat()
+        val k = min(w, h) / (KM * s.km).toFloat(); val tone = WidgetTint.now
         val f = Paint(Paint.ANTI_ALIAS_FLAG)
         val l = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         c.save(); c.translate(w / 2f, h / 2f); c.scale(k, k)
@@ -151,10 +151,10 @@ class MapView(ctx: Context) : LiveView(ctx) {
         road(s.rail, 0.7f, if (night) 0xFF4A4F66.toInt() else 0xFFC3C7D6.toInt())
         // Primero todos los bordes y luego los rellenos: los cruces quedan abiertos.
         val rim = if (night) 0xFF1A1C27.toInt() else 0xFFCDD2E3.toInt()
-        road(s.mid, 3.4f, rim); road(s.main, 4.6f, rim); road(s.fast, 4.6f, if (night) 0xFF1A1C27.toInt() else 0xFF9BA6F0.toInt())
+        road(s.mid, 3.4f, rim); road(s.main, 4.6f, rim); road(s.fast, 4.6f, if (night) 0xFF1A1C27.toInt() else WidgetTint.blend(Color.WHITE, tone.day.ink, 0.52f))
         road(s.mid, 2.3f, if (night) 0xFF43485F.toInt() else Color.WHITE)
         road(s.main, 3.3f, if (night) 0xFF565C7C.toInt() else Color.WHITE)
-        road(s.fast, 3.4f, if (night) 0xFF6A6FC4.toInt() else 0xFFC4CBFF.toInt())
+        road(s.fast, 3.4f, if (night) WidgetTint.blend(0xFF1A1C27.toInt(), tone.night.ink, 0.62f) else WidgetTint.blend(Color.WHITE, tone.day.ink, 0.29f))
         c.restore()
         // Nombres de barrios: los más importantes, sin pisarse ni meterse bajo lo que va encima.
         val t = text(600); t.textAlign = Paint.Align.CENTER; t.textSize = 8.2f * u
@@ -285,7 +285,7 @@ class MapView(ctx: Context) : LiveView(ctx) {
 
     private fun pin(c: Canvas, x: Float, y: Float, u: Float) {
         fill.color = Color.WHITE; c.drawCircle(x, y, 7f * u, fill)
-        fill.color = -1; fill.shader = LinearGradient(x, y - 5f * u, x, y + 5f * u, 0xFF4F8BFF.toInt(), 0xFF6B45F5.toInt(), Shader.TileMode.CLAMP); c.drawCircle(x, y, 5f * u, fill); fill.shader = null
+        fill.color = -1; fill.shader = LinearGradient(x, y - 5f * u, x, y + 5f * u, paper.deepA, paper.deepB, Shader.TileMode.CLAMP); c.drawCircle(x, y, 5f * u, fill); fill.shader = null
     }
 
     /** Aún sin mapa: buscándolo, sin conexión o sin saber qué zona enseñar. */
@@ -302,7 +302,7 @@ class MapView(ctx: Context) : LiveView(ctx) {
                 put(c, num, L("Con tu ubicación aproximada", "Uses approximate location"), x, h / 2f - 13f * u, 11f * u, paper.sub, room, Paint.Align.CENTER)
                 val s = L("Mostrar mi zona", "Show my area"); bold.textSize = 12.5f * u
                 val pw = min(bold.measureText(s) + 28f * u, room); val y = h / 2f + 8f * u
-                fill.color = -1; fill.shader = LinearGradient(x - pw / 2f, y, x + pw / 2f, y + 29f * u, 0xFF4F8BFF.toInt(), 0xFF6B45F5.toInt(), Shader.TileMode.CLAMP)
+                fill.color = -1; fill.shader = LinearGradient(x - pw / 2f, y, x + pw / 2f, y + 29f * u, paper.deepA, paper.deepB, Shader.TileMode.CLAMP)
                 c.drawRoundRect(x - pw / 2f, y, x + pw / 2f, y + 29f * u, 14.5f * u, 14.5f * u, fill); fill.shader = null
                 put(c, bold, s, x, y + 14.5f * u, 12.5f * u, Color.WHITE, pw - 16f * u, Paint.Align.CENTER)
                 spots.add(Spot(RectF(0f, 0f, w, h)) { HomeActivity.current?.askPlace() })

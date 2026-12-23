@@ -11,12 +11,17 @@ import kotlin.math.min
  */
 object Numerals {
     /** Medidas en px: cada cifra por fuera, la separación entre columnas y renglones, y el grosor del trazo. */
-    data class Cells(val w: Float, val h: Float, val gapX: Float, val gapY: Float, val stem: Float, val dots: Boolean = false, /** Macizas: figuras para rellenar, no un trazo. */ val block: Boolean = false)
+    data class Cells(val w: Float, val h: Float, val gapX: Float, val gapY: Float, val stem: Float, val dots: Boolean = false, /** Macizas: figuras para rellenar, no un trazo. */ val block: Boolean = false,
+        /** Cuánto se llenan los hombros y qué alto tienen las curvas: con más de lo primero y menos de lo segundo, más cuadradas. */
+        val bend: Float = K, val tall: Float = TALL,
+        /** Como en un texto: el 1 va sin base y ocupa solo lo suyo. */
+        val slim: Boolean = false)
+    private fun adv(ch: Char, s: Cells) = if (ch == ':') s.stem else if (s.slim && ch == '1') s.stem + (s.w - s.stem) * 0.5f else s.w
 
     /** Lo que mide un renglón por fuera. Los dos puntos ocupan solo su grosor. */
     fun width(row: String, s: Cells): Float {
         var w = -s.gapX
-        for (ch in row) w += (if (ch == ':') s.stem else s.w) + s.gapX
+        for (ch in row) w += adv(ch, s) + s.gapX
         return w
     }
 
@@ -46,19 +51,33 @@ object Numerals {
                     at += s.stem + s.gapX
                     continue
                 }
-                at += s.w + s.gapX
+                at += adv(ch, s) + s.gapX
                 if (s.dots) { matrix(all, ch, left, top, s.w - s.stem, s.h - s.stem); continue }
                 val w = s.w - s.stem
                 one.reset()
-                digit(one, ch, left, top, w, s.h - s.stem, s.stem > s.w * 0.3f)
+                digit(one, ch, left, top, w, s.h - s.stem, s.stem > s.w * 0.3f, s)
                 // Centrada por lo que se ve, no por su hueco: el 1 queda en medio de su columna.
                 one.computeBounds(box, true)
-                one.offset(left + w / 2f - box.centerX(), 0f)
+                one.offset(left + (adv(ch, s) - s.stem) / 2f - box.centerX(), 0f)
                 all.addPath(one)
             }
         }
         return all
     }
+
+    /**
+     * Las cifras de los widgets, algo más cuadradas que las del reloj de cristal. Se escriben como un texto: [x] y la línea de
+     * base [y], a un tamaño de letra [size]; [weight], el grosor respecto a la altura. Devuelve lo que ocupa.
+     */
+    fun write(c: android.graphics.Canvas, p: android.graphics.Paint, text: String, x: Float, y: Float, size: Float, weight: Float = 0.105f, align: Int = 0): Float {
+        val h = size * 0.715f; val stem = h * weight
+        val s = Cells(h * 0.60f, h, h * 0.135f, 0f, stem, bend = SQUARE, tall = SQUARE_TALL, slim = true)
+        val w = width(text, s)
+        p.style = android.graphics.Paint.Style.STROKE; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND; p.strokeWidth = stem
+        c.drawPath(path(listOf(text), s, x - w * align / 2f, y - h), p)
+        return w
+    }
+    const val SQUARE = 0.84f; const val SQUARE_TALL = 0.43f
 
     /** Una caja de lados rectos y cabeza y pie curvos; [k]: cuánto se abomba la curva. */
     private fun pill(x: Float, y: Float, r: Float, b: Float, rx: Float, ry: Float, k: Float = 0.72f) = Path().apply {
@@ -153,12 +172,12 @@ object Numerals {
     )
 
     /** Cuartos de elipse seguidos, en el sentido del reloj. [from]: 0 izquierda, 1 arriba, 2 derecha, 3 abajo. */
-    private fun Path.arc(cx: Float, cy: Float, rx: Float, ry: Float, from: Int, count: Int) {
+    private fun Path.arc(cx: Float, cy: Float, rx: Float, ry: Float, from: Int, count: Int, k: Float) {
         for (n in from until from + count) when (n % 4) {
-            0 -> cubicTo(cx - rx, cy - ry * K, cx - rx * K, cy - ry, cx, cy - ry)
-            1 -> cubicTo(cx + rx * K, cy - ry, cx + rx, cy - ry * K, cx + rx, cy)
-            2 -> cubicTo(cx + rx, cy + ry * K, cx + rx * K, cy + ry, cx, cy + ry)
-            else -> cubicTo(cx - rx * K, cy + ry, cx - rx, cy + ry * K, cx - rx, cy)
+            0 -> cubicTo(cx - rx, cy - ry * k, cx - rx * k, cy - ry, cx, cy - ry)
+            1 -> cubicTo(cx + rx * k, cy - ry, cx + rx, cy - ry * k, cx + rx, cy)
+            2 -> cubicTo(cx + rx, cy + ry * k, cx + rx * k, cy + ry, cx, cy + ry)
+            else -> cubicTo(cx - rx * k, cy + ry, cx - rx, cy + ry * k, cx - rx, cy)
         }
     }
 
@@ -166,46 +185,48 @@ object Numerals {
      * Punta de un gancho: el cuarto que sube desde abajo hacia la izquierda, cortado en [t] de su largo para que no llegue
      * a tocar el trazo de al lado. Con [up], el de arriba: entra desde la punta y acaba en lo alto de la curva.
      */
-    private fun Path.hook(cx: Float, cy: Float, rx: Float, ry: Float, t: Float, up: Boolean) {
+    private fun Path.hook(cx: Float, cy: Float, rx: Float, ry: Float, t: Float, up: Boolean, k: Float) {
         val s = if (up) -1f else 1f
         fun mix(a: Float, b: Float) = a + (b - a) * t
-        val ax = mix(0f, -K); val bx = mix(-K, -1f); val qx = mix(ax, bx); val ex = mix(qx, mix(bx, -1f))
-        val by = mix(1f, K); val cy3 = mix(K, 0f); val qy = mix(1f, by); val ey = mix(qy, mix(by, cy3))
+        val ax = mix(0f, -k); val bx = mix(-k, -1f); val qx = mix(ax, bx); val ex = mix(qx, mix(bx, -1f))
+        val by = mix(1f, k); val cy3 = mix(k, 0f); val qy = mix(1f, by); val ey = mix(qy, mix(by, cy3))
         if (up) { moveTo(cx + ex * rx, cy + s * ey * ry); cubicTo(cx + qx * rx, cy + s * qy * ry, cx + ax * rx, cy + s * ry, cx, cy + s * ry) }
         else cubicTo(cx + ax * rx, cy + s * ry, cx + qx * rx, cy + s * qy * ry, cx + ex * rx, cy + s * ey * ry)
     }
 
-    private fun Path.loop(x: Float, y: Float, w: Float, h: Float) {
-        val rx = w / 2f; val ry = min(w * TALL, h / 2f)
-        moveTo(x, y + ry); arc(x + rx, y + ry, rx, ry, 0, 2)
-        lineTo(x + w, y + h - ry); arc(x + rx, y + h - ry, rx, ry, 2, 2)
+    private fun Path.loop(x: Float, y: Float, w: Float, h: Float, s: Cells) {
+        val k = s.bend
+        val rx = w / 2f; val ry = min(w * s.tall, h / 2f)
+        moveTo(x, y + ry); arc(x + rx, y + ry, rx, ry, 0, 2, k)
+        lineTo(x + w, y + h - ry); arc(x + rx, y + h - ry, rx, ry, 2, 2, k)
         close()
     }
 
-    private fun digit(p: Path, c: Char, x: Float, y: Float, w: Float, h: Float, fat: Boolean) {
-        val r = w / 2f; val ry = min(w * TALL, h / 4f); val b = y + h; val tip = if (fat) 0.62f else 0.75f
+    private fun digit(p: Path, c: Char, x: Float, y: Float, w: Float, h: Float, fat: Boolean, s: Cells) {
+        val k = s.bend
+        val r = w / 2f; val ry = min(w * s.tall, h / 4f); val b = y + h; val tip = if (fat) 0.62f else 0.75f
         when (c) {
-            '0' -> p.loop(x, y, w, h)
+            '0' -> p.loop(x, y, w, h, s)
             '1' -> {
                 // Con base a todo lo ancho: sus bordes caen donde los de las demás cifras y la columna no baila.
                 p.moveTo(x + 0.04f * w, y + 0.19f * h)
                 p.cubicTo(x + 0.24f * w, y + 0.165f * h, x + 0.42f * w, y + 0.09f * h, x + r, y)
                 p.lineTo(x + r, b)
-                p.moveTo(x, b); p.lineTo(x + w, b)
+                if (!s.slim) { p.moveTo(x, b); p.lineTo(x + w, b) }
             }
             '2' -> {
                 val t = y + ry; val d = b - t
-                p.moveTo(x, t + 0.02f * h); p.lineTo(x, t); p.arc(x + r, t, r, ry, 0, 2)
+                p.moveTo(x, t + 0.02f * h); p.lineTo(x, t); p.arc(x + r, t, r, ry, 0, 2, k)
                 p.cubicTo(x + w, t + d * 0.40f, x, t + d * 0.52f, x, b)
                 p.lineTo(x + w, b)
             }
             '3' -> {
                 val m = y + 0.475f * h; val a = r * 0.96f; val q = min(ry, (m - y) / 2f)
-                p.hook(x + r, y + q, a, q, tip, true); p.arc(x + r, y + q, a, q, 1, 1)
-                p.lineTo(x + r + a, m - q); p.arc(x + r, m - q, a, q, 2, 1)
+                p.hook(x + r, y + q, a, q, tip, true, k); p.arc(x + r, y + q, a, q, 1, 1, k)
+                p.lineTo(x + r + a, m - q); p.arc(x + r, m - q, a, q, 2, 1, k)
                 p.lineTo(x + 0.36f * w, m)
-                p.moveTo(x + r, m); p.arc(x + r, m + ry, r, ry, 1, 1)
-                p.lineTo(x + w, b - ry); p.arc(x + r, b - ry, r, ry, 2, 1); p.hook(x + r, b - ry, r, ry, tip, false)
+                p.moveTo(x + r, m); p.arc(x + r, m + ry, r, ry, 1, 1, k)
+                p.lineTo(x + w, b - ry); p.arc(x + r, b - ry, r, ry, 2, 1, k); p.hook(x + r, b - ry, r, ry, tip, false, k)
             }
             '4' -> {
                 // Con trazo grueso, los dos palos más separados para que no se empasten.
@@ -214,15 +235,15 @@ object Numerals {
                 p.moveTo(x + leg * w, y + (if (fat) 0.40f else 0.42f) * h); p.lineTo(x + leg * w, b)
             }
             '5' -> {
-                val m = y + 0.385f * h; val q = min(w * TALL, (b - m) / 2f)
+                val m = y + 0.385f * h; val q = min(w * s.tall, (b - m) / 2f)
                 p.moveTo(x + 0.93f * w, y); p.lineTo(x + 0.09f * w, y); p.lineTo(x + 0.05f * w, y + (if (fat) 0.40f else 0.43f) * h)
-                p.cubicTo(x + 0.16f * w, m + 0.012f * h, x + 0.30f * w, m, x + r, m); p.arc(x + r, m + q, r, q, 1, 1)
-                p.lineTo(x + w, b - q); p.arc(x + r, b - q, r, q, 2, 1); p.hook(x + r, b - q, r, q, tip, false)
+                p.cubicTo(x + 0.16f * w, m + 0.012f * h, x + 0.30f * w, m, x + r, m); p.arc(x + r, m + q, r, q, 1, 1, k)
+                p.lineTo(x + w, b - q); p.arc(x + r, b - q, r, q, 2, 1, k); p.hook(x + r, b - q, r, q, tip, false, k)
             }
             '6', '9' -> {
                 // El lomo baja en una sola curva desde la punta, abierta, hasta tocar el ojo por la izquierda.
-                val o = if (fat) 0.41f else 0.38f; val j = o * h + min(w * TALL, (1f - o) * h / 2f)
-                p.loop(x, y + o * h, w, (1f - o) * h)
+                val o = if (fat) 0.41f else 0.38f; val j = o * h + min(w * s.tall, (1f - o) * h / 2f)
+                p.loop(x, y + o * h, w, (1f - o) * h, s)
                 p.moveTo(x + 0.86f * w, y); p.cubicTo(x + 0.52f * w, y + 0.045f * h, x, y + j - 0.36f * h, x, y + j)
                 if (c == '9') p.transform(android.graphics.Matrix().apply { setRotate(180f, x + r, y + h / 2f) })
             }
@@ -232,7 +253,7 @@ object Numerals {
             }
             '8' -> {
                 val m = 0.47f * h; val i = 0.05f * w
-                p.loop(x + i, y, w - 2f * i, m); p.loop(x, y + m, w, h - m)
+                p.loop(x + i, y, w - 2f * i, m, s); p.loop(x, y + m, w, h - m, s)
             }
         }
     }

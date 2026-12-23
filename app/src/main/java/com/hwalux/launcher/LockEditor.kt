@@ -277,13 +277,14 @@ class LockEditor : Activity() {
 }
 
 /** Un color para elegir: círculo con un aro cuando es el actual. */
-class Swatch(ctx: Context, private val tint: Int, private val ui: GlassUi) : View(ctx) {
+class Swatch(ctx: Context, private val tint: Int, private val ui: GlassUi, private val tint2: Int = tint) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun setSelected(on: Boolean) { super.setSelected(on); invalidate() }
     override fun onDraw(c: Canvas) {
         val x = width / 2f; val y = height / 2f; val r = min(hypot(x, y), 12f * ui.d)
         p.style = Paint.Style.FILL; p.color = tint
-        c.drawCircle(x, y, r, p)
+        if (tint2 != tint) p.shader = android.graphics.LinearGradient(x - r, y - r, x + r, y + r, tint, tint2, android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, p); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * ui.d; p.color = if (ui.dark) 0x40FFFFFF else 0x26000000
         c.drawCircle(x, y, r, p)
         if (isSelected) { p.strokeWidth = 2f * ui.d; p.color = ui.accent; c.drawCircle(x, y, r + 3.5f * ui.d, p) }

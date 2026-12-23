@@ -247,6 +247,8 @@ class HomeSettingsActivity : Activity() {
                 if (i == IconVault.SAVED && kept == null) keepIcons() else { HomeSettings.putInt(this, "icon_source", i); list.postDelayed({ if (!isFinishing) goPage("escritorio") }, 260) }
             }, -1f),
             spacer(10f),
+            ui.dividerView(),
+            packRow(),
             *(if (!OwnIcons.any(this)) emptyArray() else arrayOf<View>(ui.dividerView(), ui.row(L("Iconos propios", "Own icons"), L("En las apps que tienen uno. Las demás siguen con el de arriba", "In the apps that have one. The rest keep the choice above"),
                 ui.switchView(OwnIcons.on(this)) { v -> HomeSettings.putBool(this, "own_icons", v); list.postDelayed({ if (!isFinishing) goPage("escritorio") }, 260) }))),
             ui.dividerView(),
@@ -531,6 +533,10 @@ class HomeSettingsActivity : Activity() {
         card(
             ui.row(L("Fondo de cristal del dock", "Glass behind the dock"), L("Desactívalo para dejar solo los iconos", "Turn it off to leave just the icons"), ui.switchView(s.dockGlass) { v -> HomeSettings.putBool(this, "dock_glass", v) }),
             ui.row(L("Fondo de cristal de los widgets", "Glass behind widgets"), L("Tarjeta de cristal detrás de cada widget", "A glass card behind each widget"), ui.switchView(s.widgetGlass) { v -> HomeSettings.putBool(this, "widget_glass", v) }),
+            ui.row(L("Color de los widgets", "Widget color"), L("Relojes, calendario, mapa y batería de Hwalux", "Hwalux clocks, calendar, map and battery"), null).apply { tag = "nodiv" },
+            sized(WidgetTint.picker(this, ui) { }, -1f),
+            spacer(12f),
+            ui.dividerView(),
             ui.row(L("Barra de navegación", "Navigation bar"), L("Integrada: transparente. Si el sistema la pinta blanca, prueba Translúcida", "Integrated: transparent. If the system paints it white, try Translucent"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Integrada", "Integrated"), L("Translúcida", "Translucent"), L("Sistema", "System")), sp.getInt("nav_style", 0).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "nav_style", i) }, -1f),
             *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Ocultar la barra en el escritorio", "Hide the bar on the home screen"), L("Solo se ve dentro de las apps. Necesita el gesto natural desde la barra", "It only shows inside apps. Needs the natural gesture from the bar"), ui.switchView(sp.getBoolean("nav_hide_home", true)) { v -> HomeSettings.putBool(this, "nav_hide_home", v) }))),
@@ -807,6 +813,27 @@ class HomeSettingsActivity : Activity() {
     private var lost = 0
     private val widgetHost by lazy { android.appwidget.AppWidgetHost(applicationContext, HomeActivity.WIDGET_HOST_ID) }
     private val awm by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
+
+    /** Paquete de iconos: el elegido va por encima de «Dibujo» en las apps que trae. */
+    private fun packRow(): View {
+        val packs = IconPacks.installed(this); val now = IconPacks.chosen(this)
+        val sub = when {
+            now != null -> L("${packs.firstOrNull { it.pkg == now }?.label ?: now}. Las apps que no trae siguen con el dibujo de arriba", "${packs.firstOrNull { it.pkg == now }?.label ?: now}. Apps it doesn’t include keep the artwork above")
+            packs.isEmpty() -> L("Instala uno desde tu tienda de apps y podrás elegirlo aquí", "Install one from your app store and you can choose it here")
+            packs.size == 1 -> L("Ninguno. Toca para elegir el que tienes instalado", "None. Tap to choose the one you have installed")
+            else -> L("Ninguno. Toca para elegir entre los ${packs.size} que tienes instalados", "None. Tap to choose from the ${packs.size} you have installed")
+        }
+        val title = L("Paquete de iconos", "Icon pack")
+        if (packs.isEmpty() && now == null) return ui.row(title, sub, null)
+        return ui.row(title, sub, ui.chevron(), {
+            GlassChoice.show(this, ui.dark, title, listOf(L("Ninguno", "None")) + packs.map { it.label }, emptySet()) { i ->
+                val app = applicationContext
+                IconPacks.choose(app, if (i == 0) null else packs[i - 1].pkg)
+                // Se lee ya, para que al volver al escritorio esté listo.
+                Thread { IconPacks.warm(app); runOnUiThread { if (!isFinishing) goPage("escritorio") } }.start()
+            }
+        })
+    }
 
     private fun readBackup(uri: android.net.Uri) = Thread {
         val p = try { Backup.read(applicationContext, uri) } catch (_: Throwable) { null }

@@ -179,8 +179,8 @@ class RecentsGesture : AccessibilityService() {
             else { stepDown(); HomeActivity.current?.leaveIfReplaced() }
             return
         }
-        if (pkg == packageName && cls == HomeActivity::class.java.name) { settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
-        if (front != pkg) frontAt = SystemClock.uptimeMillis()
+        if (pkg == packageName && cls == HomeActivity::class.java.name) { stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
+        if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
         front = pkg
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
@@ -645,9 +645,9 @@ class RecentsGesture : AccessibilityService() {
     // ---------------- Recientes por adelantado ----------------
 
     /**
-     * En cuanto el dedo se para se piden las recientes, sin esperar a que suelte: se abren debajo del escenario, el escritorio se
-     * desvanece y quedan a la vista sus tarjetas detrás de la ventana, que sigue en el dedo. Al soltar ya están ahí. Antes se
-     * pedían al soltar y se tardaba 0,57 s en llegar (medido).
+     * En cuanto el dedo se para se piden las recientes, sin esperar a que suelte: se abren debajo del escenario, que las tapa con
+     * el escritorio. Al soltar ya están ahí: el escritorio se desvanece mientras la ventana va a su tarjeta. Antes se pedían al
+     * soltar y se tardaba 0,57 s en llegar (medido).
      */
     private var early = false
     /** Ya están delante, debajo del escenario. */
@@ -658,12 +658,15 @@ class RecentsGesture : AccessibilityService() {
     /** El dedo se arrepintió antes de que llegaran: en cuanto lleguen, se vuelve a la app. */
     private var regret = false
     private var earlyCentered = false
+    /** La app a la que se volvió arrepintiéndose, con las recientes ya pedidas: la próxima vez EMUI la deja en el centro, no a la derecha. */
+    private var stayed: String? = null
+    private fun centered() = !recentsMade || stayed != null && stayed == front
     private var revealAt = 0L
 
     private fun askEarly() {
         if (early || !leading || HomeActivity.current == null) return
         early = true; behind = false; dropped = false; homeward = false; regret = false
-        earlyCentered = !recentsMade
+        earlyCentered = centered()
         // Una sola vez por gesto: pedirlas otra vez las cierra.
         performGlobalAction(GLOBAL_ACTION_RECENTS)
     }
@@ -675,7 +678,8 @@ class RecentsGesture : AccessibilityService() {
         when {
             regret -> performGlobalAction(GLOBAL_ACTION_BACK)
             homeward -> Unit
-            else -> { reveal(); if (dropped) landEarly() }
+            // Con la ventana aún en el dedo no se enseñan: traen su propia tarjeta de la misma app y se veía dos veces.
+            dropped -> { reveal(); landEarly() }
         }
     }
 
@@ -710,8 +714,8 @@ class RecentsGesture : AccessibilityService() {
     private fun dropEarly() {
         dropped = true
         cardAt = SystemClock.uptimeMillis()
-        HomeActivity.current?.cardApp(earlyCentered, 0.30f)
-        if (behind) landEarly() else later(RECENTS_WAIT_MS) { if (!behind) { early = false; leaveForRecents() } }
+        HomeActivity.current?.cardApp(earlyCentered, 0.30f); stayed = null
+        if (behind) { reveal(); landEarly() } else later(RECENTS_WAIT_MS) { if (!behind) { early = false; leaveForRecents() } }
     }
 
     private fun landEarly() {
@@ -733,6 +737,8 @@ class RecentsGesture : AccessibilityService() {
     private fun touchApp(v: View, e: MotionEvent) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // La app aún se estaba abriendo (o cerrando) en el escenario: hay que esperar a que deje de verse para fotografiarla.
+                val busy = stage?.source != null
                 abort()
                 if (SystemClock.uptimeMillis() - movedAt > TRAIL_MS) settleTrail()
                 downX = e.rawX; downY = e.rawY; lastX = downX; lastY = downY; restX = downX; restY = downY
@@ -741,7 +747,7 @@ class RecentsGesture : AccessibilityService() {
                 // Recién abierta desde aquí, el sistema aún no ha avisado de cuál es.
                 HomeActivity.current?.opening(frontAt)?.let { front = it }
                 tracker = VelocityTracker.obtain().also { track(it, e) }
-                if (!refused) { openStage(); stage?.roll(true); capture() }
+                if (!refused) { openStage(); stage?.roll(true); capture(busy) }
             }
             MotionEvent.ACTION_MOVE -> {
                 tracker?.let { track(it, e) }
@@ -894,10 +900,19 @@ class RecentsGesture : AccessibilityService() {
         val c = MotionEvent.obtain(e); c.setLocation(e.rawX, e.rawY); t.addMovement(c); c.recycle()
     }
 
-    private fun capture() {
+    /** [busy]: el escenario enseñaba algo hasta ahora mismo. Sin esperar, la imagen de la app salía con el escritorio y su ventana a medio crecer dentro. */
+    private fun capture(busy: Boolean = false) {
         shot = null; shotReady = false
-        shoot(++gesture, 2)
+        val me = ++gesture; val s = stage
+        if (!busy || s == null) { shoot(me, 2); return }
+        var asked = false
+        val go = Runnable { if (!asked && me == gesture) { asked = true; shoot(me, 2) } }
+        s.viewTreeObserver.registerFrameCommitCallback { main.postDelayed(go, CLEAR_MS) }
+        s.invalidate()
+        main.postDelayed(go, CLEAR_MAX_MS)
     }
+    private val CLEAR_MS = 20L
+    private val CLEAR_MAX_MS = 70L
 
     private fun shoot(me: Int, more: Int) {
         val who = front
@@ -945,7 +960,7 @@ class RecentsGesture : AccessibilityService() {
     private fun toRecents() {
         val home = HomeActivity.current
         if (leading && home != null) {
-            home.cardApp(!recentsMade); waitingRecents = true; cardAt = SystemClock.uptimeMillis()
+            home.cardApp(centered()); stayed = null; waitingRecents = true; cardAt = SystemClock.uptimeMillis()
             later(RECENTS_WAIT_MS) { if (waitingRecents) { waitingRecents = false; leaveForRecents() } }
         } else closeStage()
         performGlobalAction(GLOBAL_ACTION_RECENTS)
@@ -977,6 +992,7 @@ class RecentsGesture : AccessibilityService() {
                 if (early && home != null) {
                     // Las recientes ya están (o llegan) debajo: se vuelve a la app mientras su ventana crece y la tapa.
                     val wait = if (behind) 90L else 420L
+                    stayed = front
                     if (behind) performGlobalAction(GLOBAL_ACTION_BACK) else regret = true
                     val me = gesture; home.cancelApp { if (me == gesture) later(wait) { abort() } }
                 }
@@ -997,6 +1013,7 @@ class RecentsGesture : AccessibilityService() {
                     return
                 }
                 // Desde aquí el escritorio crece hasta su sitio: vuelve a dibujarse en vivo, con la ventana dentro.
+                stayed = null
                 if (early) { homeward = true; unreveal() } else home?.setApart(false)
                 if (leading && home != null) { home.releaseApp(vx, vy); later(HOME_WAIT_MS) { abort() } } else closeStage()
                 goHomeSurely()
@@ -1149,6 +1166,7 @@ class RecentsGesture : AccessibilityService() {
         s.source = home.homeRoot
         s.roll(true)
         later(COVER_MAX_MS) { if (covering) closeStage() }
+        s.bar = barKept?.takeIf { barLook == lookNow(home) }
         peekBar(gesture)
         watchBar(s, gesture)
         return true
@@ -1212,6 +1230,13 @@ class RecentsGesture : AccessibilityService() {
         }.start()
     }
 
+    /** La última barra buena, unos segundos: abriendo y cerrando deprisa no da tiempo a pedir otra. Vale con el mismo minuto y el mismo fondo. */
+    private var barKept: Bitmap? = null
+    private var barLook = ""
+    private val barDrop = Runnable { barKept = null }
+    private val BAR_KEEP_MS = 15_000L
+    private fun lookNow(home: HomeActivity?) = "${System.currentTimeMillis() / 60000L} ${home?.barLook()}"
+
     /** La barra de estado tal como se ve ahora, para seguir enseñándola: el escenario va por encima de ella. Solo en memoria y mientras dura. */
     private fun peekBar(me: Int) {
         try {
@@ -1221,9 +1246,17 @@ class RecentsGesture : AccessibilityService() {
                     r.hardwareBuffer.close()
                     val s = stage
                     // Si tarda, la app ya puede estar debajo: su franja de arriba no vale.
-                    if (me == gesture && covering && s != null && SystemClock.uptimeMillis() - s.born < BAR_WAIT_MS) { s.bar = b; s.invalidate() }
+                    if (me == gesture && covering && s != null && SystemClock.uptimeMillis() - s.born < BAR_WAIT_MS) {
+                        s.bar = b; s.invalidate()
+                        barKept = b; barLook = lookNow(HomeActivity.current)
+                        main.removeCallbacks(barDrop); main.postDelayed(barDrop, BAR_KEEP_MS)
+                    }
                 }
-                override fun onFailure(code: Int) {}
+                override fun onFailure(code: Int) {
+                    // Dos imágenes muy seguidas: el sistema no da otra. Sin ella, por el hueco de la barra se veía la app que ya está debajo.
+                    val s = stage
+                    if (me == gesture && covering && s != null && s.bar == null) { s.born = SystemClock.uptimeMillis() - BAR_WAIT_MS; s.invalidate() }
+                }
             })
         } catch (_: Throwable) { }
     }
