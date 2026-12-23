@@ -240,7 +240,7 @@ class ClockView(ctx: Context) : LiveView(ctx) {
     var still = false
     private var rev = ClockLook.rev
 
-    init { setOnClickListener { openClock() }; face.look = ClockLook.load(ctx) }
+    init { setOnClickListener { TimeCard.openClock(context) }; face.look = ClockLook.load(ctx) }
 
     fun look(dark: Boolean, sky: Weather.Now?) {
         val r = ClockLook.rev
@@ -248,14 +248,6 @@ class ClockView(ctx: Context) : LiveView(ctx) {
         this.dark = dark; this.sky = sky
         if (rev != r) { rev = r; face.look = ClockLook.load(context) }
         invalidate()
-    }
-
-    private fun openClock() {
-        try {
-            val pm = context.packageManager
-            val pkg = pm.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName ?: return
-            pm.getLaunchIntentForPackage(pkg)?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        } catch (_: Throwable) { }
     }
 
     // Solo cuenta los minutos mientras se ve.

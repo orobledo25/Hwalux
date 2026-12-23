@@ -3,10 +3,11 @@ Hwalux Launcher funciona en tu teléfono. No tiene cuentas, anuncios, estadísti
 
 ## Lo único que sale del teléfono
 Si el clima está activado, la app pide el pronóstico al Instituto Meteorológico de Noruega (MET Norway, api.met.no). Envía unas coordenadas redondeadas a 1 km aproximadamente y el nombre y la versión de la app. Como en cualquier conexión a internet, ese servicio ve también tu dirección IP. No se envía nada que diga quién eres.
-Puedes apagar el clima o elegir una ciudad a mano en los ajustes de Hwalux, en la página del clima. Con el clima apagado y sin su widget en el escritorio, la app no se conecta a internet.
+Puedes apagar el clima o elegir una ciudad a mano en los ajustes de Hwalux, en la página del clima. Con el clima apagado y sin los widgets de clima y de mapa en el escritorio, la app no se conecta a internet.
+Si pones el widget de mapa, descarga el dibujo de tu zona de OpenFreeMap (tiles.openfreemap.org). Ese servicio recibe qué trozos del mapa se piden, de unos 4 km de lado, el nombre y la versión de la app y tu dirección IP; no recibe tus coordenadas. Los trozos se guardan en el teléfono para no pedirlos otra vez. Al tocar el mapa se abre tu app de mapas con la zona aproximada, y desde ahí vale la política de esa app.
 
 ## Ubicación
-Es opcional y solo aproximada. Se usa para el clima y para mostrar el nombre de tu zona, que se busca en una lista de ciudades guardada dentro de la app. En el teléfono queda solo la última zona, para no tener que pedirla de nuevo.
+Es opcional y solo aproximada. Se usa para el clima, para el widget de mapa y para mostrar el nombre de tu zona, que se busca en una lista de ciudades guardada dentro de la app. En el teléfono queda solo la última zona, para no tener que pedirla de nuevo.
 
 ## Notificaciones
 El acceso a notificaciones es opcional y sirve para los números sobre los iconos. La app cuenta cuántos avisos tiene cada aplicación; no guarda ni envía su contenido.

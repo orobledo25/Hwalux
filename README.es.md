@@ -25,7 +25,7 @@
 - Fondo de luz inmersiva con nueve paletas, o tu propia foto.
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
-- Widgets de reloj, clima, calendario, música, notas, batería y «cristal vivo».
+- Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
@@ -51,7 +51,7 @@
 
 *Las imágenes son recreaciones con datos de muestra.*
 
-Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conecta a internet para pedir el clima, y eso se puede apagar.
+Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conecta a internet para pedir el clima, que se puede apagar, y para dibujar el widget de mapa si lo pones.
 
 ### Iconos
 
@@ -122,7 +122,7 @@ Todos son opcionales y los das tú.
 |---|---|
 | Servicio de accesibilidad | Dibujar el gesto de subir desde la barra, el doble toque para bloquear, el reloj del bloqueo y la cápsula de música. No lee textos ni lo que escribes |
 | Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, y el widget de música |
-| Ubicación aproximada | El clima de tu zona. También puedes elegir una ciudad a mano |
+| Ubicación aproximada | El clima y el widget de mapa de tu zona. También puedes elegir una ciudad a mano |
 | Calendario | Opcional: enseña tus eventos en el widget de calendario. Solo se leen en el teléfono y no salen de él |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.

@@ -192,6 +192,14 @@ object Weather {
         return true
     }
 
+    /** La última zona conocida, a 1 km más o menos, para el mapa. */
+    fun lastSpot(ctx: Context): DoubleArray? = if (manual(ctx)) coords(ctx) else if (!hasPermission(ctx)) null else
+        prefs(ctx).getString("key", null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.toDoubleArray()
+    /** La zona de ahora, redondeada igual que para el clima. Puede esperar a que el teléfono la dé: fuera del hilo principal. */
+    fun spot(ctx: Context): DoubleArray? = coords(ctx)?.let { doubleArrayOf(Math.round(it[0] * 100.0) / 100.0, Math.round(it[1] * 100.0) / 100.0) }
+    /** Cómo se llama ese sitio, según la lista de ciudades de la app. */
+    fun spotName(ctx: Context, at: DoubleArray): String = ((if (manual(ctx)) cityName(ctx) else try { Cities.near(ctx, at[0], at[1])?.name } catch (_: Throwable) { null }) ?: "").substringBefore(',').trim()
+
     private fun coords(ctx: Context): DoubleArray? {
         val p = prefs(ctx)
         if (manual(ctx)) {

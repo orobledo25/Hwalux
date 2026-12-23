@@ -215,7 +215,7 @@ object Tour {
     val ALL = listOf(
         Scene(HELLO, "Hwalux", L("Launcher inmersivo hecho con amor", "Immersive launcher made with love"), 3.4f),
         Scene(GLASS, L("Cristal que reacciona", "Glass that reacts"), L("Carpetas, dock y widgets dejan ver el fondo y siguen la luz al inclinar el teléfono", "Folders, dock and widgets let the wallpaper show through and follow the light as you tilt the phone"), 5.6f),
-        Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Clima, calendario, música, batería y notas, al tamaño que quieras", "Weather, calendar, music, battery and notes, at any size you like"), 6.4f),
+        Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Relojes, mapa, clima, calendario, música, batería y notas para tu escritorio", "Clocks, map, weather, calendar, music, battery and notes for your home screen"), 8f),
         Scene(STYLE, L("A tu manera", "Your way"), L("Elige los colores de la luz, una foto tuya, la forma de los iconos y las transiciones", "Choose the light colors, your own photo, the icon shape and the transitions"), 5.4f),
         Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Reloj, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Bloqueo y clima", "Full-screen clock, notifications and music. It starts off: turn it on in Settings → Lock & weather"), 7f),
         Scene(END, L("Hazlo tuyo", "Make it yours"), L("Podrás cambiarlo todo después en Ajustes", "You can change everything later in Settings"), 4f),
@@ -483,13 +483,13 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
     }
 
     // ---- Los widgets: son los de verdad, con datos inventados, ya en imagen para que la escena no pierda cuadros. ----
-    private class Shots(val sky: List<Bitmap>, val calendar: Bitmap, val music: Bitmap, val battery: Bitmap, val notes: List<Bitmap>)
+    private class Shots(val sky: List<Bitmap>, val calendar: List<Bitmap>, val music: List<Bitmap>, val battery: List<Bitmap>, val notes: List<Bitmap>)
     @Volatile private var shots: Shots? = null
     private var side = 0f; private var half = 0f
 
     /** Se preparan durante el saludo, en otro hilo. */
     private fun prepare(w: Int, h: Int) {
-        // Los cinco, en tres filas y bajo el reloj, también en pantallas anchas o cortas.
+        // Cinco sitios, en tres filas y bajo el reloj, también en pantallas anchas o cortas.
         half = min((w - 36f * d - GAP * d) / 2f, (h * 0.66f - 2f * GAP * d) / 3f); side = (w - 2f * half - GAP * d) / 2f
         val one = half.toInt(); val two = (2f * half + GAP * d).toInt(); if (one <= 0) return
         val ctx = context; val round = CORNER * d
@@ -507,17 +507,19 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
                     sky("fair_day", 50f, 24, 27, 15, listOf("fair_day" to 25, "clearsky_day" to 26, "clearsky_day" to 27, "partlycloudy_day" to 25, "fair_day" to 22, "clearsky_night" to 19)),
                     sky("heavyrain", 30f, 16, 18, 12, listOf("rain" to 16, "rain" to 15, "cloudy" to 15, "cloudy" to 14, "partlycloudy_night" to 13, "clearsky_night" to 12)),
                     sky("clearsky_night", -30f, 13, 21, 11, listOf("clearsky_night" to 13, "clearsky_night" to 12, "clearsky_night" to 12, "clearsky_night" to 11, "fair_night" to 11, "fair_day" to 13))).map { it ?: return@Thread }
+                fun small(v: LiveView): Bitmap? = LiveView.shot(v, one, one, SHOT, round)
+                val hour = java.time.ZonedDateTime.now().withHour(10).withMinute(9)
                 shots = Shots(skies,
-                    LiveView.shot(CalendarView(ctx).also { it.sample() }, one, one, SHOT, round) ?: return@Thread,
-                    LiveView.shot(MusicView(ctx).also { it.sample(LockMusic.sample(ctx, L("Tu canción", "Your song"), L("De cualquier app", "From any app"))) }, one, one, SHOT, round) ?: return@Thread,
-                    LiveView.shot(BatteryView(ctx).also { it.sample(Battery.Now(72, false, false, 29, 50_400_000L, 5f, 0f, L("Quedan unas 14 h", "About 14 h left"))) }, one, one, SHOT, round) ?: return@Thread,
-                    listOf(list, listOf(ticked) + list.drop(1)).map { l -> LiveView.shot(NotesView(ctx).also { it.sample(l) }, one, one, SHOT, round) ?: return@Thread })
+                    listOf(small(CalendarView(ctx).also { it.sample() }) ?: return@Thread, small(DialView(ctx).also { it.fixed = hour }) ?: return@Thread),
+                    listOf(small(MusicView(ctx).also { it.sample(LockMusic.sample(ctx, L("Tu canción", "Your song"), L("De cualquier app", "From any app"))) }) ?: return@Thread, small(MapView(ctx).also { it.sample() }) ?: return@Thread),
+                    listOf(small(BatteryView(ctx).also { it.sample(Battery.Now(72, false, false, 29, 50_400_000L, 5f, 0f, L("Quedan unas 14 h", "About 14 h left"))) }) ?: return@Thread, small(DigitsView(ctx).also { it.fixed = hour }) ?: return@Thread),
+                    listOf(list, listOf(ticked) + list.drop(1)).map { l -> small(NotesView(ctx).also { it.sample(l) }) ?: return@Thread })
             } catch (t: Throwable) { android.util.Log.e("Hwalux", "Widgets de la bienvenida", t) }
         }, "hwalux-tour").start()
     }
 
     private val shotPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    /** Llegan de abajo, uno tras otro; el cielo cambia de tiempo y una casilla se marca sola. */
+    /** Llegan de abajo, uno tras otro; el cielo cambia de tiempo, una casilla se marca sola y tres sitios enseñan otro widget. */
     private fun widgets(c: Canvas, w: Int, h: Int, back: Shader, tx: Float, ty: Float) {
         val top = (h - 3f * half - 2f * GAP * d + 130f * d) / 2f - 134f * d; val a = pop(0.05f)
         c.saveLayerAlpha(0f, 0f, w.toFloat(), top + 134f * d, (255 * a.coerceIn(0f, 1f)).toInt())
@@ -534,9 +536,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
             c.restore()
         }
         card(0.15f, side, y0, 2f * half + gap, s.sky, smooth((t - 2.2f) / 0.7f) + smooth((t - 4.0f) / 0.7f))
-        card(0.35f, side, y0 + row, half, listOf(s.calendar), 0f)
-        card(0.50f, x2, y0 + row, half, listOf(s.music), 0f)
-        card(0.65f, side, y0 + 2f * row, half, listOf(s.battery), 0f)
+        card(0.35f, side, y0 + row, half, s.calendar, smooth((t - 4.5f) / 0.5f))
+        card(0.50f, x2, y0 + row, half, s.music, smooth((t - 4.8f) / 0.5f))
+        card(0.65f, side, y0 + 2f * row, half, s.battery, smooth((t - 5.1f) / 0.5f))
         card(0.80f, x2, y0 + 2f * row, half, s.notes, smooth((t - 3.3f) / 0.22f))
     }
 

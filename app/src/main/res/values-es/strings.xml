@@ -25,4 +25,11 @@
     <string name="notes_label">Notas</string>
     <string name="notes_widget_desc">Tus notas y listas en el escritorio. Las casillas se marcan sin abrirlas.</string>
     <string name="notes_open">Se escriben en el escritorio de Hwalux</string>
+    <string name="dial_label">Reloj analógico</string>
+    <string name="dial_widget_desc">Agujas y fecha en una tarjeta.</string>
+    <string name="digits_label">Reloj digital</string>
+    <string name="digits_widget_desc">Cifras grandes, la fecha y tu próxima alarma.</string>
+    <string name="map_label">Mapa</string>
+    <string name="map_widget_desc">El mapa de tu zona. Lo descarga de OpenFreeMap con tu ubicación aproximada.</string>
+    <string name="map_open">Toca para abrir tu app de mapas</string>
 </resources>
