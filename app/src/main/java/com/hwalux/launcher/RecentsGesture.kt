@@ -80,6 +80,8 @@ class RecentsGesture : AccessibilityService() {
     /** La app que enseñó una pantalla desde que se apagó el teléfono: con él bloqueado, solo puede ser una llamada, una alarma o la cámara. */
     private var overLock: ComponentName? = null
     private var overAt = 0L
+    /** La última pantalla de otra app, o null si lo último fue Hwalux. A diferencia de [overLock], apagar no la olvida. */
+    private var seen: ComponentName? = null
 
     /** Este aviso lo manda la interfaz del sistema, no el sistema: a un receptor no exportado no le llega nunca. */
     private val unlocked = object : BroadcastReceiver() {
@@ -165,7 +167,8 @@ class RecentsGesture : AccessibilityService() {
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
-        overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis()
+        overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis(); seen = overLock
+        overLock?.let { if (!showsLocked(it) && !getSystemService(android.os.PowerManager::class.java).isInteractive && getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockActivity.buried(this) }
         if (pkg != packageName) sheetArrived()
         if (cls != HomeActivity::class.java.name) { landedAt = SystemClock.uptimeMillis(); if (solid) leaveSolid() }
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
@@ -189,6 +192,9 @@ class RecentsGesture : AccessibilityService() {
         HomeActivity.current?.appInFront(pkg)
         if (HomeActivity.current?.inFront != true) show(false)
     }
+
+    /** Su pantalla declara que sale sobre el bloqueo. Ante la duda, sí. */
+    private fun showsLocked(c: ComponentName) = try { packageManager.getActivityInfo(c, 0).flags and SHOW_WHEN_LOCKED != 0 } catch (_: Throwable) { true }
 
     private val known = HashMap<String, Boolean>()
     private fun isActivity(pkg: String, cls: String) = known.getOrPut("$pkg/$cls") {
@@ -1735,10 +1741,20 @@ class RecentsGesture : AccessibilityService() {
             val s = instance ?: return "?"
             val c = s.overLock ?: return null
             val before = lit - s.overAt
-            val shows = try { ctx.packageManager.getActivityInfo(c, 0).flags and SHOW_WHEN_LOCKED != 0 } catch (_: Throwable) { true }
+            val shows = s.showsLocked(c)
             val cam = try { c.packageName == ctx.packageManager.resolveActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE), 0)?.activityInfo?.packageName } catch (_: Throwable) { true }
             android.util.Log.i("Hwalux", "encima del bloqueo: ${c.flattenToShortString()} antes=$before declara=$shows cámara=$cam")
             return if (cam || shows) c.packageName else if (before > 1500L || Badges.connected) null else c.packageName
+        }
+        /**
+         * La llamada en curso no es lo que hay delante: lo último que se vio es Hwalux, u otra app que no lleva la llamada. Si no se
+         * sabe quién la lleva, se da por hecho que es la de delante, que podría estar a la vista sobre el bloqueo.
+         */
+        val callBehind: Boolean get() {
+            val s = instance ?: return false
+            val c = s.seen ?: return true
+            val who = LockNotices.callers()
+            return who.isNotEmpty() && c.packageName !in who
         }
         /** ActivityInfo.FLAG_SHOW_WHEN_LOCKED, que no es pública. */
         private const val SHOW_WHEN_LOCKED = 0x800000

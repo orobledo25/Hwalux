@@ -87,6 +87,11 @@ object LockNotices {
     }
     private val PHONE = setOf("com.huawei.contacts", "com.android.contacts", "com.android.incallui", "com.android.phone", "com.android.server.telecom")
 
+    /** Las apps con un aviso de llamada puesto. */
+    fun callers(): Set<String> = try {
+        service?.activeNotifications?.filter { it.notification?.category == Notification.CATEGORY_CALL }?.mapTo(HashSet()) { it.packageName } ?: emptySet()
+    } catch (_: Throwable) { emptySet() }
+
     /** Hay una alarma o una llamada pidiendo la pantalla entera. */
     fun urgent(): Boolean = try {
         service?.activeNotifications?.any { val n = it.notification; n?.fullScreenIntent != null && (n.category == Notification.CATEGORY_ALARM || n.category == Notification.CATEGORY_CALL) } ?: false
