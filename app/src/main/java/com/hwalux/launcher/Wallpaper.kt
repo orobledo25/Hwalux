@@ -27,14 +27,16 @@ object Wallpaper {
     const val MODE_LIGHT = 0
     const val MODE_PHOTO = 1
     const val MODE_SCENE = 2
-    val SCENES get() = listOf(L("Horizonte", "Horizon"), L("Acanalado", "Ribbed"), L("Seda", "Silk"))
+    /** Número y nombre de cada fondo de cristal. El 1 y el 2 (acanalado y seda) se retiraron: quien los tuviera vuelve a la luz de su paleta. */
+    val SCENES get() = listOf(0 to L("Horizonte", "Horizon"), 3 to L("Láminas", "Sheets"), 4 to L("Órbitas", "Orbits"), 5 to L("Cintas", "Ribbons"), 6 to L("Dunas", "Dunes"))
+    private fun known(i: Int) = i == 0 || i in 3..6
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private fun photoFile(ctx: Context, lock: Boolean = false) = File(ctx.filesDir, if (lock) "wallpaper_lock.jpg" else "wallpaper.jpg")
 
-    fun mode(ctx: Context): Int = when (prefs(ctx).getInt("mode", MODE_LIGHT)) { MODE_PHOTO -> if (photoFile(ctx).exists()) MODE_PHOTO else MODE_LIGHT; MODE_SCENE -> MODE_SCENE; else -> MODE_LIGHT }
+    fun mode(ctx: Context): Int = when (prefs(ctx).getInt("mode", MODE_LIGHT)) { MODE_PHOTO -> if (photoFile(ctx).exists()) MODE_PHOTO else MODE_LIGHT; MODE_SCENE -> if (known(prefs(ctx).getInt("scene", 0))) MODE_SCENE else MODE_LIGHT; else -> MODE_LIGHT }
     /** Cuál de [SCENES]. */
-    fun scene(ctx: Context): Int = prefs(ctx).getInt("scene", 0).coerceIn(0, SCENES.size - 1)
+    fun scene(ctx: Context): Int = prefs(ctx).getInt("scene", 0).takeIf { known(it) } ?: 0
     fun setScene(ctx: Context, i: Int) = prefs(ctx).edit().putInt("scene", i).putInt("mode", MODE_SCENE).apply()
     /** La imagen del fondo, sea foto o de cristal; null con la luz. Fuera del hilo principal. */
     fun picture(ctx: Context): Bitmap? = when (mode(ctx)) { MODE_PHOTO -> loadPhoto(ctx); MODE_SCENE -> scenePicture(ctx); else -> null }
@@ -54,14 +56,14 @@ object Wallpaper {
     // ---------------- Bloqueo ----------------
 
     private const val FOLLOW = -1
-    private fun lockRaw(ctx: Context): Int { val m = prefs(ctx).getInt("lock_mode", FOLLOW); return if (m !in MODE_LIGHT..MODE_SCENE || m == MODE_PHOTO && !photoFile(ctx, true).exists()) FOLLOW else m }
+    private fun lockRaw(ctx: Context): Int { val m = prefs(ctx).getInt("lock_mode", FOLLOW); return if (m !in MODE_LIGHT..MODE_SCENE || m == MODE_PHOTO && !photoFile(ctx, true).exists()) FOLLOW else if (m == MODE_SCENE && !known(prefs(ctx).getInt("lock_scene", 0))) MODE_LIGHT else m }
     /** El bloqueo enseña el principal, sea cual sea. */
     fun lockFollows(ctx: Context) = lockRaw(ctx) == FOLLOW
     /** Lo lleva Hwalux: con su reloj o porque se eligió un fondo para él. Si no, es cosa del teléfono. */
     fun lockOurs(ctx: Context) = prefs(ctx).getBoolean("lock_sys", false) || Edition.hasGesture(ctx) && LockActivity.wanted(ctx)
     fun lockMode(ctx: Context): Int = lockRaw(ctx).let { if (it == FOLLOW) mode(ctx) else it }
-    fun lockScene(ctx: Context): Int = if (lockFollows(ctx)) scene(ctx) else prefs(ctx).getInt("lock_scene", 0).coerceIn(0, SCENES.size - 1)
-    fun lockDeep(ctx: Context) = lockMode(ctx) == MODE_SCENE && lockScene(ctx) == 0
+    fun lockScene(ctx: Context): Int = if (lockFollows(ctx)) scene(ctx) else prefs(ctx).getInt("lock_scene", 0).takeIf { known(it) } ?: 0
+    fun lockDeep(ctx: Context) = lockMode(ctx) == MODE_SCENE
     /** A partir de aquí también es el fondo de bloqueo del teléfono. */
     private fun lockEdit(ctx: Context, mode: Int) = prefs(ctx).edit().putInt("lock_mode", mode).putBoolean("lock_sys", true)
     fun setLockScene(ctx: Context, i: Int) { lockEdit(ctx, if (i < 0) MODE_LIGHT else MODE_SCENE).putInt("lock_scene", max(0, i)).apply() }
@@ -102,22 +104,19 @@ object Wallpaper {
         return makeScene(ctx, scene(ctx))?.also { made = it; madeKey = key }
     }
     private fun makeScene(ctx: Context, kind: Int): Bitmap? = try {
-            val b = screen(ctx); val dark = Prefs.isDark(ctx)
+            val b = screen(ctx)
             val s = RuntimeShader(Shaders.SCENE)
             // Algo más ancho que la pantalla: se desplaza al cambiar de página.
             val w = (b.width() * 1.15f).toInt(); val h = b.height()
-            paintScene(s, w.toFloat(), h.toFloat(), kind, Palettes.index(ctx), dark, Palettes.level)
+            paintScene(s, w.toFloat(), h.toFloat(), kind, Palettes.index(ctx), Palettes.level)
             render(s, w, h)
         } catch (_: Throwable) { null }
 
-    /** El horizonte es siempre profundo, también con el tono claro. */
-    fun deep(ctx: Context) = mode(ctx) == MODE_SCENE && scene(ctx) == 0
-
-    fun paintScene(s: RuntimeShader, w: Float, h: Float, kind: Int, palette: Int, night: Boolean, level: Float) {
-        val dark = night || kind == 0
+    /** Los fondos de cristal son siempre profundos, también con el tono claro: la luz de los cantos solo se ve sobre lo oscuro. */
+    fun paintScene(s: RuntimeShader, w: Float, h: Float, kind: Int, palette: Int, level: Float) {
         s.setFloatUniform("iResolution", w, h); s.setFloatUniform("iAspect", w / h)
-        s.setFloatUniform("iKind", kind.toFloat()); s.setFloatUniform("iDark", if (dark) 1f else 0f)
-        Palettes.apply(s, palette, dark, level)
+        s.setFloatUniform("iKind", kind.toFloat())
+        Palettes.apply(s, palette, true, level)
     }
 
     fun screen(ctx: Context): android.graphics.Rect = try { ctx.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds }
@@ -269,7 +268,7 @@ object Wallpaper {
 
     private fun lightKey(ctx: Context) = "L${Palettes.index(ctx)}:${Palettes.levelPct(ctx)}:${Prefs.isDark(ctx)}"
     /** Sube cuando cambia el dibujo de los fondos de cristal: el teléfono recibe el nuevo. */
-    private const val SCENES_REV = "S2:"
+    private const val SCENES_REV = "S3:"
     private fun mainSys(ctx: Context) = when (mode(ctx)) { MODE_LIGHT -> lightKey(ctx); MODE_SCENE -> SCENES_REV + version(ctx); else -> "P" + version(ctx) }
     private fun lockSys(ctx: Context) = when (lockMode(ctx)) { MODE_LIGHT -> lightKey(ctx); MODE_SCENE -> SCENES_REV + lockKey(ctx); else -> "P" + lockKey(ctx) }
     /** Solo si alguna vez se eligió un fondo en Hwalux: recién instalado, el del teléfono no se toca. */
