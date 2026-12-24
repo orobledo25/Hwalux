@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.9
+
+**English**
+
+Fixes
+- Closing the app drawer with a swipe up from the bottom edge could leave a dark strip over the navigation bar area for a few seconds. It affected phones where Hwalux handles the gesture bar.
+
+**Español**
+
+Correcciones
+- Al cerrar el cajón de apps subiendo desde el borde de abajo, podía quedar unos segundos una franja oscura en la zona de la barra de navegación. Pasaba en los teléfonos donde Hwalux lleva el gesto de la barra.
+
 ## 1.1.8
 
 **English**
