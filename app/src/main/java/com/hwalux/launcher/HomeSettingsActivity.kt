@@ -231,7 +231,7 @@ class HomeSettingsActivity : Activity() {
             ui.dividerView(),
             ui.row(L("Organizar apps", "Organize apps"), L("Lo más relevante en la primera página y el resto en carpetas por categoría. Se puede deshacer", "The most relevant on the first page and the rest in folders by category. It can be undone"), null, {
                 getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("ask_organize", true).commit()
-                startActivity(android.content.Intent(this, HomeActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(HomeActivity.open(this))
             }),
             ui.dividerView(),
             ui.row(L("Empezar con apps sugeridas", "Start with suggested apps"), L("Escritorio limpio con apps del sistema y populares; las demás en el cajón", "A clean home screen with system and popular apps; the rest in the drawer"), null, {
@@ -687,7 +687,7 @@ class HomeSettingsActivity : Activity() {
         card(
             ui.row(L("Ir al escritorio Hwalux", "Go to the Hwalux home screen"), if (Safety.isSafeMode(this)) L("Está en modo seguro: tócalo para reactivarlo", "It’s in safe mode: tap to turn it back on") else L("Abre el launcher", "Opens the launcher"), null, {
                 Safety.clearSafeMode(this)
-                open(Intent(this, HomeActivity::class.java))
+                open(HomeActivity.open(this))
             }),
             ui.row(L("Elegir launcher predeterminado", "Choose default launcher"), null, null, { open(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }),
             ui.row(L("Volver al launcher del teléfono", "Back to the phone’s launcher"), null, null, { Safety.openStockLauncher(this) }),

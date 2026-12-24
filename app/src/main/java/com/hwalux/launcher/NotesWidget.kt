@@ -30,7 +30,7 @@ class NotesWidget : AppWidgetProvider() {
         // En otros launchers solo abre Hwalux: las notas se escriben en su escritorio.
         val v = RemoteViews(ctx.packageName, ctx.resources.getIdentifier("notes_widget", "layout", "com.hwalux.launcher"))
         v.setOnClickPendingIntent(ctx.resources.getIdentifier("n_root", "id", "com.hwalux.launcher"),
-            PendingIntent.getActivity(ctx, 6, Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            PendingIntent.getActivity(ctx, 6, HomeActivity.open(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         awm.updateAppWidget(ids, v)
     }
 }

@@ -95,6 +95,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Abierto por su nombre (el botón «Abrir» de una tienda, otra app) con el de inicio ya en marcha: vale ese, y no un segundo encima.
+        if (!intent.hasCategory(Intent.CATEGORY_HOME) && Safety.isHome(this) && alive.any { it.taskId != taskId && !it.isFinishing && it.intent.hasCategory(Intent.CATEGORY_HOME) }) {
+            startActivity(open(this)); finish()
+            return
+        }
         // Copia del fondo que dejaba el antiguo reloj de bloqueo.
         Thread { java.io.File(filesDir, "lock.png").delete() }.start()
         if (Safety.isSafeMode(this)) {
@@ -105,7 +110,6 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
         Safety.install(this)
         if (savedInstanceState == null && Tour.pending(this)) Tour.open(this)
-        Badges.listener = Runnable { runOnUiThread { home.invalidate() } }
 
         window.setDecorFitsSystemWindows(false)
         // El teclado no mueve el escritorio: el cajón sube su buscador él mismo.
@@ -113,7 +117,6 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         window.setWindowAnimations(0)
         awm = AppWidgetManager.getInstance(this)
         widgetHost = SafeWidgetHost(applicationContext, WIDGET_HOST_ID)
-        WidgetGuard.rebuild = rebuildWidget
         pendingWidgetId = savedInstanceState?.getInt("pw_id", -1) ?: -1
         stackTarget = savedInstanceState?.getInt("pw_stack", -1) ?: -1
         forSide = savedInstanceState?.getBoolean("pw_side") == true
@@ -172,7 +175,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             insets
         }
         setContentView(root)
-        current = this
+        alive.add(this); adopt()
 
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
             when {
@@ -601,6 +604,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     override fun onResume() {
         super.onResume()
+        // El que se ve es el que cuenta. Al cerrarse un segundo escritorio se quedaba sin ninguno, y desde ahí los cierres y el
+        // desbloqueo los hacía EMUI, a su manera.
+        if (current !== this) adopt()
         home.removeCallbacks(warmUp); if (!warmed) home.postDelayed(warmUp, 700)
         home.removeCallbacks(warmStage); if (warmed && !stageWarm) home.postDelayed(warmStage, 1300)
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
@@ -1057,14 +1063,19 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         super.onPause()
     }
 
+    private val badgeWatch = Runnable { runOnUiThread { home.invalidate() } }
+    /** Este es el escritorio con el que tratan el gesto, el reloj del bloqueo, los globos y los widgets. */
+    private fun adopt() { current = this; Badges.listener = badgeWatch; WidgetGuard.rebuild = rebuildWidget }
+
     override fun onDestroy() {
         addSheet?.close(); notesSheet?.close()
         try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
         try { getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(pinWatch) } catch (_: Throwable) { }
         try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
-        Badges.listener = null
+        alive.remove(this)
+        if (Badges.listener === badgeWatch) Badges.listener = null
         if (WidgetGuard.rebuild === rebuildWidget) WidgetGuard.rebuild = null
-        if (current === this) current = null
+        if (current === this) { current = null; alive.lastOrNull()?.adopt() }
         super.onDestroy()
     }
 
@@ -1853,6 +1864,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         /** El escritorio vivo, para el servicio del gesto (mismo proceso, hilo principal). */
         var current: HomeActivity? = null
             private set
+        private val alive = ArrayList<HomeActivity>()
+        /**
+         * Para ir al escritorio desde dentro. Siendo el de inicio, como lo pide el sistema: por su nombre, Android no reconoce el que ya
+         * está en marcha y crea otro en una tarea aparte.
+         */
+        fun open(ctx: Context): Intent = (if (Safety.isHome(ctx)) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(ctx.packageName)
+            else Intent(ctx, HomeActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         const val WIDGET_HOST_ID = 0x4847
         /** Lo que tarda como mucho un widget en abrir algo desde que se toca. */
         private const val TAP_MS = 1000L

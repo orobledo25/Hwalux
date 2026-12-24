@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         val row2 = LinearLayout(this)
         row2.addView(button(L("Probar Hwalux Launcher", "Try Hwalux Launcher")) {
             Safety.clearSafeMode(this)
-            startActivity(Intent(this, HomeActivity::class.java))
+            startActivity(HomeActivity.open(this))
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         row2.addView(button(L("Launcher predeterminado", "Default launcher")) {
             try { startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) }
