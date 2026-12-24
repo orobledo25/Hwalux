@@ -44,16 +44,17 @@ if [ -d "$ROOT/privado/assets" ] && [ -z "${HWALUX_TIENDA:-}${HWALUX_PUBLICA:-}"
 sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hwalux.launcher">|' \
   "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 # La copia de pruebas lleva otro nombre, también en Accesibilidad. Su gesto de la barra no actúa: solo lo hace el launcher predeterminado.
-if [ -n "$TEST_ID" ]; then sed -i -e 's/@string\/app_name/Hwalux (pruebas)/; s/"Hwalux Launcher"/"Hwalux (pruebas)"/' -e 's/"Hwalux: gestos"/"Hwalux (pruebas): gestos"/' "$OUT/AndroidManifest.xml"; fi
+if [ -n "$TEST_ID" ]; then sed -i -e 's/@string\/app_name/Hwalux (pruebas)/; s/"Hwalux Launcher"/"Hwalux (pruebas)"/' -e 's/"Hwalux: gestos"/"Hwalux (pruebas): gestos"/' -e "s/com\.hwalux\.launcher\.shizuku/$TEST_ID.shizuku/" "$OUT/AndroidManifest.xml"; fi
 cp -r "$SRC/res" "$OUT/res"
 if [ -n "${HWALUX_TIENDA:-}" ]; then
   sed -i -e '/<!-- Opcional, lo enciende cada persona en Accesibilidad/d' -e '/<service android:name=".RecentsGesture"/,/<\/service>/d' \
     -e '/<!-- Laboratorio: ya sin icono propio/d' -e '/<!-- Ocultar iconos del sistema/d' -e '/WRITE_SECURE_SETTINGS/d' -e '/<!-- Medir desde el ordenador/d' -e '/<profileable/d' "$OUT/AndroidManifest.xml"
   perl -0pi -e 's/\s*<activity\s+android:name="\.MainActivity".*?\/>//s' "$OUT/AndroidManifest.xml"
   perl -0pi -e 's/\s*<activity\s+android:name="\.Lock(Activity|Editor)".*?\/>//sg; s/\s*<!-- Prueba: reloj a pantalla completa.*?-->//s' "$OUT/AndroidManifest.xml"
+  perl -0pi -e 's/\s*<!-- Shizuku.*?-->//sg; s/\s*<provider\s+android:name="\.ShizukuDoor".*?\/>//s; s/\s*<[^<>]*"moe\.shizuku[^<>]*\/>//sg' "$OUT/AndroidManifest.xml"
   rm "$OUT/res/xml/recents_gesture.xml"
   sed -i '/name="recents_gesture_/d' "$OUT"/res/values*/strings.xml
-  ! grep -qi "accessib\|MainActivity\|RecentsGesture\|LockActivity\|LockEditor\|showWhenLocked" "$OUT/AndroidManifest.xml" || { echo "La edición de tienda aún declara algo que no debe" >&2; exit 1; }
+  ! grep -qi "accessib\|MainActivity\|RecentsGesture\|LockActivity\|LockEditor\|showWhenLocked\|shizuku" "$OUT/AndroidManifest.xml" || { echo "La edición de tienda aún declara algo que no debe" >&2; exit 1; }
 fi
 "$BT/aapt2.exe" compile --dir "$OUT/res" -o "$OUT/res.zip"
 "$BT/aapt2.exe" link -I "$PLATFORM" -A "$SRC/assets" ${DEPTH_ASSETS[@]+"${DEPTH_ASSETS[@]}"} --manifest "$OUT/AndroidManifest.xml" \
@@ -66,7 +67,7 @@ java -Xmx2g -cp "$TOOLS/kotlinc/lib/kotlin-compiler.jar" org.jetbrains.kotlin.cl
 
 # R8 solo recorta el stdlib que no se usa; el código de la app se conserva entero y sin ofuscar.
 # LiteRT, entero también: su parte nativa busca clases y campos por nombre.
-printf '%s\n' '-dontobfuscate' '-dontoptimize' '-dontwarn **' '-keep class com.hwalux.launcher.** { *; }' '-keep class org.tensorflow.lite.** { *; }' > "$OUT/r8.pro"
+printf '%s\n' '-dontobfuscate' '-dontoptimize' '-dontwarn **' '-keep class com.hwalux.launcher.** { *; }' '-keep class org.tensorflow.lite.** { *; }' '-keep class moe.shizuku.api.** { *; }' > "$OUT/r8.pro"
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 33 --lib "$PLATFORM" \
   --pg-conf "$OUT/r8.pro" --output "$OUT/dex" "$OUT/classes.jar" "$TOOLS/kotlinc/lib/kotlin-stdlib.jar" \
   "$ROOT/app/libs/litert-1.4.2.jar" "$ROOT/app/libs/litert-api-1.4.2.jar"

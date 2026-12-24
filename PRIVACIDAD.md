@@ -13,6 +13,8 @@ Es opcional y solo aproximada. Se usa para el clima, para el widget de mapa y pa
 El acceso a notificaciones es opcional y sirve para los números sobre los iconos. La app cuenta cuántos avisos tiene cada aplicación; no guarda ni envía su contenido.
 Si enciendes el reloj a pantalla completa del bloqueo, también los enseña ahí, respetando lo que tu teléfono oculte en esa pantalla. Ese mismo acceso deja ver qué música suena: el título, el artista y la carátula se muestran en esa pantalla y no se guardan ni se envían.
 
+## Shizuku
+Es opcional. Si lo tienes y lo autorizas, Hwalux lo usa una vez para darse el permiso de ocultar iconos de la barra de estado. No ejecuta nada más con él.
 ## Gestos y accesibilidad
 El servicio de accesibilidad es opcional y lo enciendes tú. Sirve para dibujar el gesto de subir desde la barra, bloquear con dos toques, el reloj del bloqueo y la cápsula de música. Al deslizar toma una imagen de la app que estás usando para animarla; las de las últimas 4 apps se conservan solo en memoria, media hora como mucho, y nunca se guardan ni se envían. También ve qué pantalla está delante, para saber cuándo actuar. No lee textos ni lo que escribes.
 

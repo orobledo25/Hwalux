@@ -13,6 +13,8 @@ It is optional and only approximate. It is used for the weather, for the map wid
 Notification access is optional and is used for the numbers on the icons. The app counts how many notifications each app has; it doesn't store or send their content.
 If you turn on the full-screen lock clock, it also shows them there, respecting whatever your phone hides on that screen. The same access shows what music is playing: the title, artist and cover art are shown on that screen and are not stored or sent.
 
+## Shizuku
+It is optional. If you have it and allow it, Hwalux uses it once to give itself the permission to hide status bar icons. It runs nothing else with it.
 ## Gestures and accessibility
 The accessibility service is optional and you turn it on yourself. It is used to draw the swipe-up gesture from the bar, to lock with a double tap, for the lock screen clock and for the music capsule. When you swipe, it takes an image of the app you are using to animate it; those of the last 4 apps are kept only in memory, for half an hour at most, and are never saved or sent. It also sees which screen is in front, to know when to act. It doesn't read text or what you type.
 

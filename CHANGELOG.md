@@ -6,6 +6,10 @@
 - Opening an app you left a moment ago with the gesture grows its last picture instead of a plain color.
 - The status bar stays still while the app window shrinks towards its icon.
 - Recents asked for just as a fast swipe goes home no longer stay in front.
+- Optional Shizuku support: one tap gives Hwalux the permission to hide status bar icons, without a computer. It is used for nothing else, and Hwalux works the same without it.
+- New Permissions page: what each feature uses, whether it is on, and a direct way to turn it on.
+- Options that lack a permission now say so and open the place where it is given.
+- Settings are regrouped, with their own pages for gestures and system bars. Resetting the settings now asks first.
 
 ## 1.1.7
 

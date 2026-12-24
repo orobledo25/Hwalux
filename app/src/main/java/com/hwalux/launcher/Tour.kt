@@ -217,7 +217,7 @@ object Tour {
         Scene(GLASS, L("Cristal que reacciona", "Glass that reacts"), L("Carpetas, dock y widgets dejan ver el fondo y siguen la luz al inclinar el teléfono", "Folders, dock and widgets let the wallpaper show through and follow the light as you tilt the phone"), 5.6f),
         Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Relojes, mapa, clima, calendario, música, batería y notas para tu escritorio", "Clocks, map, weather, calendar, music, battery and notes for your home screen"), 8f),
         Scene(STYLE, L("A tu manera", "Your way"), L("Elige los colores de la luz, una foto tuya, la forma de los iconos y las transiciones", "Choose the light colors, your own photo, the icon shape and the transitions"), 5.4f),
-        Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Reloj, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Bloqueo y clima", "Full-screen clock, notifications and music. It starts off: turn it on in Settings → Lock & weather"), 7f),
+        Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Reloj, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Pantalla de bloqueo", "Full-screen clock, notifications and music. It starts off: turn it on in Settings → Lock screen"), 7f),
         Scene(END, L("Hazlo tuyo", "Make it yours"), L("Podrás cambiarlo todo después en Ajustes", "You can change everything later in Settings"), 4f),
     )
 

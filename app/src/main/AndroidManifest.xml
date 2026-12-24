@@ -15,8 +15,12 @@
     <!-- Solo para el widget de calendario y solo si la persona lo permite: los eventos no salen del teléfono. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
+    <!-- Shizuku, opcional: ver Shizu.kt. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <!-- Visibilidad de paquetes: el launcher necesita ver las apps lanzables. -->
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -71,6 +75,15 @@
 
         <!-- Medir desde el ordenador qué gasta cada función. La edición de tienda no lo lleva. -->
         <profileable android:shell="true" />
+
+        <!-- Shizuku: por aquí entrega su conexión. El permiso lo tiene su servidor y ninguna app. -->
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
+        <provider
+            android:name=".ShizukuDoor"
+            android:authorities="com.hwalux.launcher.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Laboratorio: ya sin icono propio; se abre desde Ajustes → Avanzado. -->
         <activity

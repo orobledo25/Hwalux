@@ -821,7 +821,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
                 weatherTick.run()
-            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Bloqueo y clima", "No location: choose your city in Settings → Lock & weather"))
+            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Clima", "No location: choose your city in Settings → Weather"))
         }
     }
 

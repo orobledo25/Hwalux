@@ -92,7 +92,7 @@ To go back, open Hwalux settings → **System** → *Back to the phone's launche
 | Make a folder larger | Drag one of its corners |
 | Make a widget larger | Press and hold it → **Size**, then drag a corner |
 | Stack widgets | Press and hold a widget → **Stack** |
-| Open the app drawer | Swipe on the home screen. Choose the direction in **Settings → Home screen** |
+| Open the app drawer | Swipe on the home screen. Choose the direction in **Settings → Gestures** |
 | Tidy everything up | Main menu → **Organize apps**. It can be undone |
 | Change the light, photo or glass | **Settings → Look** |
 | Save or move your home screen | **Settings → System → Backup** |
@@ -106,7 +106,9 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Lock screen clock | **Settings → Lock screen**. Swipe up to unlock |
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
 | Music capsule | **Settings → Music**. Tap it to open the controls and swipe up to close it |
-| Gesture from the bar, and double tap to lock | **Settings → Home screen → Gestures** |
+| Gesture from the bar, and double tap to lock | **Settings → Gestures** |
+| See or turn on a permission | **Settings → Permissions** |
+| Hide status bar icons | **Settings → System bars**, with Shizuku (optional) or a computer |
 | Badges on the icons | **Settings → Notifications** |
 | Weather | **Settings → Weather**, with your approximate location or a city you choose |
 
