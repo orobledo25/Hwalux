@@ -199,7 +199,7 @@ class TourActivity : Activity() {
         if (code == 3 && result == RESULT_OK) { for (o in swatches) o.chosen = false; loadPhoto { } }
         if (code == 3 && result == RESULT_FIRST_USER) Notice.show(this, L("No se pudo usar esa imagen", "Couldn’t use that image"))
         if (code != 1) return
-        if (Safety.isHome(this)) { startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
+        if (Safety.isHome(this)) { startActivity(HomeActivity.open(this)); finish() }
         // Contestó sin llegar a preguntar.
         else if (SystemClock.uptimeMillis() - askedAt < 700L) choose()
     }

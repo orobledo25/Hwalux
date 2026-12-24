@@ -3022,8 +3022,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             val sc = max(w / ph.width.toFloat(), h / ph.height.toFloat()) * (if (moves) 1.08f else 1f)
             val dw = ph.width * sc; val dh = ph.height * sc
             val pf = if (moves && pages > 1) (scrollX0 / ((pages - 1) * w)).coerceIn(0f, 1f) else 0.5f
-            val left = -(dw - w) * pf + if (moves) tilt.x * 6f * d else 0f
-            val top = -(dh - h) / 2f + if (moves) tilt.y * 6f * d else 0f
+            // En la primera página y en la última no sobra imagen por ese lado: sin tope, al inclinar se separaba del borde y por esa franja
+            // se veía lo de detrás (la app que se está cerrando). El reloj del bloqueo tiene el mismo tope: al desbloquear, encajan.
+            val left = (-(dw - w) * pf + if (moves) tilt.x * 6f * d else 0f).coerceIn(min(0f, w - dw), 0f)
+            val top = (-(dh - h) / 2f + if (moves) tilt.y * 6f * d else 0f).coerceIn(min(0f, h - dh), 0f)
             photoRect.set(left, top, left + dw, top + dh)
             bc.drawBitmap(ph, null, photoRect, bmpPaint)
             soft = softBackdrop.photo(ph, photoRect, blurDp * d, dark && !made)

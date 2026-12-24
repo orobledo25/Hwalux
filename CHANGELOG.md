@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.11
+
+**English**
+
+Fixes
+- Closing apps and unlocking could lose Hwalux's animations and show the phone's own until Hwalux restarted. It happened after using "Go to the Hwalux home screen" or "Organize apps" in Settings, which opened a second home screen.
+- With a glass wallpaper or a photo, tilting the phone could leave a thin white or black strip at the edge of the screen while an app closed.
+
+**Español**
+
+Correcciones
+- Al cerrar apps y al desbloquear podían perderse las animaciones de Hwalux y salir las del teléfono, hasta que Hwalux se reiniciaba. Pasaba después de usar «Ir al escritorio Hwalux» u «Organizar apps» en Ajustes, que abrían un segundo escritorio.
+- Con un fondo de cristal o una foto, al inclinar el teléfono podía quedar una franja fina, blanca o negra, en el borde de la pantalla mientras se cerraba una app.
+
 ## 1.1.10
 
 **English**
