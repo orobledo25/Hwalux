@@ -1067,8 +1067,9 @@ class HomeSettingsActivity : Activity() {
         if (!yes) { Notice.show(this, L("Shizuku no dio permiso a Hwalux", "Shizuku didn’t allow Hwalux"), true); return@ask }
         Shizu.grantIcons(this) { ok ->
             if (isDestroyed) return@grantIcons
-            Notice.show(this, if (ok) L("Listo: ya puedes elegir qué iconos ocultar", "Done: now you can choose which icons to hide") else L("No se pudo dar el permiso", "Couldn’t give the permission"), !ok)
+            // El mensaje, después: rehacer la página lo taparía.
             goPage(if (ok) "barra" else page)
+            Notice.show(this, if (ok) L("Listo: ya puedes elegir qué iconos ocultar", "Done: now you can choose which icons to hide") else L("No se pudo dar el permiso", "Couldn’t give the permission"), !ok)
         }
     }
 
