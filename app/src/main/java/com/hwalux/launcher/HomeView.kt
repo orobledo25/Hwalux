@@ -1148,6 +1148,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val s = riseScale(bandCenter(child.translationY + child.height * child.scaleY / 2f))
         canvas.save()
         canvas.scale(s, s, width / 2f, height * RISE_FROM)
+        // Viene de lejos, y por el lado cabría el principio de la página vecina, como en dispatchDraw.
+        canvas.clipRect(0f, -height.toFloat(), width.toFloat(), 2f * height)
         val more = super.drawChild(canvas, child, drawingTime)
         canvas.restore()
         return more
