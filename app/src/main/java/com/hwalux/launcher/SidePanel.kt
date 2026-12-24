@@ -111,7 +111,12 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
     private val empty = TextView(context)
     private val buttons = LinearLayout(context)
     private val addButton = pill { host.sideAdd() }
-    private val editButton = pill { if (editing) stopEditing() else edit() }
+    private val doneButton = pill { stopEditing() }
+    /** Lo único que asoma con widgets puestos: tres puntos tenues junto al título, para que luzcan ellos. */
+    private val more = Dots(context).apply {
+        contentDescription = L("Editar widgets", "Edit widgets")
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); edit() }
+    }
 
     init {
         visibility = INVISIBLE
@@ -127,10 +132,14 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
         buttons.setPadding(0, px(18f), 0, px(26f))
         addButton.text = L("Añadir widget", "Add widget")
         buttons.addView(addButton)
-        buttons.addView(editButton, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = px(10f) })
+        doneButton.text = L("Listo", "Done"); doneButton.setPadding(px(18f), px(8f), px(18f), px(8f))
+        val head = FrameLayout(context); head.clipChildren = false
+        head.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        head.addView(more, LayoutParams(px(48f), px(48f), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(10f) })
+        head.addView(doneButton, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(20f) })
         list.orientation = LinearLayout.VERTICAL; list.clipChildren = false
         val full = { LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) }
-        list.addView(title, full()); list.addView(empty, full()); list.addView(board, full()); list.addView(buttons, full())
+        list.addView(head, full()); list.addView(empty, full()); list.addView(board, full()); list.addView(buttons, full())
         scroll.isVerticalScrollBarEnabled = false; scroll.overScrollMode = OVER_SCROLL_NEVER
         scroll.clipToPadding = false; scroll.clipChildren = false; scroll.isFillViewport = true
         scroll.addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -156,7 +165,8 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
     private fun restyle() {
         val fg = if (dark) Color.WHITE else 0xFF16181D.toInt()
         title.setTextColor(fg); empty.setTextColor(if (dark) 0xCCFFFFFF.toInt() else 0xB3000000.toInt())
-        for (b in arrayOf(addButton, editButton)) {
+        more.color = if (dark) 0x8CFFFFFF.toInt() else 0x73000000
+        for (b in arrayOf(addButton, doneButton)) {
             b.setTextColor(fg)
             b.background = GradientDrawable().apply { cornerRadius = 24f * d; setColor(if (dark) 0x33FFFFFF else 0x80FFFFFF.toInt()); setStroke(max(1, px(0.7f)), if (dark) 0x40FFFFFF else 0xA6FFFFFF.toInt()) }
         }
@@ -166,8 +176,27 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
 
     private fun refreshChrome() {
         empty.visibility = if (entries.isEmpty()) VISIBLE else GONE
-        editButton.visibility = if (entries.isEmpty()) GONE else VISIBLE
-        editButton.text = if (editing) L("Listo", "Done") else L("Editar", "Edit")
+        show(more, entries.isNotEmpty() && !editing); show(doneButton, editing)
+        // Añadir, solo al editar o si aún no hay ninguno.
+        show(addButton, entries.isEmpty() || editing)
+    }
+
+    private fun show(v: View, on: Boolean) {
+        if (on == (v.visibility == VISIBLE)) return
+        // Ocupan siempre su sitio: entrar y salir de la edición no recoloca nada.
+        v.animate().cancel(); v.visibility = if (on) VISIBLE else INVISIBLE
+        if (on && isOpen) { v.alpha = 0f; v.animate().alpha(1f).setDuration(ms(160L)).start() } else v.alpha = 1f
+    }
+
+    private class Dots(ctx: Context) : View(ctx) {
+        var color = 0; set(v) { if (field == v) return; field = v; invalidate() }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val d = resources.displayMetrics.density
+            paint.color = color
+            for (k in -1..1) c.drawCircle(width / 2f + k * 6.5f * d, height / 2f, 1.9f * d, paint)
+        }
+        override fun onInitializeAccessibilityNodeInfo(i: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(i); i.className = "android.widget.Button" }
     }
 
     // ---------------- Contenido ----------------
