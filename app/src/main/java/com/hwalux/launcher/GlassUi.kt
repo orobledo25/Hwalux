@@ -102,6 +102,8 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
     val text = if (dark) Color.WHITE else 0xFF16181D.toInt()
     val text2 = if (dark) 0x99FFFFFF.toInt() else 0x99000000.toInt()
     val accent = if (dark) 0xFF4D8DFF.toInt() else 0xFF0A59F7.toInt()
+    /** El mismo azul para textos: más claro en oscuro, que se lee sobre un fondo azul. */
+    val accentText = if (dark) 0xFFA6C8FF.toInt() else accent
     val danger = 0xFFE84026.toInt()
     val divider = if (dark) 0x1FFFFFFF else 0x14000000
 
@@ -171,7 +173,7 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
         r.setPadding(0, px(8f), 0, px(8f))
         val texts = LinearLayout(ctx)
         texts.orientation = LinearLayout.VERTICAL
-        texts.addView(TextView(ctx).apply { text = title; textSize = 16f; setTextColor(color) })
+        texts.addView(TextView(ctx).apply { text = title; textSize = 16f; setTextColor(if (color == accent) accentText else color) })
         if (sub != null) texts.addView(TextView(ctx).apply { text = sub; textSize = 13f; setTextColor(text2) })
         r.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         if (trailing is HgSwitch) trailing.contentDescription = title
@@ -222,7 +224,7 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
     fun chevron() = TextView(ctx).apply { text = "›"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; textSize = 22f; setTextColor(text2); setPadding(px(8f), 0, 0, px(2f)) }
 
     fun valueText(t: String) = TextView(ctx).apply {
-        text = t; textSize = 14f; setTextColor(accent)
+        text = t; textSize = 14f; setTextColor(accentText)
         typeface = Typeface.create(Typeface.DEFAULT, 500, false)
     }
 

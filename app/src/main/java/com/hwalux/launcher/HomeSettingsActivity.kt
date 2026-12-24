@@ -48,7 +48,10 @@ class HomeSettingsActivity : Activity() {
     private var scroller: ScrollView? = null
     /** Dónde iba la página; se conserva si se rehace la misma. */
     private var keepY = 0
-    private fun goPage(p: String?, y: Int = if (p == page) scroller?.scrollY ?: 0 else 0) {
+    /** Por dónde iba el menú al entrar en una página: al salir se vuelve ahí. */
+    private var menuY = 0
+    private fun goPage(p: String?, y: Int = if (p == page) scroller?.scrollY ?: 0 else if (p == null) menuY else 0) {
+        if (page == null && p != null) menuY = scroller?.scrollY ?: 0
         keepY = y
         page = p
         build()
@@ -67,7 +70,7 @@ class HomeSettingsActivity : Activity() {
         val lacks = lacking()
         if (lacks.isNotEmpty()) {
             list.addView(spacer(14f))
-            val r = ui.row(if (lacks.size == 1) L("Falta un permiso", "One permission is missing") else L("Faltan ${lacks.size} permisos", "${lacks.size} permissions are missing"), lacks.joinToString(" · "), null, { goPage("permisos") }, ui.accent)
+            val r = ui.row(if (lacks.size == 1) L("Falta un permiso", "One permission is missing") else L("Faltan ${lacks.size} permisos", "${lacks.size} permissions are missing"), lacks.joinToString(" · "), null, { goPage("permisos") }, ui.accentText)
             r.addView(ui.iconBadge(G_INFO, 0xFFFF9500.toInt()), 0)
             card(r)
         }
@@ -112,7 +115,7 @@ class HomeSettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         wallLock = intent.getBooleanExtra(LOCK_WALL, false)
-        if (wallLock) goPage("fondo") else if (page != null) goPage(null)
+        if (wallLock) goPage("fondo") else if (page != null) goPage(null, 0)
     }
 
     /** Saliste con Inicio o a otra app; no cuando se apaga la pantalla ni al elegir una foto o dar un permiso. */
@@ -126,7 +129,7 @@ class HomeSettingsActivity : Activity() {
     }
     override fun onStop() {
         super.onStop()
-        if (left && page != null) { goPage(null); backdrop.paused = true }
+        if (left && page != null) { goPage(null, 0); backdrop.paused = true }
         left = false
     }
 
@@ -166,7 +169,7 @@ class HomeSettingsActivity : Activity() {
             L("Activar", "Turn on"), false) { Badges.openAccess(this) }
     }
     /** Lo que falta se ve como algo que se puede tocar. */
-    private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accent) }
+    private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accentText) }
 
     override fun onResume() {
         super.onResume(); Shizu.changed = Runnable { if (!isDestroyed && (page == "permisos" || page == "barra")) goPage(page) }; left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
@@ -589,10 +592,15 @@ class HomeSettingsActivity : Activity() {
         if (page == "gestos") {
         section(L("En el escritorio", "On the home screen"))
         card(
-            ui.row(L("Abrir el cajón deslizando", "Swipe to open the drawer"), L("Con «Arriba», hacia abajo se abren los avisos", "With “Up”, swiping down opens notifications"), sized(ui.segmented(listOf(L("Arriba", "Up"), L("Abajo", "Down"), L("Ambos", "Both")), HomeSettings.drawerWay(getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE))) { i ->
+            ui.row(L("Abrir el cajón deslizando", "Swipe to open the drawer"), L("Con «Arriba», hacia abajo se abren los avisos", "With “Up”, swiping down opens notifications"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Arriba", "Up"), L("Abajo", "Down"), L("Ambos", "Both")), HomeSettings.drawerWay(getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE))) { i ->
                 getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putInt("drawer_swipe", i).apply()
-            }, 200f)),
-            ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, 200f)),
+            }, -1f),
+            spacer(10f),
+            ui.dividerView(),
+            ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, -1f),
+            spacer(12f),
         )
 
         }
