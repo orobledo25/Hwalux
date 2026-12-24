@@ -11,6 +11,7 @@ New
 
 Changes
 - Closing an app: it stays visible inside the shrinking window for longer and blends gradually into its icon, with no visible seam.
+- The icon no longer shrinks past its size and grows back when the app window reaches it.
 - Opening an app you left with the gesture less than 10 minutes ago grows its last picture instead of a plain color.
 - The clock and battery stay still at the top while the app window shrinks.
 - Settings are easier to find: they are regrouped, with their own pages for gestures and system bars. Resetting them now asks first.
@@ -29,6 +30,7 @@ Nuevo
 
 Cambios
 - Al cerrar una app, sigue visible más tiempo dentro de la ventana que se encoge y se funde poco a poco con su icono, sin costura.
+- El icono ya no se encoge de más ni vuelve a crecer cuando la ventana de la app llega a él.
 - Al abrir una app de la que saliste con el gesto hace menos de 10 minutos, crece su última imagen en vez de un color liso.
 - La hora y la batería se quedan quietas arriba mientras la ventana se encoge.
 - Los ajustes se encuentran mejor: están reagrupados, con páginas propias para los gestos y las barras del sistema. Restablecerlos ahora pregunta antes.
