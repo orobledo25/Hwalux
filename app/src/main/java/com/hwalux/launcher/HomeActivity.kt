@@ -146,6 +146,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         anchor = View(this)
         root.addView(anchor, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
         root.setOnApplyWindowInsetsListener { _, insets ->
+            keepBarHidden(insets)
             // Medidas de las barras aunque otra pantalla las oculte ahora (el reloj del bloqueo esconde la de abajo):
             // si no, la cuadrícula se coloca sin ella y, al volver, el icono se mueve justo cuando llega la ventana.
             val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -537,11 +538,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         val hide = RecentsGesture.leads(this) && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("nav_hide_home", true)
         if (hide != barHidden) window.insetsController?.let { c ->
             barHidden = hide
-            c.systemBarsBehavior = if (hide) android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE else android.view.WindowInsetsController.BEHAVIOR_DEFAULT
+            // Nunca «de paso» (SHOW_TRANSIENT_BARS_BY_SWIPE): al subir el dedo desde abajo, para cerrar el cajón, el sistema la enseñaba
+            // unos segundos con una franja oscura detrás. Así la enseña sin fondo y avisa, y se vuelve a esconder: ver keepBarHidden.
+            c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_DEFAULT
             if (hide) c.hide(WindowInsets.Type.navigationBars()) else c.show(WindowInsets.Type.navigationBars())
         }
     }
     private var barHidden = false
+    /** Un gesto desde el borde ha sacado la barra escondida: fuera otra vez, antes de que llegue a verse. */
+    private fun keepBarHidden(i: WindowInsets) {
+        if (barHidden && i.isVisible(WindowInsets.Type.navigationBars())) home.post(hideAgain)
+    }
+    private val hideAgain = Runnable { if (barHidden) window.insetsController?.hide(WindowInsets.Type.navigationBars()) }
     /** El servicio que lleva el gesto se encendió o se apagó: la barra se oculta o vuelve. */
     fun serviceChanged() { if (resumedNow) applySystemBars() }
 
