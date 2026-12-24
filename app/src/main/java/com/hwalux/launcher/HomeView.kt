@@ -466,7 +466,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     /** [bgColor]: fondo real de la app (su splash o windowBackground); si no se sabe, el del icono. [soft]: ya está cargando debajo, sin prisa. */
-    fun playLaunch(app: AppInfo, from: RectF, bgColor: Int?, fromDrawer: Boolean, soft: Boolean, onOpen: Runnable) {
+    fun playLaunch(app: AppInfo, from: RectF, bgColor: Int?, fromDrawer: Boolean, soft: Boolean, last: android.graphics.Bitmap?, onOpen: Runnable) {
         launchFrom.set(from)
         launchIn = if (fromDrawer) IN_DRAWER else tappedIn; tappedIn = IN_PLACE
         launchScroll = scrollOf(launchIn)
@@ -475,6 +475,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         readIconColors(app.icon)
         launchApp = app; launchPkg = app.component.packageName; launchFade = false; launchWidget = -1
         fromWidget.remove(app.component.packageName) // ahora se abrió desde su icono
+        grow = last; bare = false
         open(onOpen, soft)
     }
 
@@ -491,6 +492,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             // Una app que ya estaba en memoria nos tapa enseguida: se pide de modo que aparezca
             // justo cuando la ventana llena la pantalla, ni antes (se cortaría) ni después.
             if (!done && (whole - t) * speed <= COVER_S) { done = true; post(onOpen) }
+            // Ya está la app de verdad: su imagen ocupa memoria y no hace falta.
+            if (end && grow != null) { grow = null; dropPicture() }
         }
         held = false; forgetShot(); fromFull()
         stepOpen(0f)
@@ -519,7 +522,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun playWidget(id: Int, pkg: String?, bgColor: Int, soft: Boolean, onOpen: Runnable) {
         settleStack(id)
         launchApp = null; launchIcon = null; launchPkg = pkg; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
-        launchWidget = id
+        launchWidget = id; grow = null
         if (pkg != null) fromWidget[pkg] = id
         // Sin sitio del que salir (ya no está a la vista), se abre sin más; con [soft] de la app ya se encarga el escenario.
         if (!placeWidget()) { launchWidget = -1; onOpen.run(); onWindowFrame?.invoke(); return }
@@ -570,13 +573,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val back = ramp(0f, 0.22f) * all
         if (back > 0f) {
             val pic = shot
-            if (pic != null) {
-                val k = r.width() / pic.width
-                shotMatrix.setScale(k, k); shotMatrix.postTranslate(r.left, r.top - shotCut * k)
-                shotShader?.setLocalMatrix(shotMatrix)
-                launchPaint.color = Color.BLACK; launchPaint.isFilterBitmap = true
-                launchPaint.shader = shotShader
-            } else launchPaint.color = launchColor
+            if (pic != null) { launchPaint.color = Color.BLACK; launchPaint.shader = pictureIn(pic, r) } else launchPaint.color = launchColor
             launchPaint.alpha = (255 * back).toInt()
             c.drawRoundRect(r, closeRadius, closeRadius, launchPaint)
             launchPaint.shader = null
@@ -646,8 +643,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // Ajustado para llegar exactamente a su sitio al acabar.
         val p = (if (softOpen) Motion.spring(t, 0.38f, 1.06f) / Motion.spring(SOFT_S, 0.38f, 1.06f)
             else Motion.spring(t, 0.2733f, 1.157f) / Motion.spring(OPEN_S, 0.2733f, 1.157f)).coerceIn(0f, 1f)
-        homeScale = lerp(1f, 0.88f, p)
-        poseWindow(1f - p, 1f - p)
+        // Creciendo su imagen, la ventana acaba de llenar la pantalla un poco antes: solo entonces se funde con la app de verdad. A medio
+        // llegar no coincidían y cada texto se veía dos veces.
+        val x = if (growing) ((p - 0.8f) / 0.17f).coerceIn(0f, 1f) else 0f
+        val q = p + (1f - p) * x * x * (3f - 2f * x)
+        homeScale = lerp(1f, 0.88f, q)
+        poseWindow(1f - q, 1f - q)
         launchProgress = p
     }
 
@@ -665,7 +666,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * por encima y del color de la app por debajo: parecía un temblor. Se funde justo antes de llegar ahí y no antes: con la ventana
      * aún al 80 %, la app llenaba la pantalla de golpe.
      */
-    fun windowGone(): Float = if (!opening || launchProgress < 0f) 0f else between(GONE_FROM, GONE_TO)
+    fun windowGone(): Float = if (!opening || launchProgress < 0f) 0f else if (growing) between(0.97f, 0.994f) else between(GONE_FROM, GONE_TO)
     private fun between(from: Float, to: Float): Float { val x = ((launchProgress - from) / (to - from)).coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
     val windowRadius: Float get() = closeRadius
     fun behindBar() = "${openFolder != null} $scrollX0 $dark $palette ${System.identityHashCode(photo)}"
@@ -680,6 +681,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     /** Con el cajón abierto la ventana crece y vuelve por encima de él: la dibuja el cajón. */
+    /**
+     * Se abre el cajón mientras una app aún vuelve al escritorio: su icono ya está en su sitio, detrás y desenfocado con lo demás, y la
+     * ventana se quita enseguida. Seguía dibujándose nítida hasta el final del muelle, flotando sobre el cajón.
+     */
+    private val yielding: Boolean get() = closing && launchIn != IN_DRAWER && drawerAmt > 0f
     private val launchOverDrawer: Boolean get() = (opening || closing) && launchIn == IN_DRAWER && drawerAmt > 0f
     fun drawLaunchOverDrawer(c: Canvas) {
         if (!launchOverDrawer || launchProgress < 0f || apart) return
@@ -847,8 +853,6 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Imagen de la app mientras dura el gesto; solo en memoria. */
     private var shot: android.graphics.Bitmap? = null
-    private var shotShader: BitmapShader? = null
-    private val shotMatrix = android.graphics.Matrix()
     /** El dedo lleva la ventana, o se está terminando un gesto que empezó así. */
     var held = false
         private set
@@ -880,14 +884,14 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * El dedo sube desde la barra con la app de [pkg] delante: desde ahora su ventana la lleva él.
      * Si se abrió desde aquí volverá al mismo icono; si no, al que esté a la vista.
      */
-    fun hold(pkg: String?, picture: android.graphics.Bitmap, apps: List<AppInfo>) {
+    fun hold(pkg: String?, picture: android.graphics.Bitmap, bare: Boolean, apps: List<AppInfo>) {
+        this.bare = bare; grow = null
         launchAnim?.cancel(); closeAnim?.cancel()
         // Desbloquear abriendo un aviso deja a medias la entrada del escritorio (todo esperando lejos):
         // la ventana aterrizaría en su icono y este aún subiría desde abajo.
         endRise(); stopWave()
         closing = false; returnProgress = 1f
         shot = picture; shotCut = 0f; apart = false
-        shotShader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         // Una apertura de antes desde la carpeta abierta no vale si la carpeta ya se cerró: su icono está ahora dentro.
         hadWindow = launchProgress >= 0f && (launchPkg == pkg || launchPkg == null && launchWidget >= 0) &&
             (launchWidget < 0 || placeWidget()) && (launchIn != IN_FOLDER || openFolder != null)
@@ -989,7 +993,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         invalidate(); onWindowFrame?.invoke()
     }
 
-    private fun forgetShot() { shot = null; shotShader = null; shotCut = 0f; apart = false }
+    private fun forgetShot() { shot = null; shotCut = 0f; apart = false; if (grow == null) dropPicture() }
     var homeScale = 1f
         private set
     /** Radio de las esquinas de la pantalla, el de la ventana al empezar a cerrarse (0 = el sistema no lo dice). */
@@ -1194,7 +1198,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun stepReturn(t: Float) {
         val w = width.toFloat(); val h = height.toFloat()
-        val p = Motion.spring(t, if (held) 0.56f else 0.5f, 0.84f)
+        // Casi sin rebote: el recorrido es tan largo que un 0,8 % de más dejaba el icono un 4 % más pequeño, y luego crecía.
+        val p = Motion.spring(t, if (held) 0.53f else 0.47f, 0.92f)
         homeScale = lerp(0.88f, 1f, p)
         returnProgress = min(p, 0.999f)
         if (!closing || w <= 0f || h <= 0f) return
@@ -1244,7 +1249,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val by = (launchScroll - scrollOf(launchIn)) * closeMove
         val r = RectF(closeRect); r.offset(by, 0f)
         // Sin icono al que volver, se va desvaneciendo mientras se encoge.
-        val all = if (closing && launchFade) ((0.92f - closeMove) / 0.47f).coerceIn(0f, 1f) else 1f
+        val all = (if (closing && launchFade) ((0.92f - closeMove) / 0.47f).coerceIn(0f, 1f) else 1f) * (if (yielding) (1f - drawerAmt / 0.2f).coerceIn(0f, 1f) else 1f)
         if (all <= 0f) return
         if (launchWidget >= 0) { drawWidgetWindow(c, r, all); return }
         c.save()
@@ -1256,14 +1261,17 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val wide = r.width() / width
         fun ramp(from: Float, to: Float): Float { val x = ((wide - from) / (to - from)).coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
         val s = r.width()
-        val pic = shot
-        // La imagen real de la app se queda en el dedo; al soltarla se vuelve enseguida la tarjeta de su icono,
-        // aún grande, y es esa tarjeta la que se ve viajar. Si la imagen aguantaba hasta el final (la cámara es
-        // casi negra), el icono aparecía de golpe con la animación ya terminando.
+        val pic = shot ?: if (growing) grow else null
+        // Como el launcher de Huawei: la imagen de la app viaja dentro de la ventana y se va fundiendo con su icono entre algo más de la
+        // mitad del ancho y un cuarto. Fundida nada más soltar, un icono blanco enorme aparecía de golpe sobre una app oscura; aguantando
+        // hasta el final, el que salía de golpe era el icono.
         val ic = launchIcon
-        val app = if (pic == null) (if (opening && softOpen && !closing) ramp(0.28f, 0.56f) else ramp(APP_FROM, APP_TO)) else if (!closing || ic == null) 1f else {
-            val x = ((closeMove - SHOT_FROM) / (SHOT_TO - SHOT_FROM)).coerceIn(0f, 1f); 1f - x * x * (3f - 2f * x)
+        val app = if (pic == null) (if (opening && softOpen && !closing) ramp(0.28f, 0.56f) else ramp(APP_FROM, APP_TO)) else if (growing && shot == null) ramp(PIC_TO, PIC_FROM) else if (!closing || ic == null) 1f else {
+            // Soltada ya pequeña, empieza desde ahí: nunca de golpe.
+            val from = min(PIC_FROM, fromRect.width() / width * 0.92f)
+            ramp(max(min(PIC_TO, from * 0.5f), launchFrom.width() / width * 1.15f).coerceAtMost(from * 0.85f), from)
         }
+        picAlpha = if (pic != null) app * all else 0f
         if (closeAlpha > 0f) {
             if (app < 1f) {
                 launchPaint.shader = LinearGradient(0f, r.centerY() - s * 0.43f, 0f, r.centerY() + s * 0.43f, iconTop, iconBottom, Shader.TileMode.CLAMP)
@@ -1277,11 +1285,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             if (app > 0f) {
                 if (pic != null) {
                     // Ocupa el ancho de la ventana y se recorta por abajo al irse haciendo cuadrada.
-                    val k = r.width() / pic.width
-                    shotMatrix.setScale(k, k); shotMatrix.postTranslate(r.left, r.top - shotCut * k)
-                    shotShader?.setLocalMatrix(shotMatrix)
-                    launchPaint.color = Color.BLACK; launchPaint.isFilterBitmap = true
-                    launchPaint.shader = shotShader
+                    launchPaint.color = Color.BLACK
+                    launchPaint.shader = pictureIn(pic, r)
                 } else launchPaint.color = launchColor
                 launchPaint.alpha = (255 * closeAlpha * all * app).toInt()
                 c.drawRoundRect(r, closeRadius, closeRadius, launchPaint)
@@ -1290,11 +1295,64 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         }
         val seen = 1f - (if (pic != null) app else ramp(0.17f, 0.5f))
         if (ic != null && seen > 0f) {
-            bmpPaint.alpha = (255 * seen * all).roundToInt()
-            c.drawBitmap(ic, null, RectF(r.centerX() - s / 2f, r.centerY() - s / 2f, r.centerX() + s / 2f, r.centerY() + s / 2f), bmpPaint)
-            bmpPaint.alpha = 255
+            val tall = ((r.height() / max(s, 1f) - 1.03f) / 0.3f).coerceIn(0f, 1f)
+            val at = RectF(r.centerX() - s / 2f, r.centerY() - s / 2f, r.centerX() + s / 2f, r.centerY() + s / 2f)
+            if (tall > 0f && c.isHardwareAccelerated) {
+                // El borde de su placa se pierde en el fondo que la alarga: entero, se veía una costura por arriba y por abajo.
+                if (meltOf !== ic) { meltOf = ic; melt.setInputShader("icon", BitmapShader(ic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }) }
+                melt.setFloatUniform("o", at.left, at.top); melt.setFloatUniform("k", s / ic.width)
+                melt.setFloatUniform("size", ic.width.toFloat()); melt.setFloatUniform("m", iconMargin); melt.setFloatUniform("tall", tall)
+                launchPaint.color = Color.BLACK; launchPaint.shader = melt
+                launchPaint.alpha = (255 * seen * all).roundToInt()
+                c.drawRect(at, launchPaint)
+                launchPaint.shader = null; launchPaint.alpha = 255
+            } else {
+                bmpPaint.alpha = (255 * seen * all).roundToInt()
+                c.drawBitmap(ic, null, at, bmpPaint)
+                bmpPaint.alpha = 255
+            }
         }
         c.restore()
+    }
+
+    /** Cuánto se ve ahora la imagen de la app dentro de su ventana. */
+    var picAlpha = 0f
+        private set
+    /** La imagen de la app que lleva el dedo, y si salía a pantalla completa, sin barra de estado. */
+    val heldPicture: android.graphics.Bitmap? get() = shot
+    var bare = false
+        private set
+    /** Sitio de la ventana en pantalla; false si no hay. */
+    fun windowShape(out: RectF): Boolean {
+        if (launchProgress < 0f) return false
+        out.set(closeRect); out.offset((launchScroll - scrollOf(launchIn)) * closeMove, 0f)
+        return true
+    }
+
+    /** Cómo se dejó la app que se está abriendo: crece ella, y no un color liso. */
+    private var grow: android.graphics.Bitmap? = null
+    val growing: Boolean get() = grow != null && opening && !closing && !held && launchWidget < 0
+
+    private var pictureOf: android.graphics.Bitmap? = null
+    private val picture by lazy { android.graphics.RuntimeShader(PICTURE) }
+    /** El sombreador retiene la imagen aunque ya no se dibuje: se le cambia por un punto. */
+    private fun dropPicture() {
+        if (pictureOf == null) return
+        pictureOf = null
+        picture.setInputShader("pic", BitmapShader(android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+    }
+    private var meltOf: android.graphics.Bitmap? = null
+    private val melt by lazy { android.graphics.RuntimeShader(MELT) }
+    /** La imagen [pic] a lo ancho de [r], sin su barra de estado: la de verdad se queda quieta arriba y esta encogía con la ventana. */
+    private fun pictureIn(pic: android.graphics.Bitmap, r: RectF): Shader {
+        if (pictureOf !== pic) {
+            pictureOf = pic
+            picture.setInputShader("pic", BitmapShader(pic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR })
+        }
+        val k = r.width() / pic.width; val px = pic.width / max(width, 1).toFloat()
+        picture.setFloatUniform("o", r.left, r.top - shotCut * px * k); picture.setFloatUniform("k", max(k, 0.001f))
+        picture.setFloatUniform("bar", if (bare) 0f else insetTop * px)
+        return picture
     }
 
     // ---------------- Widgets ----------------
@@ -1613,12 +1671,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 v.scaleX *= s; v.scaleY *= s
             }
             v.pivotX = 0f; v.pivotY = 0f
-            v.alpha = if (w === drag) 0.9f else if (id == launchWidget) 0f else 1f // su contenido va en la ventana
+            v.alpha = if (w === drag) 0.9f else if (id == launchWidget && !yielding) 0f else 1f // su contenido va en la ventana
             v.rotationX = 0f; v.rotationY = 0f; v.rotation = 0f
             (v as? SafeWidgetView)?.shine = 0f
             ((v as? SafeWidgetView)?.live as? ClockView)?.look(dark, weather)
             if (r.right > 0f && r.left < width) (v as? SafeWidgetView)?.live?.feed(soft, r.left, r.top, tilt.x, tilt.y, radiusOf(w, tr), widgetSharp, widgetVeil)
-            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget) v.alpha = 0f }
+            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget && !yielding) v.alpha = 0f }
         }
     }
 
@@ -2451,8 +2509,27 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private val APP_FROM = 0.4f
     private val APP_TO = 0.88f
     /** Parte del recorrido, ya suelta, en la que la imagen de la app se vuelve su icono. */
-    private val SHOT_FROM = 0.03f
-    private val SHOT_TO = 0.42f
+    /** Entre qué anchos de la ventana, como parte de la pantalla, se funden la imagen de la app y su icono. Medido en el launcher de Huawei. */
+    private val PIC_FROM = 0.57f
+    private val PIC_TO = 0.27f
+    /** La franja de la barra de estado se rellena con lo que la app tiene justo por encima y por debajo de sus iconos. */
+    private val PICTURE = """
+        uniform shader pic; uniform float2 o; uniform float k; uniform float bar;
+        half4 main(float2 p) {
+            float2 q = (p - o) / k;
+            if (q.y >= bar) return pic.eval(q);
+            float v = clamp(q.y / bar, 0.0, 1.0);
+            return mix(pic.eval(float2(q.x, 2.0)), pic.eval(float2(q.x, bar + 2.0)), half(v * v * (3.0 - 2.0 * v)));
+        }"""
+    private val MELT = """
+        uniform shader icon; uniform float2 o; uniform float k; uniform float size; uniform float m; uniform float tall;
+        half4 main(float2 p) {
+            float2 q = (p - o) / k;
+            float h = 0.5 - m; float rad = 0.24;
+            float2 e = abs(q / size - 0.5) - (h - rad);
+            float inside = rad - (length(max(e, 0.0)) + min(max(e.x, e.y), 0.0));
+            return icon.eval(q) * half(mix(1.0, smoothstep(0.0, 0.13, inside), tall));
+        }"""
 
     private val currentPage: Int get() = if (width == 0) 0 else (scrollX0 / width).roundToInt()
     val currentPageIndex: Int get() = currentPage
@@ -2826,6 +2903,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             lightTime = lightClock.step(saver || underWindow)
         }
         if (!reuse) tilt.advance()
+        if (widgetChanged || !sceneNode.hasDisplayList()) { widgetChanged = false; if (isBehind) sceneNodeStale = true }
         if (!reuse) { sceneKey = key; sceneNodeStale = true; recording = true; recordScene(w, h, lightTime); recording = false }
         stepCarry()
         for (v in widgetViews.values) (v as? SafeWidgetView)?.live?.let { it.follow = isBehind; it.quiet = saver || underWindow || covered }
@@ -2836,10 +2914,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Se está grabando el escritorio: los widgets que cambian ahora se dibujan a continuación, en este mismo cuadro. */
     private var recording = false
     /** Cada widget en vivo (el reloj, siempre) pedía además otro cuadro, vacío: en reposo y al inclinar se dibujaba todo el doble de veces. */
-    override fun onDescendantInvalidated(child: View, target: View) { if (!recording) super.onDescendantInvalidated(child, target) }
+    override fun onDescendantInvalidated(child: View, target: View) { if (!recording) { widgetChanged = true; super.onDescendantInvalidated(child, target) } }
+    /** Un widget cambió. Detrás del cajón o de una carpeta solo se dibujan al rehacer la copia del escritorio, y sin avisar tardaba hasta un minuto. */
+    private var widgetChanged = false
 
     private fun sceneSignature(): Array<Any?> = arrayOf(
-        openFolder, folderTakes, hiddenApp, launchWidget, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
+        openFolder, folderTakes, hiddenApp, launchWidget, yielding, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
         width, height, insetTop, insetBottom, System.currentTimeMillis() / 60000L,
     )
 
@@ -3487,7 +3567,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     // Si la ventana se desvanece en otro sitio, el icono sigue en el suyo: oculto dejaba un hueco y salía de golpe al acabar.
-    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && !(launchFade && (closing || held))) launchApp else null
+    // Desde el cajón solo se mueve su icono de allí: el del escritorio, si lo hay, sigue en su sitio. Escondiéndolo, se veía irse y volver
+    // en el fondo difuminado.
+    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && launchIn != IN_DRAWER && !yielding && !(launchFade && (closing || held))) launchApp else null
 
     /** Opacidad del contenido del panel de carpeta (0..1); las miniaturas usan la inversa. */
     private val panelContent: Float get() {

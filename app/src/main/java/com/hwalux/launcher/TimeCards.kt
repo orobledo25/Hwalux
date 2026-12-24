@@ -65,7 +65,7 @@ abstract class TimeCard(ctx: Context) : LiveView(ctx) {
     }
     private fun renew() {
         contentDescription = DateFormat.getTimeFormat(context).format(Date()) + ", " + Lang.longDate().format(Date())
-        page.discardDisplayList(); invalidate()
+        wroteW = 0; invalidate()
     }
     private val changes = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = tick.run() }
     override fun onVisibilityAggregated(isVisible: Boolean) {

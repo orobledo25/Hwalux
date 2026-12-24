@@ -46,7 +46,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val turned = o?.now?.symbol != data?.now?.symbol
         data = o; this.place = place; this.note = note
         contentDescription = if (o == null) "$place, $note" else "$place, ${Weather.degrees(o.now.tempC)}, ${Weather.describe(o.now.symbol)}"
-        label.discardDisplayList(); sky.discardDisplayList()
+        wroteW = 0 // lo de antes se queda hasta que se dibuje lo nuevo
         if (turned && isAttachedToWindow) greet(true) else invalidate()
     }
 

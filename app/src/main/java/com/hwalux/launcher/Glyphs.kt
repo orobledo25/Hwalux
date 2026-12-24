@@ -10,6 +10,7 @@ const val G_INFO = 1; const val G_DOCK = 2; const val G_FOLDER = 3; const val G_
 const val G_IMAGE = 6; const val G_SETTINGS = 7; const val G_THEME = 8; const val G_EDIT = 9; const val G_RESIZE = 10
 const val G_REMOVE = 11; const val G_OUT = 12; const val G_HOME = 13; const val G_BACK = 14; const val G_PHONE = 15; const val G_CONFIG = 16
 const val G_FLOAT = 17; const val G_SPLIT = 18; const val G_CHECK = 19; const val G_PAGES = 20; const val G_MUSIC = 21; const val G_SUN = 22
+const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25
 
 
 /** Iconos de línea compartidos por los menús del escritorio y los Ajustes. */
@@ -26,6 +27,19 @@ object Glyphs {
                 c.drawLine(cx + h * 0.75f, cy + h * 0.35f, cx + h * 0.75f, cy - h * 0.92f, gp)
                 c.drawLine(cx - h * 0.35f, cy - h * 0.72f, cx + h * 0.75f, cy - h * 0.92f, gp)
                 gp.style = Paint.Style.FILL; c.drawCircle(cx - h * 0.6f, cy + h * 0.6f, h * 0.3f, gp); c.drawCircle(cx + h * 0.5f, cy + h * 0.4f, h * 0.3f, gp); gp.style = Paint.Style.STROKE
+            }
+            G_SWIPE -> {
+                c.drawLine(cx, cy + h * 0.45f, cx, cy - h * 0.9f, gp)
+                c.drawLine(cx, cy - h * 0.9f, cx - h * 0.5f, cy - h * 0.38f, gp); c.drawLine(cx, cy - h * 0.9f, cx + h * 0.5f, cy - h * 0.38f, gp)
+                c.drawLine(cx - h * 0.7f, cy + h * 0.95f, cx + h * 0.7f, cy + h * 0.95f, gp)
+            }
+            G_BARS -> {
+                r.set(cx - h * 0.72f, cy - h, cx + h * 0.72f, cy + h); c.drawRoundRect(r, h * 0.35f, h * 0.35f, gp)
+                c.drawLine(cx - h * 0.38f, cy - h * 0.6f, cx + h * 0.38f, cy - h * 0.6f, gp); c.drawLine(cx - h * 0.22f, cy + h * 0.64f, cx + h * 0.22f, cy + h * 0.64f, gp)
+            }
+            G_KEY -> {
+                c.drawCircle(cx - h * 0.45f, cy, h * 0.45f, gp)
+                c.drawLine(cx, cy, cx + h * 0.95f, cy, gp); c.drawLine(cx + h * 0.9f, cy, cx + h * 0.9f, cy + h * 0.45f, gp); c.drawLine(cx + h * 0.5f, cy, cx + h * 0.5f, cy + h * 0.36f, gp)
             }
             G_SUN -> {
                 c.drawCircle(cx, cy, h * 0.42f, gp)

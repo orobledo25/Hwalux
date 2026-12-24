@@ -31,18 +31,28 @@ class HomeSettingsActivity : Activity() {
     private class PageDef(val id: String, val title: String, val sub: String, val icon: Int, val color: Int)
 
     private val PAGES by lazy { listOf(
-        PageDef("escritorio", L("Escritorio", "Home screen"), L("Diseño, iconos, cuadrícula y gestos", "Layout, icons, grid and gestures"), G_HOME, 0xFF0A59F7.toInt()),
+        PageDef("escritorio", L("Escritorio", "Home screen"), L("Diseño, iconos y cuadrícula", "Layout, icons and grid"), G_HOME, 0xFF0A59F7.toInt()),
         PageDef("cajon", L("Cajón de apps", "App drawer"), L("Buscador, teclado y apps sugeridas", "Search, keyboard and suggested apps"), G_PAGES, 0xFF5856D6.toInt()),
         PageDef("fondo", L("Aspecto", "Look"), L("Fondo, colores, tono y cristal", "Wallpaper, colors, theme and glass"), G_IMAGE, 0xFF7B4DFF.toInt()),
+        PageDef("gestos", L("Gestos", "Gestures"), if (Edition.hasGesture(this)) L("Desde la barra, doble toque y abrir el cajón", "From the bar, double tap and opening the drawer") else L("Abrir el cajón y mantener presionado", "Opening the drawer and press and hold"), G_SWIPE, 0xFF0AA1A8.toInt()),
         PageDef("reloj", L("Pantalla de bloqueo", "Lock screen"), L("Reloj a pantalla completa, avisos, linterna y cámara", "Full-screen clock, notifications, flashlight and camera"), G_PHONE, 0xFFFF9500.toInt()),
         PageDef("musica", L("Música", "Music"), L("Cápsula sobre la cámara y música en el bloqueo", "Capsule over the camera and music on the lock screen"), G_MUSIC, 0xFFFF2D55.toInt()),
         PageDef("clima", L("Clima", "Weather"), L("Tiempo de ahora y ciudad", "Current weather and city"), G_SUN, 0xFF00A3C4.toInt()),
         PageDef("globos", L("Avisos", "Notifications"), L("Acceso a notificaciones y globos sobre los iconos", "Notification access and badges on the icons"), G_INFO, 0xFFE84026.toInt()),
         PageDef("anim", L("Animaciones", "Animations"), L("Apertura y cierre de apps", "Opening and closing apps"), G_RESIZE, 0xFF34C759.toInt()),
+        PageDef("barra", L("Barras del sistema", "System bars"), if (Edition.hasGesture(this)) L("Barra de navegación e iconos de arriba", "Navigation bar and the icons at the top") else L("Barra de navegación", "Navigation bar"), G_BARS, 0xFF5E7CE2.toInt()),
+        PageDef("permisos", L("Permisos", "Permissions"), L("Qué usa cada función y dónde se activa", "What each feature uses and where to turn it on"), G_KEY, 0xFF2E9E5B.toInt()),
         PageDef("sistema", L("Sistema", "System"), L("Launcher predeterminado, batería, copia de seguridad, privacidad", "Default launcher, battery, backup, privacy"), G_SETTINGS, 0xFF8E8E93.toInt()),
     ).filter { Edition.hasGesture(this) || (it.id != "reloj" && it.id != "musica") } }
 
-    private fun goPage(p: String?) {
+    private var scroller: ScrollView? = null
+    /** Dónde iba la página; se conserva si se rehace la misma. */
+    private var keepY = 0
+    /** Por dónde iba el menú al entrar en una página: al salir se vuelve ahí. */
+    private var menuY = 0
+    private fun goPage(p: String?, y: Int = if (p == page) scroller?.scrollY ?: 0 else if (p == null) menuY else 0) {
+        if (page == null && p != null) menuY = scroller?.scrollY ?: 0
+        keepY = y
         page = p
         build()
         val cb = backCb
@@ -56,11 +66,23 @@ class HomeSettingsActivity : Activity() {
     }
 
     private fun mainMenu() {
-        val groups = listOf(listOf("escritorio", "cajon", "fondo"), listOf("reloj", "musica", "clima", "globos"), listOf("anim", "sistema"))
-        for (g in groups) {
+        // Si algo encendido no puede funcionar, se dice arriba del todo.
+        val lacks = lacking()
+        if (lacks.isNotEmpty()) {
+            list.addView(spacer(14f))
+            val r = ui.row(if (lacks.size == 1) L("Falta un permiso", "One permission is missing") else L("Faltan ${lacks.size} permisos", "${lacks.size} permissions are missing"), lacks.joinToString(" · "), null, { goPage("permisos") }, ui.accentText)
+            r.addView(ui.iconBadge(G_INFO, 0xFFFF9500.toInt()), 0)
+            card(r)
+        }
+        val groups = listOf(
+            L("Escritorio", "Home screen") to listOf("escritorio", "cajon", "fondo"),
+            L("Gestos y movimiento", "Gestures and motion") to listOf("gestos", "anim"),
+            L("Bloqueo y avisos", "Lock screen and notifications") to listOf("reloj", "musica", "globos", "clima"),
+            L("Teléfono", "Phone") to listOf("barra", "permisos", "sistema"))
+        for ((name, g) in groups) {
             val defs = g.mapNotNull { id -> PAGES.firstOrNull { it.id == id } }
             if (defs.isEmpty()) continue
-            list.addView(spacer(14f))
+            section(name)
             val rows = ArrayList<View>()
             for (pd in defs) {
                 val r = ui.row(pd.title, pd.sub, null, { goPage(pd.id) })
@@ -73,7 +95,7 @@ class HomeSettingsActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString("page", page); outState.putBoolean(LOCK_WALL, wallLock)
+        outState.putInt("y", scroller?.scrollY ?: 0); outState.putString("page", page); outState.putBoolean(LOCK_WALL, wallLock)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +107,7 @@ class HomeSettingsActivity : Activity() {
         // Una página que ya no existe (de antes de ordenar los ajustes) vuelve al menú.
         val saved = savedInstanceState?.getString("page")?.takeIf { s -> PAGES.any { it.id == s } }
         wallLock = savedInstanceState?.getBoolean(LOCK_WALL) ?: intent.getBooleanExtra(LOCK_WALL, false)
-        if (saved != null) goPage(saved) else if (wallLock && savedInstanceState == null) goPage("fondo") else build()
+        if (saved != null) { page = saved; goPage(saved, savedInstanceState.getInt("y")) } else if (wallLock && savedInstanceState == null) goPage("fondo") else build()
         if (savedInstanceState == null && Tour.pending(this)) Tour.open(this)
     }
 
@@ -93,7 +115,7 @@ class HomeSettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         wallLock = intent.getBooleanExtra(LOCK_WALL, false)
-        if (wallLock) goPage("fondo") else if (page != null) goPage(null)
+        if (wallLock) goPage("fondo") else if (page != null) goPage(null, 0)
     }
 
     /** Saliste con Inicio o a otra app; no cuando se apaga la pantalla ni al elegir una foto o dar un permiso. */
@@ -107,7 +129,7 @@ class HomeSettingsActivity : Activity() {
     }
     override fun onStop() {
         super.onStop()
-        if (left && page != null) { goPage(null); backdrop.paused = true }
+        if (left && page != null) { goPage(null, 0); backdrop.paused = true }
         left = false
     }
 
@@ -138,28 +160,30 @@ class HomeSettingsActivity : Activity() {
     }
 
     /** Sin él no se sabe qué suena: la cápsula y la música del bloqueo quedaban encendidas sin salir nunca. */
-    private fun askAccess() {
+    private val forNotices get() = L("Para contar y enseñar los avisos,", "To count and show notifications,")
+    private fun askAccess(why: String = L("Para saber qué suena,", "To know what’s playing,")) {
         if (Badges.hasAccess(this)) return
         GlassConfirm.show(this, ui.dark, L("Falta un permiso", "One permission is missing"),
-            L("Para saber qué suena, Android pide el acceso a notificaciones, que es distinto del permiso normal de notificaciones. Actívalo para Hwalux Launcher.\n\nSi sale en gris: ajustes del teléfono → Aplicaciones → Hwalux Launcher → menú de arriba a la derecha → «Permitir ajustes restringidos».",
-              "To know what’s playing, Android asks for notification access, which is different from the normal notification permission. Turn it on for Hwalux Launcher.\n\nIf it’s grayed out: phone settings → Apps → Hwalux Launcher → menu at the top right → “Allow restricted settings”."),
+            L("$why Android pide el acceso a notificaciones, que es distinto del permiso normal de notificaciones. Actívalo para Hwalux Launcher.\n\nSi sale en gris: ajustes del teléfono → Aplicaciones → Hwalux Launcher → menú de arriba a la derecha → «Permitir ajustes restringidos».",
+              "$why Android asks for notification access, which is different from the normal notification permission. Turn it on for Hwalux Launcher.\n\nIf it’s grayed out: phone settings → Apps → Hwalux Launcher → menu at the top right → “Allow restricted settings”."),
             L("Activar", "Turn on"), false) { Badges.openAccess(this) }
     }
     /** Lo que falta se ve como algo que se puede tocar. */
-    private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accent) }
+    private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accentText) }
 
     override fun onResume() {
-        super.onResume(); left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
+        super.onResume(); Shizu.changed = Runnable { if (!isDestroyed && (page == "permisos" || page == "barra")) goPage(page) }; left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
         SystemBars.apply(this, ui.dark)
         if (::ui.isInitialized && (askedRecents || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
             askedRecents = false; recreate()
         }
         // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
         else if (::ui.isInitialized && accessNext) { accessNext = false; if (page == "musica" && recentsGesture) askAccess() }
+        else if (::ui.isInitialized && (backFromPhone || page == "permisos" || page == "barra")) { backFromPhone = false; goPage(page) }
         else if (::ui.isInitialized) Notice.next?.let { t -> Notice.next = null; Notice.show(this, t) }
     }
     override fun onPause() {
-        backdrop.paused = true
+        backdrop.paused = true; Shizu.changed = null
         // Se va sin esperar: se termina igual, sin aviso.
         if (waitingPush) { window.decorView.removeCallbacks(pushLock); waitingPush = false; Thread { Wallpaper.push(applicationContext) }.start() }
         super.onPause()
@@ -178,6 +202,7 @@ class HomeSettingsActivity : Activity() {
         scroll.isVerticalScrollBarEnabled = false
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> backdrop.invalidate() }
         root.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        scroller = scroll
         list = LinearLayout(this)
         list.orientation = LinearLayout.VERTICAL
         val pad = ui.px(16f)
@@ -229,7 +254,7 @@ class HomeSettingsActivity : Activity() {
             ui.row(L("Teclado", "Keyboard"), L("Cuándo sale al abrir el cajón", "When it shows up on opening the drawer"), sized(ui.segmented(listOf(L("Al tocar", "On tap"), L("Siempre", "Always")), sp.getInt("drawer_keyboard", 0).coerceIn(0, 1)) { i -> HomeSettings.putInt(this, "drawer_keyboard", i) }, 180f)),
             ui.row(L("Añadir apps nuevas al escritorio", "Add new apps to the home screen"), L("Las que instales desde ahora también se ponen en el primer hueco libre. Siempre están en el cajón", "Apps you install from now on also go to the first free spot. They are always in the drawer"), ui.switchView(sp.getBoolean("drawer_new", true)) { v -> HomeSettings.putBool(this, "drawer_new", v) }), ui.dividerView(),
             ui.row(L("Apps sugeridas", "Suggested apps"), L("Una fila con las que más abres. Se calcula solo en tu teléfono", "A row with the ones you open most. Worked out only on your phone"), ui.switchView(sp.getBoolean("drawer_suggest", true)) { v -> HomeSettings.putBool(this, "drawer_suggest", v) }),
-            *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Apps recientes", "Recent apps"), L("Una fila con las últimas que usaste. La sabe el servicio de accesibilidad de Hwalux, solo en memoria", "A row with the last ones you used. Hwalux’s accessibility service knows them, only in memory"), ui.switchView(sp.getBoolean("drawer_recent", true)) { v -> HomeSettings.putBool(this, "drawer_recent", v) }))),
+            *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Apps recientes", "Recent apps"), if (!service) noService else L("Una fila con las últimas que usaste. La sabe el servicio de accesibilidad de Hwalux, solo en memoria", "A row with the last ones you used. Hwalux’s accessibility service knows them, only in memory"), ui.switchView(service && sp.getBoolean("drawer_recent", true)) { v -> HomeSettings.putBool(this, "drawer_recent", v); if (v && !service) recentService() }, if (service) null else ({ recentService() })).missing(!service))),
         )
 
         }
@@ -281,10 +306,6 @@ class HomeSettingsActivity : Activity() {
                 getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putInt("icon_shape", i).apply()
                 icons.shape(i)
             }, 200f)),
-            ui.row(L("Abrir el cajón deslizando", "Swipe to open the drawer"), L("Con «Arriba», hacia abajo se abren los avisos", "With “Up”, swiping down opens notifications"), sized(ui.segmented(listOf(L("Arriba", "Up"), L("Abajo", "Down"), L("Ambos", "Both")), HomeSettings.drawerWay(getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE))) { i ->
-                getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putInt("drawer_swipe", i).apply()
-            }, 200f)),
-            ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, 200f)),
             ui.row(L("Nombres de apps", "App names"), null, ui.switchView(s.labels) { v ->
                 HomeSettings.putBool(this, "labels", v)
                 icons.labels = v; icons.folderLabels = v || sp.getBoolean("folder_labels", false)
@@ -317,8 +338,8 @@ class HomeSettingsActivity : Activity() {
                 L("Se encoge hasta el reloj del escritorio, si está en la página que se abre y tiene la misma forma (Esbelto o Gotas). En el reloj del escritorio, «Igual que el bloqueo» la copia", "It shrinks into the home screen clock, if it’s on the page that opens and has the same shape (Slim or Drops). On the home screen clock, “Same as the lock screen” copies it"),
                 ui.switchView(sp.getBoolean("lock_fly", true)) { on -> HomeSettings.putBool(this, "lock_fly", on) }),
             sliderRow(L("Duración del vuelo", "Flight duration"), 300, 900, sp.getInt("lock_fly_ms", LockActivity.FLY_MS), " ms", 20) { v -> HomeSettings.putInt(this, "lock_fly_ms", v) },
-            ui.row(L("Avisos en el bloqueo", "Notifications on the lock screen"), if (Badges.hasAccess(this)) L("Debajo del reloj. Si el teléfono oculta su contenido, aquí también", "Under the clock. If the phone hides their content, so does this") else L("Necesita el acceso a notificaciones, en «Avisos»", "Needs notification access, in “Notifications”"),
-                ui.switchView(sp.getBoolean("lock_notices", true)) { on -> HomeSettings.putBool(this, "lock_notices", on) }),
+            ui.row(L("Avisos en el bloqueo", "Notifications on the lock screen"), if (Badges.hasAccess(this)) L("Debajo del reloj. Si el teléfono oculta su contenido, aquí también", "Under the clock. If the phone hides their content, so does this") else noAccess,
+                ui.switchView(sp.getBoolean("lock_notices", true)) { on -> HomeSettings.putBool(this, "lock_notices", on); if (on) askAccess(forNotices) }, if (Badges.hasAccess(this)) null else ({ Badges.openAccess(this) })).missing(!Badges.hasAccess(this)),
             ui.row(L("Linterna y cámara", "Flashlight and camera"), L("Dos botones abajo, a los lados. Mantén pulsado para usarlos; la cámara no desbloquea el teléfono", "Two buttons in the bottom corners. Hold to use them; the camera doesn’t unlock the phone"),
                 ui.switchView(sp.getBoolean("lock_keys", true)) { on -> HomeSettings.putBool(this, "lock_keys", on) }),
             ui.row(L("Animación al cargar", "Charging animation"), L("Al enchufar el teléfono bloqueado, suben burbujas desde el cable hasta un círculo con el porcentaje. Dura unos 3 segundos", "When you plug in the locked phone, bubbles rise from the cable into a circle with the percentage. Lasts about 3 seconds"),
@@ -330,7 +351,7 @@ class HomeSettingsActivity : Activity() {
         // Música
         section(L("Música", "Music"))
         val access = Badges.hasAccess(this)
-        val needs = L("Falta el acceso a notificaciones. Toca aquí para activarlo", "Notification access is missing. Tap here to turn it on")
+        val needs = noAccess
         val give: (() -> Unit)? = if (access) null else ({ Badges.openAccess(this) })
         card(
             ui.row(L("Cápsula sobre la cámara", "Capsule over the camera"), if (access) L("Mientras suena algo, un halo alrededor de la cámara, sin tapar los iconos de arriba. Tócalo para ver la canción y sus controles; desliza hacia abajo para abrir los avisos", "While something plays, a glow around the camera that doesn’t cover the icons at the top. Tap it to see the song and its controls; swipe down to open notifications") else needs,
@@ -409,7 +430,9 @@ class HomeSettingsActivity : Activity() {
         section(L("Globos de notificación", "Notification badges"))
         badgeAccess = Badges.hasAccess(this)
         card(
-            ui.row(L("Mostrar globos", "Show badges"), L("Número de avisos sobre iconos, carpetas y dock", "Notification count on icons, folders and dock"), ui.switchView(Badges.enabled(this)) { v -> HomeSettings.putBool(this, "badges", v) }),
+            ui.row(L("Mostrar globos", "Show badges"), L("Número de avisos sobre iconos, carpetas y dock", "Notification count on icons, folders and dock"), ui.switchView(Badges.enabled(this)) { v -> HomeSettings.putBool(this, "badges", v); if (v) askAccess(forNotices) }),
+            ui.row(L("Conservar los mensajes sin abrir", "Keep unopened messages"), L("Si limpias los avisos, el número de mensajes, correo y llamadas perdidas sigue hasta que abras la app", "If you clear notifications, the number for messages, email and missed calls stays until you open the app"),
+                ui.switchView(Unread.on(this)) { v -> HomeSettings.putBool(this, "badges_keep", v); if (!v) Unread.forget(); LockNotices.service?.recount() }),
             ui.row(L("Acceso a notificaciones", "Notification access"), if (badgeAccess) (if (Edition.hasGesture(this)) L("Concedido. Se cuentan y, si usas el reloj del bloqueo, se enseñan ahí", "Granted. They’re counted and, if you use the lock clock, shown there") else L("Concedido. Solo se cuentan", "Granted. They’re only counted")) else L("Necesario para contar los avisos. Toca para concederlo", "Needed to count notifications. Tap to grant it"), null, { Badges.openAccess(this) }, if (badgeAccess) ui.text else ui.accent),
         )
 
@@ -536,14 +559,90 @@ class HomeSettingsActivity : Activity() {
             ui.row(L("Color de los widgets", "Widget color"), L("Relojes, calendario, mapa y batería de Hwalux", "Hwalux clocks, calendar, map and battery"), null).apply { tag = "nodiv" },
             sized(WidgetTint.picker(this, ui) { }, -1f),
             spacer(12f),
-            ui.dividerView(),
-            ui.row(L("Barra de navegación", "Navigation bar"), L("Integrada: transparente. Si el sistema la pinta blanca, prueba Translúcida", "Integrated: transparent. If the system paints it white, try Translucent"), null).apply { tag = "nodiv" },
-            sized(ui.segmented(listOf(L("Integrada", "Integrated"), L("Translúcida", "Translucent"), L("Sistema", "System")), sp.getInt("nav_style", 0).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "nav_style", i) }, -1f),
-            *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Ocultar la barra en el escritorio", "Hide the bar on the home screen"), L("Solo se ve dentro de las apps. Necesita el gesto natural desde la barra", "It only shows inside apps. Needs the natural gesture from the bar"), ui.switchView(sp.getBoolean("nav_hide_home", true)) { v -> HomeSettings.putBool(this, "nav_hide_home", v) }))),
-            spacer(10f),
         )
 
         }
+        if (page == "gestos" && Edition.hasGesture(this)) {
+        // Gestos
+        section(L("Con el servicio de Hwalux", "With the Hwalux service"))
+        recentsGesture = RecentsGesture.isOn(this)
+        val gesture = if (!Edition.huawei) emptyArray() else arrayOf<View>(
+            ui.row(L("Gesto natural desde la barra (experimental)", "Natural gesture from the bar (experimental)"), if (RecentsGesture.buttons(this)) L("En pausa: el teléfono usa botones. Vuelve solo al poner la navegación por gestos", "Paused: the phone uses buttons. It comes back by itself when gesture navigation is on")
+                else L("La app sigue al dedo: suelta para ir al inicio, detente para ver las recientes", "The app follows your finger: let go to go home, pause to see recent apps"),
+                ui.switchView(recentsGesture && RecentsGesture.gestureOn(this)) { on ->
+                    HomeSettings.putBool(this, "recents_gesture", on)
+                    if (on && !RecentsGesture.isOn(this)) askService(L("Gesto natural desde la barra", "Natural gesture from the bar"),
+                        L("Al deslizar desde la barra toma una imagen de la app para animarla. Conserva en memoria las de las últimas 4 apps, media hora como mucho, para enseñarlas al cambiar entre ellas o volver a abrirlas. Nunca se escriben en el teléfono ni se envían.", "When you swipe from the bar it takes an image of the app to animate it. It keeps those of the last 4 apps in memory, for half an hour at most, to show them when you switch between apps. They are never written to the phone or sent."))
+                    else if (!on) RecentsGesture.turnOff(this)
+                }))
+        card(*gesture,
+            ui.row(L("Doble toque para bloquear", "Double tap to lock"), L("Dos toques en un hueco vacío del escritorio. Con el reloj a pantalla completa, aparece él antes de apagarse", "Two taps on an empty spot of the home screen. With the full-screen clock, it shows up before the screen turns off"),
+                ui.switchView(recentsGesture && RecentsGesture.tapLock(this)) { on ->
+                    HomeSettings.putBool(this, "tap_lock", on)
+                    if (on && !RecentsGesture.isOn(this)) askService(L("Doble toque para bloquear", "Double tap to lock"),
+                        L("Android solo deja apagar la pantalla a un servicio de accesibilidad. Para esto no toma imágenes.", "Android only lets an accessibility service turn the screen off. It doesn’t take images for this."),
+                        // El servicio estaba apagado: encenderlo para esto no debe traer también el gesto de la barra.
+                        onCancel = { HomeSettings.putBool(this, "tap_lock", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false) })
+                    else if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this)
+                }),
+            *(if (!Edition.huawei) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"),
+                L("Si el gesto deja de funcionar al rato: en Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "If the gesture stops working after a while: in App launch, set Hwalux Launcher to “Manage manually” with everything on"),
+                null, { RecentsGesture.openLaunchManager(this) }))),
+        )
+
+        }
+        if (page == "gestos") {
+        section(L("En el escritorio", "On the home screen"))
+        card(
+            ui.row(L("Abrir el cajón deslizando", "Swipe to open the drawer"), L("Con «Arriba», hacia abajo se abren los avisos", "With “Up”, swiping down opens notifications"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Arriba", "Up"), L("Abajo", "Down"), L("Ambos", "Both")), HomeSettings.drawerWay(getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE))) { i ->
+                getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putInt("drawer_swipe", i).apply()
+            }, -1f),
+            spacer(10f),
+            ui.dividerView(),
+            ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, -1f),
+            spacer(12f),
+        )
+
+        }
+        if (page == "barra") {
+        // Barras del sistema
+        section(L("Barra de navegación", "Navigation bar"))
+        card(
+            ui.row(L("Estilo", "Style"), L("Integrada: transparente. Si el sistema la pinta blanca, prueba Translúcida", "Integrated: transparent. If the system paints it white, try Translucent"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Integrada", "Integrated"), L("Translúcida", "Translucent"), L("Sistema", "System")), sp.getInt("nav_style", 0).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "nav_style", i) }, -1f),
+            *(if (!Edition.huawei || !Edition.hasGesture(this)) emptyArray() else {
+                val led = RecentsGesture.isOn(this) && RecentsGesture.gestureOn(this)
+                arrayOf<View>(spacer(10f), ui.dividerView(), ui.row(L("Ocultar la barra en el escritorio", "Hide the bar on the home screen"),
+                    if (led) L("Solo se ve dentro de las apps", "It only shows inside apps") else L("Necesita el gesto natural desde la barra. Toca aquí para encenderlo", "Needs the natural gesture from the bar. Tap here to turn it on"),
+                    ui.switchView(led && sp.getBoolean("nav_hide_home", true)) { v -> HomeSettings.putBool(this, "nav_hide_home", v); if (v && !led) barGesture() },
+                    if (led) null else ({ barGesture() })).missing(!led))
+            }),
+            spacer(10f),
+        )
+        if (Edition.hasGesture(this)) {
+            // Iconos del sistema que no se quieren ver arriba ni en el panel de avisos.
+            section(L("Ocultar en la barra de estado", "Hide in the status bar"))
+            fun copy(cmd: String) {
+                getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Hwalux", cmd))
+                Notice.show(this, L("Comando copiado", "Command copied"))
+            }
+            if (!StatusIcons.canWrite(this)) card(
+                ui.row(L("Hace falta un permiso", "A permission is needed"), L("Para ocultar NFC, Bluetooth, vibración y otros, también en el panel de avisos. Android solo deja darlo una vez, desde la depuración. Se conserva al reiniciar o actualizar Hwalux", "To hide NFC, Bluetooth, vibrate and others, also in the notification panel. Android only lets it be given once, through debugging. It stays after restarting or updating Hwalux"), null),
+                *(if (!Shizu.offered(this)) emptyArray() else arrayOf<View>(shizukuRow())),
+                ui.row(L("Desde una computadora", "From a computer"), L("Con la depuración USB activa y el teléfono conectado, ejecuta el comando con adb. Toca para copiarlo", "With USB debugging on and the phone connected, run the command with adb. Tap to copy it"), ui.chevron(), { copy(StatusIcons.GRANT) }),
+            )
+            else {
+                val off = StatusIcons.hidden(this)
+                card(*StatusIcons.ALL.map { (slot, name) ->
+                    ui.row(name, null, ui.switchView(slot in off) { on -> if (!StatusIcons.set(this, slot, on)) Notice.show(this, L("No se pudo cambiar", "Couldn’t change it")) })
+                }.toTypedArray())
+            }
+        }
+
+        }
+        if (page == "permisos") permissions(sp)
         if (page == "anim") {
         // Animaciones
         section(L("Animaciones", "Animations"))
@@ -553,8 +652,8 @@ class HomeSettingsActivity : Activity() {
             sized(ui.segmented(listOf("Hwalux", L("Sistema", "System")), openAnim) { i -> HomeSettings.putInt(this, "open_anim", i) }, -1f),
             spacer(10f),
             ui.dividerView(),
-            *(if (!Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Cargar la app al tocar", "Load the app on tap"), L("Se abre antes: carga mientras su ventana crece. Necesita el servicio de accesibilidad de Hwalux", "Opens sooner: it loads while its window grows. Needs Hwalux’s accessibility service"),
-                ui.switchView(sp.getBoolean("open_early", true)) { v -> HomeSettings.putBool(this, "open_early", v) }), ui.dividerView())),
+            *(if (!Edition.hasGesture(this)) emptyArray() else arrayOf<View>(ui.row(L("Cargar la app al tocar", "Load the app on tap"), if (!service) noService else L("Se abre antes: carga mientras su ventana crece", "Opens sooner: it loads while its window grows"),
+                ui.switchView(service && sp.getBoolean("open_early", true)) { v -> HomeSettings.putBool(this, "open_early", v); if (v && !service) earlyService() }, if (service) null else ({ earlyService() })).missing(!service), ui.dividerView())),
             ui.row(L("Velocidad", "Speed"), L("Apps, carpetas, menús y cajón", "Apps, folders, menus and drawer"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Suave", "Gentle"), "Normal", L("Rápida", "Fast")), sp.getInt("anim_speed", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "anim_speed", i) }, -1f),
             spacer(10f),
@@ -576,57 +675,9 @@ class HomeSettingsActivity : Activity() {
             ui.row(L("Elegir launcher predeterminado", "Choose default launcher"), null, null, { open(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }),
             ui.row(L("Volver al launcher del teléfono", "Back to the phone’s launcher"), null, null, { Safety.openStockLauncher(this) }),
         )
-        if (Edition.hasGesture(this)) {
-            // Iconos del sistema que no se quieren ver arriba ni en el panel de avisos.
-            section(L("Ocultar en la barra de estado", "Hide in the status bar"))
-            fun copy(cmd: String) {
-                getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Hwalux", cmd))
-                Notice.show(this, L("Comando copiado", "Command copied"))
-            }
-            if (!StatusIcons.canWrite(this)) card(
-                ui.row(L("Iconos del sistema", "System icons"), L("NFC, Bluetooth, vibración y otros, también en el panel de avisos. Android solo deja dar este permiso desde la depuración, una sola vez, de una de estas dos formas. Queda guardado aunque reinicies o actualices Hwalux; para verlos aquí, vuelve a abrir Ajustes", "NFC, Bluetooth, vibrate and others, also in the notification panel. Android only lets this permission be given through debugging, once, in one of these two ways. It stays after restarting or updating Hwalux; to see them here, open Settings again"), null),
-                ui.row(L("Desde una computadora", "From a computer"), L("Con la depuración USB activa y el teléfono conectado, ejecuta el comando con adb. Toca para copiarlo", "With USB debugging on and the phone connected, run the command with adb. Tap to copy it"), ui.chevron(), { copy(StatusIcons.GRANT) }),
-                ui.row(L("Con Shizuku, sin computadora", "With Shizuku, no computer"), L("Enciende Shizuku con la depuración inalámbrica, abre una terminal que lo use (por ejemplo, rish) y ejecuta el comando. Toca para copiarlo. Después puedes apagar Shizuku: el permiso se queda", "Start Shizuku with wireless debugging, open a terminal that uses it (for example, rish) and run the command. Tap to copy it. You can turn Shizuku off afterwards: the permission stays"), ui.chevron(), { copy(StatusIcons.SHELL) }),
-            )
-            else {
-                val off = StatusIcons.hidden(this)
-                card(*StatusIcons.ALL.map { (slot, name) ->
-                    ui.row(name, null, ui.switchView(slot in off) { on -> if (!StatusIcons.set(this, slot, on)) Notice.show(this, L("No se pudo cambiar", "Couldn’t change it")) })
-                }.toTypedArray())
-            }
-        }
         section(L("Batería", "Battery"))
         card(
             ui.row(L("Ahorro de batería", "Battery saver"), L("La luz se queda quieta y no sigue la inclinación. Se activa solo con el ahorro de energía del teléfono", "The light stays still and doesn’t follow the tilt. Turns on by itself with the phone’s power saving"), ui.switchView(s.saver) { v -> HomeSettings.putBool(this, "saver", v) }),
-        )
-
-        }
-        if (page == "escritorio" && Edition.hasGesture(this)) {
-        // Gestos
-        section(L("Gestos", "Gestures"))
-        recentsGesture = RecentsGesture.isOn(this)
-        val gesture = if (!Edition.huawei) emptyArray() else arrayOf<View>(
-            ui.row(L("Gesto natural desde la barra (experimental)", "Natural gesture from the bar (experimental)"), if (RecentsGesture.buttons(this)) L("En pausa: el teléfono usa botones. Vuelve solo al poner la navegación por gestos", "Paused: the phone uses buttons. It comes back by itself when gesture navigation is on")
-                else L("La app sigue al dedo: suelta para ir al inicio, detente para ver las recientes", "The app follows your finger: let go to go home, pause to see recent apps"),
-                ui.switchView(recentsGesture && RecentsGesture.gestureOn(this)) { on ->
-                    HomeSettings.putBool(this, "recents_gesture", on)
-                    if (on && !RecentsGesture.isOn(this)) askService(L("Gesto natural desde la barra", "Natural gesture from the bar"),
-                        L("Al deslizar desde la barra toma una imagen de la app para animarla. Conserva en memoria las de las últimas 4 apps, media hora como mucho, para enseñarlas al cambiar entre ellas. Nunca se escriben en el teléfono ni se envían.", "When you swipe from the bar it takes an image of the app to animate it. It keeps those of the last 4 apps in memory, for half an hour at most, to show them when you switch between apps. They are never written to the phone or sent."))
-                    else if (!on) RecentsGesture.turnOff(this)
-                }))
-        card(*gesture,
-            ui.row(L("Doble toque para bloquear", "Double tap to lock"), L("Dos toques en un hueco vacío del escritorio. Con el reloj a pantalla completa, aparece él antes de apagarse", "Two taps on an empty spot of the home screen. With the full-screen clock, it shows up before the screen turns off"),
-                ui.switchView(recentsGesture && RecentsGesture.tapLock(this)) { on ->
-                    HomeSettings.putBool(this, "tap_lock", on)
-                    if (on && !RecentsGesture.isOn(this)) askService(L("Doble toque para bloquear", "Double tap to lock"),
-                        L("Android solo deja apagar la pantalla a un servicio de accesibilidad. Para esto no toma imágenes.", "Android only lets an accessibility service turn the screen off. It doesn’t take images for this."),
-                        // El servicio estaba apagado: encenderlo para esto no debe traer también el gesto de la barra.
-                        onCancel = { HomeSettings.putBool(this, "tap_lock", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false) })
-                    else if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this)
-                }),
-            *(if (!Edition.huawei) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"),
-                L("Si el gesto deja de funcionar al rato: en Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "If the gesture stops working after a while: in App launch, set Hwalux Launcher to “Manage manually” with everything on"),
-                null, { RecentsGesture.openLaunchManager(this) }))),
         )
 
         }
@@ -643,7 +694,10 @@ class HomeSettingsActivity : Activity() {
         // Restablecer
         section(L("Restablecer", "Reset"))
         card(
-            ui.row(L("Restablecer estos ajustes", "Reset these settings"), null, null, { HomeSettings.reset(this); recreate() }, ui.accent),
+            ui.row(L("Restablecer estos ajustes", "Reset these settings"), L("Vuelven a como venían. El escritorio no cambia", "They go back to how they came. The home screen doesn’t change"), null, {
+                GlassConfirm.show(this, ui.dark, L("¿Restablecer los ajustes?", "Reset the settings?"), L("Todas las opciones de Hwalux vuelven a como venían. Tus apps, carpetas y widgets se quedan donde están.", "Every Hwalux option goes back to how it came. Your apps, folders and widgets stay where they are."),
+                    L("Restablecer", "Reset"), true) { HomeSettings.reset(this); recreate() }
+            }, ui.accent),
             ui.row(L("Restablecer el diseño del escritorio", "Reset the home screen layout"), L("Orden, carpetas, widgets y dock", "Order, folders, widgets and dock"), null, {
                 GlassConfirm.show(this, ui.dark, L("¿Restablecer el escritorio?", "Reset the home screen?"),
                     L("Se pierden el orden, las carpetas, los widgets y el dock. Las apps no se desinstalan.", "The order, folders, widgets and dock are lost. Apps are not uninstalled."),
@@ -676,6 +730,10 @@ class HomeSettingsActivity : Activity() {
             setPadding(0, ui.px(20f), 0, 0)
         })
         setContentView(root)
+        val y = keepY; keepY = 0
+        if (y > 0) scroll.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean { scroll.viewTreeObserver.removeOnPreDrawListener(this); scroll.scrollTo(0, y); return true }
+        })
     }
 
     // ---------------- Composición ----------------
@@ -922,12 +980,104 @@ class HomeSettingsActivity : Activity() {
         }
     }
 
-    private fun askLocation() {
-        requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 7)
+    private fun askLocation() = askNormal(android.Manifest.permission.ACCESS_COARSE_LOCATION, "loc_asked", 7)
+
+    /** Un permiso de los que Android pregunta. Negado del todo ya no vuelve a preguntar: entonces se abren los permisos de la app. */
+    private fun askNormal(what: String, mark: String, code: Int) {
+        if (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean(mark, false) && !shouldShowRequestPermissionRationale(what)) appInfo()
+        else requestPermissions(arrayOf(what), code)
+    }
+
+    private fun appInfo() { backFromPhone = true; open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }
+
+    /** Se fue a los ajustes del teléfono a dar un permiso: al volver se repinta. */
+    private var backFromPhone = false
+
+    private val service get() = RecentsGesture.isOn(this)
+    private val noService get() = L("Falta el servicio de accesibilidad. Toca aquí para activarlo", "The accessibility service is missing. Tap here to turn it on")
+    private val noAccess get() = L("Falta el acceso a notificaciones. Toca aquí para activarlo", "Notification access is missing. Tap here to turn it on")
+
+    private fun earlyService() = askService(L("Cargar la app al tocar", "Load the app on tap"),
+        L("La ventana que crece se dibuja por encima de la app mientras carga, y Android solo se lo permite a un servicio de accesibilidad.", "The growing window is drawn above the app while it loads, and Android only allows that to an accessibility service."))
+    private fun recentService() = askService(L("Apps recientes", "Recent apps"),
+        L("Solo un servicio de accesibilidad sabe qué app acabas de usar. Se queda en memoria y no sale del teléfono.", "Only an accessibility service knows which app you just used. It stays in memory and never leaves the phone."))
+    private fun barGesture() {
+        HomeSettings.putBool(this, "recents_gesture", true)
+        if (service) goPage(page) else askService(L("Gesto natural desde la barra", "Natural gesture from the bar"),
+            L("Al deslizar desde la barra toma una imagen de la app para animarla. Conserva en memoria las de las últimas 4 apps, media hora como mucho. Nunca se escriben en el teléfono ni se envían.", "When you swipe from the bar it takes an image of the app to animate it. It keeps those of the last 4 apps in memory, half an hour at most. They’re never written to the phone or sent anywhere."))
+    }
+
+    /** Lo que tiene encendido y no puede funcionar por falta de un permiso. */
+    private fun lacking(): List<String> {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val out = ArrayList<String>()
+        if (!Edition.hasGesture(this)) return out
+        val island = RecentsGesture.islandOn(this); val clock = LockActivity.wanted(this)
+        if (!service && (island || clock || RecentsGesture.tapLock(this) || sp.getBoolean(RecentsGesture.EXPECTED, false))) out.add(L("Accesibilidad", "Accessibility"))
+        if (!Badges.hasAccess(this) && (island || clock && (sp.getBoolean("lock_notices", true) || sp.getBoolean("lock_music", true)))) out.add(L("Acceso a notificaciones", "Notification access"))
+        return out
+    }
+
+    // ---------------- Permisos ----------------
+
+    private fun permissions(sp: android.content.SharedPreferences) {
+        fun state(title: String, about: String, on: Boolean, go: () -> Unit) = ui.row(title, about,
+            ui.valueText(if (on) L("Activo", "On") else L("Activar", "Turn on")).apply { if (on) setTextColor(ui.text2) }, { backFromPhone = true; go() })
+        val full = Edition.hasGesture(this)
+        section(L("Lo principal", "The essentials"))
+        card(
+            state(L("Launcher predeterminado", "Default launcher"), L("Para que Inicio abra Hwalux", "So that Home opens Hwalux"), Safety.isHome(this)) { open(Intent(Settings.ACTION_HOME_SETTINGS)) },
+            *(if (!full) emptyArray() else arrayOf<View>(state(L("Accesibilidad", "Accessibility"), L("Gestos, doble toque, reloj del bloqueo, cápsula de música y abrir apps antes", "Gestures, double tap, lock screen clock, music capsule and opening apps sooner"), service) {
+                try { RecentsGesture.openSettings(this) } catch (_: Throwable) { appInfo() } })),
+            state(L("Acceso a notificaciones", "Notification access"), if (full) L("Globos, avisos en el bloqueo y música", "Badges, notifications on the lock screen and music") else L("Globos sobre los iconos", "Badges on the icons"), Badges.hasAccess(this)) { Badges.openAccess(this) },
+        )
+        section(L("Para algunos widgets", "For some widgets"))
+        card(
+            state(L("Ubicación aproximada", "Approximate location"), L("Clima y mapa. También puedes elegir tu ciudad", "Weather and map. You can also choose your city"), Weather.hasPermission(this)) { if (Weather.hasPermission(this)) appInfo() else askLocation() },
+            state(L("Calendario", "Calendar"), L("Los próximos eventos en el widget", "The next events on the widget"), Agenda.allowed(this)) { if (Agenda.allowed(this)) appInfo() else askNormal(android.Manifest.permission.READ_CALENDAR, "cal_asked", 8) },
+        )
+        if (full) {
+            section(L("Opcionales", "Optional"))
+            val icons = StatusIcons.canWrite(this)
+            card(
+                state(L("Ocultar iconos de arriba", "Hide icons at the top"), L("Se da una sola vez, con Shizuku o una computadora", "Given just once, with Shizuku or a computer"), icons) { goPage("barra") },
+                *(if (!Shizu.offered(this)) emptyArray() else arrayOf<View>(shizukuRow())),
+            )
+        }
+        section(L("Si algo no funciona", "If something doesn’t work"))
+        card(
+            *(if (!Edition.huawei || !full) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"), L("En Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "In App launch, set Hwalux Launcher to “Manage manually” with everything on"), null, { RecentsGesture.openLaunchManager(this) }))),
+            ui.row(L("Un permiso sale en gris", "A permission is grayed out"), L("En la información de la app, menú de arriba → «Permitir ajustes restringidos». Toca para abrirla", "In the app info, top menu → “Allow restricted settings”. Tap to open it"), null, { appInfo() }),
+        )
+    }
+
+    /** Shizuku, según cómo esté: sin instalar, apagado, sin autorizar o listo. */
+    private fun shizukuRow(): View {
+        val done = StatusIcons.canWrite(this)
+        val (sub, go) = when {
+            done -> L("Hwalux ya tiene lo que necesita. Puede estar apagado", "Hwalux already has what it needs. It can stay off") to null
+            !Shizu.installed(this) -> L("Opcional. Una app aparte que da este permiso sin computadora. No la tienes instalada", "Optional. A separate app that gives this permission without a computer. You don’t have it installed") to null
+            !Shizu.running -> L("Está instalado pero apagado. Toca para abrirlo y pulsa «Iniciar»", "Installed but off. Tap to open it and press “Start”") to { backFromPhone = true; if (!Shizu.open(this)) Notice.show(this, L("No se pudo abrir Shizuku", "Couldn’t open Shizuku")) }
+            else -> L("Conectado. Toca para dar el permiso de los iconos de arriba", "Connected. Tap to give the permission for the icons at the top") to { useShizuku() }
+        }
+        return ui.row(L("Con Shizuku, sin computadora", "With Shizuku, no computer"), sub, null, go).missing(go != null)
+    }
+
+    private fun useShizuku() = Shizu.ask { yes ->
+        if (isDestroyed) return@ask
+        if (!yes) { Notice.show(this, L("Shizuku no dio permiso a Hwalux", "Shizuku didn’t allow Hwalux"), true); return@ask }
+        Shizu.grantIcons(this) { ok ->
+            if (isDestroyed) return@grantIcons
+            // El mensaje, después: rehacer la página lo taparía.
+            goPage(if (ok) "barra" else page)
+            Notice.show(this, if (ok) L("Listo: ya puedes elegir qué iconos ocultar", "Done: now you can choose which icons to hide") else L("No se pudo dar el permiso", "Couldn’t give the permission"), !ok)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Cerrar la pregunta sin contestar no cuenta como un no.
+        if (grantResults.isNotEmpty() && (requestCode == 7 || requestCode == 8)) HomeSettings.putBool(this, if (requestCode == 7) "loc_asked" else "cal_asked", true)
+        if (requestCode == 8 || page == "permisos") { goPage(page); return }
         if (requestCode == 7 && (grantResults.isEmpty() || grantResults[0] != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
             Notice.show(this, L("Sin permiso de ubicación. Puedes elegir tu ciudad.", "No location permission. You can choose your city."), true)
         } else if (requestCode == 7) locateAgain()

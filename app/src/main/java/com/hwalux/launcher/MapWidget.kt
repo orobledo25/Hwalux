@@ -72,7 +72,8 @@ class MapView(ctx: Context) : LiveView(ctx) {
     }
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean { tx = e.x; ty = e.y; return super.onTouchEvent(e) }
-    private fun redraw() { page.discardDisplayList(); invalidate() }
+    /** Se vuelve a escribir al dibujar. Hasta entonces se queda la imagen de antes: borrada ya, con el cajón delante el widget desaparecía. */
+    private fun redraw() { wroteW = 0; invalidate() }
 
     // ---------------- Datos ----------------
 

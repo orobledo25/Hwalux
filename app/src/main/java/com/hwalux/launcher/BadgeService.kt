@@ -40,6 +40,8 @@ class BadgeService : NotificationListenerService() {
         val lit = try { getSystemService(android.os.PowerManager::class.java).isInteractive } catch (_: Throwable) { true }
         main.postDelayed(later, if (lit) 120L else 1000L)
     }
+    /** Cambió lo que se conserva sin que cambiara ningún aviso. */
+    fun recount() { main.post { if (!waiting) { waiting = true; main.postDelayed(later, 120L) } } }
     /** Al volver a mirar la pantalla: lo que estuviera esperando, ya. */
     fun flush() { if (waiting) { main.removeCallbacks(later); later.run() } }
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -49,13 +51,23 @@ class BadgeService : NotificationListenerService() {
         changed(sbn, false)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) { if (sbn != null) LockActivity.silent(sbn.key); changed(sbn, true) }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?, ranks: RankingMap?, reason: Int) {
+        if (sbn != null) when (reason) {
+            // La persona limpió el aviso, pero no abrió la app: sus mensajes siguen ahí.
+            REASON_CANCEL, REASON_CANCEL_ALL, REASON_LISTENER_CANCEL, REASON_LISTENER_CANCEL_ALL -> Unread.swept(sbn.key, sbn.groupKey)
+            // Cayó con el resumen de su grupo: cuenta igual si fue la persona quien quitó el resumen.
+            REASON_GROUP_SUMMARY_CANCELED -> Unread.withGroup(sbn.key, sbn.groupKey)
+            REASON_CLICK -> Unread.opened(sbn.packageName)
+        }
+        super.onNotificationRemoved(sbn, ranks, reason)
+    }
 
     private fun read() {
         // Una lectura a la vez: lo que cambie mientras tanto se vuelve a leer después.
         if (reading) { if (!waiting) { waiting = true; main.postDelayed(later, 120L) }; return }
         reading = true
         LockNotices.refresh { list ->
-            val counts = HashMap<String, Int>(); val keys = HashSet<String>()
+            val counts = HashMap<String, Int>(); val keys = HashSet<String>(); val live = HashMap<String, Unread.One>()
             val bar = list?.let { BarIcons.read(it, try { currentRanking } catch (_: Throwable) { null }) }
             for (sbn in list.orEmpty()) {
                 val n = sbn.notification ?: continue
@@ -64,8 +76,9 @@ class BadgeService : NotificationListenerService() {
                 if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
                 val add = if (n.number > 0) n.number else 1
                 counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + add
+                live[sbn.key] = Unread.One(sbn.packageName, add, Unread.isMessage(n))
             }
-            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(counts); bar?.let { BarIcons.update(it) } } }
+            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(if (Unread.on(this)) Unread.join(counts, live) else counts); bar?.let { BarIcons.update(it) } } }
         }
     }
 }
@@ -100,6 +113,58 @@ object BarIcons {
         return groups.size to keys
     }
     fun update(now: Pair<Int, Set<String>>) { keys = now.second; if (now.first != count) { count = now.first; listener?.run() } }
+}
+
+/**
+ * Los mensajes que la persona limpió del panel sin abrir la app: el globo los sigue contando hasta que la abra. Android no dice a un
+ * launcher cuántos quedan sin leer dentro de ella; esto es lo más cerca que se puede estar. Solo un número por aviso, y solo en memoria.
+ */
+object Unread {
+    class One(val pkg: String, val count: Int, val message: Boolean)
+    /** Lo que había en la última lectura: al quitar un aviso, el sistema ya no entrega todos sus datos. */
+    private var live: Map<String, One> = emptyMap()
+    private val kept = HashMap<String, One>()
+    /** Avisos que cayeron con su grupo, a la espera de saber quién quitó el resumen; y grupos que quitó la persona. */
+    private val fallen = HashMap<String, Pair<String, Long>>()
+    private val sweptGroups = HashMap<String, Long>()
+    private const val TOGETHER_MS = 1500L
+
+    fun on(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("badges_keep", true)
+
+    /** Mensajes, correo, llamadas perdidas y redes. Lo demás (descargas, ofertas, sistema) se da por visto al limpiarlo. */
+    fun isMessage(n: Notification): Boolean = when (n.category) {
+        Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL, Notification.CATEGORY_MISSED_CALL, Notification.CATEGORY_SOCIAL -> true
+        else -> n.extras?.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MessagingStyle") == true
+    }
+
+    @Synchronized fun swept(key: String, group: String) {
+        val now = SystemClock.uptimeMillis()
+        sweptGroups.values.removeAll { now - it > TOGETHER_MS }; sweptGroups[group] = now
+        keep(key)
+        val i = fallen.iterator()
+        while (i.hasNext()) { val e = i.next(); if (now - e.value.second > TOGETHER_MS) i.remove() else if (e.value.first == group) { keep(e.key); i.remove() } }
+    }
+    @Synchronized fun withGroup(key: String, group: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - (sweptGroups[group] ?: -TOGETHER_MS) < TOGETHER_MS) keep(key) else fallen[key] = group to now
+    }
+    private fun keep(key: String) { val o = live[key] ?: return; if (o.message) kept[key] = One(o.pkg, maxOf(o.count, kept[key]?.count ?: 0), true) }
+
+    /** Se abrió [pkg]: lo que tuviera pendiente ya está a la vista. */
+    fun opened(pkg: String) {
+        val some = synchronized(this) { fallen.clear(); kept.values.removeAll { it.pkg == pkg } }
+        if (some) LockNotices.service?.recount()
+    }
+
+    /** Los avisos de ahora más los limpiados. Si el mismo aviso vuelve, no se cuenta dos veces: suele traer también lo anterior. */
+    @Synchronized fun join(counts: Map<String, Int>, now: Map<String, One>): Map<String, Int> {
+        live = now
+        if (kept.isEmpty()) return counts
+        val out = HashMap(counts)
+        for ((k, o) in kept) out[o.pkg] = (out[o.pkg] ?: 0) + (o.count - (now[k]?.count ?: 0)).coerceAtLeast(0)
+        return out
+    }
+    @Synchronized fun forget() { kept.clear(); fallen.clear(); sweptGroups.clear() }
 }
 
 /** Conteos actuales y aviso al escritorio. */

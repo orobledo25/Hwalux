@@ -386,11 +386,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Lo que se dibuja mientras el dedo lleva la app: el escritorio con su ventana encima; null si no se puede. */
     /** El icono de una app, como se ve en el escritorio. */
     fun iconOf(pkg: String, door: android.content.ComponentName?) = model?.allApps?.let { l -> l.firstOrNull { it.component == door } ?: l.firstOrNull { it.component.packageName == pkg } }?.icon
-    fun holdApp(pkg: String?, shot: android.graphics.Bitmap): View? {
+    fun holdApp(pkg: String?, shot: android.graphics.Bitmap, bare: Boolean): View? {
         val m = model ?: return null
         if (resumedNow || home.width == 0 || home.isMenuOpen) return null
         if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
-        home.hold(pkg, shot, m.allApps)
+        home.hold(pkg, shot, bare, m.allApps)
         if (drawer.isOpen) drawer.launching = home.windowApp
         setApart(true)
         return root
@@ -409,6 +409,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun windowHole(out: RectF) = home.windowHole(out)
     val windowRadius: Float get() = home.windowRadius
     fun windowGone() = home.windowGone()
+    fun windowShape(out: RectF) = home.windowShape(out)
+    /** La app crece con su última imagen, y no con un color. */
+    val growing: Boolean get() = home.growing
+    val heldPicture: android.graphics.Bitmap? get() = home.heldPicture
+    val picAlpha: Float get() = home.picAlpha
+    val bare: Boolean get() = home.bare
+    /** La hora y la batería van en blanco sobre el fondo. */
+    var lightIcons = true
+        private set
     val barHeight: Int get() = home.insetTop
     /** Lo que hay detrás de la barra de estado: si cambia, una imagen suya ya no vale. */
     fun barLook() = "${drawer.isOpen} ${home.behindBar()}"
@@ -522,6 +531,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private fun applySystemBars() {
         val ink = home.darkInk
         if (drawer.dark == ink) drawer.dark = !ink
+        lightIcons = !ink
         SystemBars.apply(this, home.dark, !ink)
         // La barra de abajo no se ve en el escritorio, solo dentro de las apps. El sitio que ocupa se sigue respetando.
         val hide = RecentsGesture.leads(this) && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("nav_hide_home", true)
@@ -659,6 +669,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
      * hilo. Pintar antes de que acabe deja parados a los dos: tras la cámara eran hasta 150 ms, en plena animación.
      */
     private fun takeOver() {
+        barCurrent = false
         val tree = home.viewTreeObserver
         tree.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             private var since = 0L
@@ -667,6 +678,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 if (since == 0L) since = now
                 if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
+                // Este dibujo se queda quieto un rato (ver waitUnder): si la ventana que vuelve pisa la barra de estado, no se puede enseñar.
+                barCurrent = !(home.windowShape(under) && under.top < barHeight + 8f * resources.displayMetrics.density)
                 home.viewTreeObserver.registerFrameCommitCallback { home.post { RecentsGesture.homeDrawn() } }
                 waitUnder()
                 return true
@@ -674,13 +687,20 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         })
     }
 
+    private val under = RectF()
+    /** En la franja de la barra de estado, lo que esta ventana tiene dibujado es lo de ahora, sin restos de la app que vuelve a su icono. */
+    var barCurrent = true
+        private set
+
     /**
      * El gesto sigue encima un poco más (ver OVERLAP_MS) y lo tapa todo: pintar también aquí era hacer dos escritorios por cuadro
      * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
      */
     private fun waitUnder() {
         val from = SystemClock.uptimeMillis()
-        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS } }
+        waitWhile({ home.post { barCurrent = true; RecentsGesture.homeFresh() } }) {
+            resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS }
+        }
     }
 
     /**
@@ -699,11 +719,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Hacia las recientes desde aquí: el escenario ya enseña el escritorio alejándose, y esta ventana lo repetía debajo en cada cuadro. */
     fun waitForRecents() = waitWhile { RecentsGesture.homeAway && RecentsGesture.onTop }
 
-    private fun waitWhile(hidden: () -> Boolean) {
+    /** [drawn]: ya se ha vuelto a dibujar. */
+    private fun waitWhile(drawn: (() -> Unit)? = null, hidden: () -> Boolean) {
         home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (hidden()) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
+                if (drawn != null) home.viewTreeObserver.registerFrameCommitCallback { drawn() }
                 return true
             }
         })
@@ -811,7 +833,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
                 weatherTick.run()
-            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Bloqueo y clima", "No location: choose your city in Settings → Lock & weather"))
+            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Clima", "No location: choose your city in Settings → Weather"))
         }
     }
 
@@ -1010,6 +1032,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     override fun launch(app: AppInfo, bounds: RectF) = launch(app, bounds, false)
 
     private fun launch(app: AppInfo, bounds: RectF, fromDrawer: Boolean) {
+        Unread.opened(app.component.packageName)
         if (home.isLaunching) return
         if (splitOpen) {
             if (fromDrawer) drawer.close(false)
@@ -1028,9 +1051,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             // se pide a mitad del crecimiento: mientras arranca, la animación termina.
             if (fromDrawer) { if (drawer.isFullyOpen) drawer.launching = app else drawer.close(false) }
             // Con el servicio encendido, el crecimiento se dibuja por encima de todo y la app se pide ya: carga mientras tanto.
+            val last = RecentsGesture.leftAs(app.component)
             val go = Runnable { startApp(app, bounds, false) }
             val early = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("open_early", true) && RecentsGesture.cover(this, go)
-            home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) Runnable { } else go)
+            home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) last else null, if (early) Runnable { } else go)
         }
     }
 
@@ -1235,7 +1259,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     /** El escritorio se desenfoca y se aleja un poco detrás del cajón de cristal. */
-    override fun openDrawer() { if (model != null && drawerMode) drawer.open() }
+    override fun openDrawer() { if (model != null && drawerMode) drawer.open(home.drawerDown && !home.drawerUp) }
     override fun drawerProgress(p: Float) { home.drawerAmt = p.coerceIn(0f, 1f) }
 
     override fun drawerGlassMoved() = home.invalidate()

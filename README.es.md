@@ -92,7 +92,7 @@ Para volver atrás, entra en los ajustes de Hwalux → **Sistema** y vuelve al l
 | Agrandar una carpeta | Arrastra una de sus esquinas |
 | Agrandar un widget | Mantenlo pulsado → **Tamaño** y arrastra una esquina |
 | Apilar widgets | Mantén pulsado un widget → **Apilar** |
-| Abrir el cajón de apps | Desliza en el escritorio. La dirección se elige en **Ajustes → Escritorio** |
+| Abrir el cajón de apps | Desliza en el escritorio. La dirección se elige en **Ajustes → Gestos** |
 | Ordenarlo todo | Menú principal → **Organizar apps**. Se puede deshacer |
 | Cambiar la luz, la foto o el cristal | **Ajustes → Aspecto** |
 | Guardar o pasar tu escritorio | **Ajustes → Sistema → Copia de seguridad** |
@@ -106,7 +106,9 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Reloj del bloqueo | **Ajustes → Pantalla de bloqueo**. Desliza hacia arriba para desbloquear |
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
 | Cápsula de música | **Ajustes → Música**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
-| Gesto desde la barra y doble toque para bloquear | **Ajustes → Escritorio → Gestos** |
+| Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
+| Ver o activar un permiso | **Ajustes → Permisos** |
+| Ocultar iconos de la barra de estado | **Ajustes → Barras del sistema**, con Shizuku (opcional) o una computadora |
 | Globos en los iconos | **Ajustes → Avisos** |
 | Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
 

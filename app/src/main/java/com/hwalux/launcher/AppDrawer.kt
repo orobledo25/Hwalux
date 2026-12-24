@@ -435,7 +435,9 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
 
     // ---------------- Abrir / cerrar ----------------
 
-    fun open() {
+    /** [top]: baja desde arriba en vez de subir. */
+    fun open(top: Boolean = false) {
+        if (progress == 0f) { cameTop = top; fromTop = top }
         if (visibility != VISIBLE) {
             reveal()
         }
@@ -472,7 +474,7 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
 
     fun close(animate: Boolean = true) {
         hideKeyboard()
-        if (!animate) { fromTop = false; anim.cancel(); host.drawerMoving(false); setProgress(0f); visibility = INVISIBLE; host.drawerClosed(); return }
+        if (!animate) { fromTop = false; cameTop = false; anim.cancel(); host.drawerMoving(false); setProgress(0f); visibility = INVISIBLE; host.drawerClosed(); return }
         animateTo(0f)
     }
 
@@ -488,7 +490,10 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
         host.drawerMoving(true)
         val push = if (open) velocity.coerceIn(0f, 5f) else velocity
         anim.start(progress, target, push, (if (open) 0.42f else 0.34f) * animScale / 0.75f, if (open) 0.8f else 1f, 0.0015f) {
-            host.drawerMoving(false); fromTop = false
+            host.drawerMoving(false)
+            // Ya quieto: desde aquí se irá por donde vino, aunque un dedo lo hubiera llevado un rato hacia abajo.
+            if (target == 0f) cameTop = false
+            fromTop = cameTop
             if (target == 0f) { visibility = INVISIBLE; host.drawerClosed() }
             else { if (justShown) grid.reader.say(L("Cajón de apps", "App drawer")); if (justShown && keyboardFirst) showKeyboard(); justShown = false }
         }
@@ -498,7 +503,7 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
     fun dragTo(p: Float, down: Boolean = false) {
         anim.cancel(); host.drawerMoving(false)
         if (visibility != VISIBLE) reveal()
-        fromTop = down
+        fromTop = down; cameTop = down
         setProgress(p.coerceIn(0f, 1f))
     }
 
@@ -513,8 +518,12 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
     // Sin capa intermedia para la transparencia: nada se solapa y ahorra memoria de vídeo.
     override fun hasOverlappingRendering() = false
 
-    /** Se abre deslizando hacia abajo: baja desde arriba con el dedo. Cerrarlo es siempre hacia abajo. */
+    /**
+     * Por dónde se mueve ahora: por arriba o por abajo. Con «atrás» o el gesto de inicio se va por donde vino ([cameTop]); con el dedo
+     * bajando la lista, hacia abajo, con él. Antes se olvidaba al acabar de abrirse y el sentido dependía de lo pronto que se cerrara.
+     */
     private var fromTop = false
+    private var cameTop = false
 
     private fun setProgress(p: Float) {
         val past = p > 1f || progress > 1f
@@ -580,7 +589,7 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
         tracker?.let { val r = MotionEvent.obtain(e); r.setLocation(e.rawX, e.rawY); it.addMovement(r); r.recycle() }
         val span = height * PULL
         when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> { anim.cancel(); host.drawerMoving(false); setProgress(1f - ((e.rawY - closeFromY) / span).coerceIn(0f, 1f)) }
+            MotionEvent.ACTION_MOVE -> { anim.cancel(); host.drawerMoving(false); fromTop = false; setProgress(1f - ((e.rawY - closeFromY) / span).coerceIn(0f, 1f)) }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 closing = false
                 val t = tracker; tracker = null
@@ -792,14 +801,16 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
                         c.drawText(row.letter, 20f * d, y + headerH * 0.7f, header)
                     } else for (ci in row.apps.indices) {
                         val a = row.apps[ci]
-                        if (a in hiddenApps || a.key == launching?.key && (tapRow < 0 || tapRow == ri)) continue
+                        if (a in hiddenApps) continue
+                        // Solo se esconde el icono, que es el que viaja: con el nombre también, este volvía tarde, cuando la ventana ya estaba quieta.
+                        val gone = a.key == launching?.key && (tapRow < 0 || tapRow == ri)
                         cellRect(ri, ci, y, r)
-                        if (a === pressed) {
+                        if (a === pressed && !gone) {
                             press.color = if (dark) 0x22FFFFFF else 0x18000000
                             val pr = RectF(r); pr.inset(-8f * d, -6f * d); pr.bottom += 20f * d
                             c.drawRoundRect(pr, 16f * d, 16f * d, press)
                         }
-                        c.drawBitmap(a.icon, null, r, bmp)
+                        if (!gone) c.drawBitmap(a.icon, null, r, bmp)
                         val t = short.getOrPut(a.label) { TextUtils.ellipsize(a.label, label, cw - 8f * d, TextUtils.TruncateAt.END) }
                         c.drawText(t, 0, t.length, r.centerX(), r.bottom + 17f * d, label)
                     }

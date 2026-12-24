@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.1.8
+
+**English**
+
+New
+- Badges keep counting messages, email and missed calls you cleared from the panel without opening the app, until you open it. You can turn this off in Settings, Notifications.
+- Permissions page in Settings: what each feature uses, whether it is on, and a direct way to turn it on.
+- Optional Shizuku support: one tap gives Hwalux the permission to hide status bar icons, without a computer. It is used for nothing else, and Hwalux works the same without it.
+
+Changes
+- Closing an app: it stays visible inside the shrinking window for longer and blends gradually into its icon, with no visible seam.
+- The icon no longer shrinks past its size and grows back when the app window reaches it.
+- Opening an app you left with the gesture less than 10 minutes ago grows its last picture instead of a plain color.
+- The clock and battery stay still at the top while the app window shrinks.
+- Settings are easier to find: they are regrouped, with their own pages for gestures and system bars. Resetting them now asks first.
+
+Fixes
+- Options that lack a permission now say so and take you to the place where it is given.
+- Recent apps could stay in front after a very fast swipe to the home screen.
+- With the app drawer open, the calendar and other Hwalux widgets behind it vanished after closing an app and came back seconds later.
+- The app drawer always leaves the way it came in. Its direction used to depend on how soon you closed it.
+- Opening the drawer right after closing an app no longer leaves its icon floating on top.
+
+**Español**
+
+Nuevo
+- Los globos siguen contando los mensajes, el correo y las llamadas perdidas que limpiaste del panel sin abrir la app, hasta que la abras. Se puede apagar en Ajustes, Avisos.
+- Página Permisos en Ajustes: para qué se usa cada uno, si está activo y cómo activarlo directamente.
+- Shizuku, opcional: con un toque da a Hwalux el permiso para ocultar iconos de la barra de estado, sin computadora. No se usa para nada más, y Hwalux funciona igual sin él.
+
+Cambios
+- Al cerrar una app, sigue visible más tiempo dentro de la ventana que se encoge y se funde poco a poco con su icono, sin costura.
+- El icono ya no se encoge de más ni vuelve a crecer cuando la ventana de la app llega a él.
+- Al abrir una app de la que saliste con el gesto hace menos de 10 minutos, crece su última imagen en vez de un color liso.
+- La hora y la batería se quedan quietas arriba mientras la ventana se encoge.
+- Los ajustes se encuentran mejor: están reagrupados, con páginas propias para los gestos y las barras del sistema. Restablecerlos ahora pregunta antes.
+
+Correcciones
+- Las opciones a las que les falta un permiso ahora lo dicen y te llevan a donde se da.
+- Las recientes podían quedarse delante tras un gesto muy rápido hacia el escritorio.
+- Con el cajón abierto, el calendario y otros widgets de Hwalux desaparecían detrás al cerrar una app y volvían segundos después.
+- El cajón de apps se va siempre por donde vino. Antes el sentido dependía de lo pronto que lo cerraras.
+- Al abrir el cajón justo después de cerrar una app, su icono ya no se queda flotando encima.
+
 ## 1.1.7
 
 **English**
