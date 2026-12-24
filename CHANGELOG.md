@@ -8,6 +8,7 @@ New
 - Widget panel to the left of the first page, with the widgets you choose: yours from Hwalux or those from other apps. Swipe right to open it; long-press to reorder or remove. Off by default, in Settings, Gestures.
 - The weather widget shows the cold: below 5 °C, frost grows on its edges and the sky and sun turn paler.
 - Pick where the forecast comes from in Settings, Weather: MET Norway, as before, or Open-Meteo, which can be closer on cold mornings.
+- Petrol, a tenth light palette: deep blue-green, for anyone who finds the others too bright in the light theme.
 
 Changes
 - The windows for adding widgets, and for adding apps to a folder, are now translucent glass. Hwalux's own widgets show at once, while the rest load.
@@ -24,6 +25,7 @@ Novedades
 - Panel de widgets a la izquierda de la primera página, con los que tú elijas: los de Hwalux o los de otras apps. Se abre deslizando a la derecha; mantén pulsado un widget para ordenarlos o quitarlos. Viene apagado, en Ajustes, Gestos.
 - El widget de clima enseña el frío: por debajo de 5 °C aparece escarcha en los bordes, y el cielo y el sol palidecen.
 - En Ajustes, Clima puedes elegir de dónde sale el pronóstico: MET Norway, como hasta ahora, u Open-Meteo, que puede acercarse más en mañanas frías.
+- Petróleo, la décima paleta de luz: verde azulado profundo, para quien ve demasiado luminosas las demás en tema claro.
 
 Cambios
 - Las ventanas para añadir widgets, y para añadir apps a una carpeta, son ahora de cristal translúcido. Los widgets de Hwalux salen enseguida, mientras carga el resto.

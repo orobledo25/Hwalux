@@ -22,7 +22,7 @@
 
 **Escritorio**
 - Carpetas, dock y widgets de cristal que desenfocan y refractan el fondo real que tienen detrás.
-- Fondo de luz inmersiva con nueve paletas, o tu propia foto.
+- Fondo de luz inmersiva con diez paletas, o tu propia foto.
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
 - Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».

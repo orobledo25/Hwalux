@@ -22,7 +22,7 @@
 
 **Home screen**
 - Glass folders, dock and widgets that blur and refract the real wallpaper behind them.
-- Immersive light wallpaper with nine palettes, or your own photo.
+- Immersive light wallpaper with ten palettes, or your own photo.
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
 - Clock (glass, analog and digital), map, weather, calendar, music, notes, battery and "living glass" widgets.
