@@ -50,7 +50,14 @@ class BadgeService : NotificationListenerService() {
         if (n != null && n.category == Notification.CATEGORY_CALL && n.fullScreenIntent != null) LockActivity.calling(sbn.key, n.fullScreenIntent)
         changed(sbn, false)
     }
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) { if (sbn != null) LockActivity.silent(sbn.key); changed(sbn, true) }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn != null) {
+            LockActivity.silent(sbn.key)
+            val n = sbn.notification
+            if (n != null && (LockNotices.isOngoingCall(n) || n.category == Notification.CATEGORY_ALARM)) LockActivity.over(this, sbn.packageName)
+        }
+        changed(sbn, true)
+    }
     override fun onNotificationRemoved(sbn: StatusBarNotification?, ranks: RankingMap?, reason: Int) {
         if (sbn != null) when (reason) {
             // La persona limpió el aviso, pero no abrió la app: sus mensajes siguen ahí.

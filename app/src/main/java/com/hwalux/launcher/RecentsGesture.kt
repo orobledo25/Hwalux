@@ -1746,6 +1746,16 @@ class RecentsGesture : AccessibilityService() {
             android.util.Log.i("Hwalux", "encima del bloqueo: ${c.flattenToShortString()} antes=$before declara=$shows cámara=$cam")
             return if (cam || shows) c.packageName else if (before > 1500L || Badges.connected) null else c.packageName
         }
+        /** Se fue a Inicio: el aviso de ventana llega después. */
+        fun wentHome() { instance?.seen = null }
+        /** Lo último que se vio era de [pkg], que ya ha terminado, o de Hwalux: no queda nada encima. */
+        fun leftBy(pkg: String): Boolean {
+            val s = instance ?: return false
+            if (s.seen != null && s.seen?.packageName != pkg) return false
+            s.seen = null
+            return true
+        }
+
         /**
          * La llamada en curso no es lo que hay delante: lo último que se vio es Hwalux, u otra app que no lleva la llamada. Si no se
          * sabe quién la lleva, se da por hecho que es la de delante, que podría estar a la vista sobre el bloqueo.

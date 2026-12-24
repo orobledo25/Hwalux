@@ -87,9 +87,19 @@ object LockNotices {
     }
     private val PHONE = setOf("com.huawei.contacts", "com.android.contacts", "com.android.incallui", "com.android.phone", "com.android.server.telecom")
 
-    /** Las apps con un aviso de llamada puesto. */
+    /**
+     * El aviso de una llamada en curso. No todas lo dicen: el de Meet no lleva categoría, y solo se le reconoce por ser fijo y por el
+     * nombre de su canal.
+     */
+    fun isOngoingCall(n: Notification): Boolean {
+        if (n.category == Notification.CATEGORY_CALL || n.extras?.getString(Notification.EXTRA_TEMPLATE)?.endsWith("CallStyle") == true) return true
+        if (n.flags and Notification.FLAG_ONGOING_EVENT == 0) return false
+        val id = n.channelId?.lowercase() ?: return false
+        return "call" in id || "voip" in id || "conference" in id || "meeting" in id
+    }
+    /** Las apps con una llamada en curso, según sus avisos. */
     fun callers(): Set<String> = try {
-        service?.activeNotifications?.filter { it.notification?.category == Notification.CATEGORY_CALL }?.mapTo(HashSet()) { it.packageName } ?: emptySet()
+        service?.activeNotifications?.filter { it.notification?.let(::isOngoingCall) == true }?.mapTo(HashSet()) { it.packageName } ?: emptySet()
     } catch (_: Throwable) { emptySet() }
 
     /** Hay una alarma o una llamada pidiendo la pantalla entera. */

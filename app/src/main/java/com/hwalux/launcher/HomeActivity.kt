@@ -319,11 +319,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Salir con «atrás» de algo que se veía sobre el bloqueo no pasa por [onNewIntent]. */
+    private val stillLocked = Runnable { LockActivity.homeLocked(this) }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Lo trae el reloj del bloqueo al irse, no el botón de inicio: se queda como estaba.
         if (intent.getBooleanExtra(LockActivity.QUIET, false)) return
-        if (LockActivity.backFromCamera(this)) return
+        if (LockActivity.homeLocked(this)) return
         splitAt = 0L
         // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
         // nos quedamos en la página desde la que se abrió.
@@ -578,6 +581,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
         home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
         home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
+        home.removeCallbacks(stillLocked); home.postDelayed(stillLocked, 400L)
         wasHome = Safety.isHome(this)
         home.removeCallbacks(notCovered); leftFrom = -1
         if (aside) { aside = false; launchedApp = false }
