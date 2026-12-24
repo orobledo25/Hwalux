@@ -1394,8 +1394,16 @@ class RecentsGesture : AccessibilityService() {
     }
     private fun lookNow(home: HomeActivity?) = "${System.currentTimeMillis() / 60000L} ${home?.barLook()}"
 
+    private val touching = android.graphics.RectF()
+    /** La ventana que crece o vuelve pisa la franja de la barra de estado, o está a punto. */
+    private fun barTouched(): Boolean {
+        val home = HomeActivity.current ?: return false
+        return home.windowShape(touching) && !touching.isEmpty && touching.top < home.barHeight + 8f * resources.displayMetrics.density
+    }
+
     /** La barra de estado tal como se ve ahora, para seguir enseñándola: el escenario va por encima de ella. Solo en memoria y mientras dura. */
     private fun peekBar(me: Int) {
+        val clean = !barTouched()
         try {
             takeScreenshot(0, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(r: ScreenshotResult) {
@@ -1405,6 +1413,9 @@ class RecentsGesture : AccessibilityService() {
                     // Si tarda, la app ya puede estar debajo: su franja de arriba no vale.
                     if (me == gesture && covering && s != null && SystemClock.uptimeMillis() - s.born < BAR_WAIT_MS) {
                         s.bar = b; s.invalidate()
+                        // Desde un icono de arriba, la ventana puede haber entrado ya en la franja: guardada así, al volver salía una mancha
+                        // con su forma. Para esta apertura vale (la ventana ya la tapa); para después, sigue la que hubiera.
+                        if (!clean || barTouched()) return
                         barKept = b; barLook = lookNow(HomeActivity.current)
                         main.removeCallbacks(barDrop); main.postDelayed(barDrop, BAR_KEEP_MS)
                         if (b != null) main.postDelayed({ if (barKept === b) trimBar(b) }, 1200L)
@@ -1745,11 +1756,18 @@ class RecentsGesture : AccessibilityService() {
             if (s.homeward) HomeActivity.current?.setApart(false)
             s.drawnAt = SystemClock.uptimeMillis(); s.leaveAt = 0L
             if (s.stage != null && s.tracker == null) s.passing = true
-            if (HomeActivity.current?.entered == true) s.stage?.let { if (it.trueBar == 0L) it.trueBar = s.drawnAt }
+            showBar()
             s.stage?.postDelayed({ if (me == s.gesture) s.leaveHome(me) }, OVERLAP_MS)
         }
         /** El sistema ya no mueve el escritorio. */
-        fun homeEntered() { instance?.let { it.stage?.let { v -> if (v.trueBar == 0L) v.trueBar = SystemClock.uptimeMillis() }; if (it.leaveAt != 0L) it.leaveHome(it.gesture) } }
+        /** El escritorio, debajo, se ha vuelto a dibujar tras su espera. */
+        fun homeFresh() = showBar()
+        /** Deja ver la barra de estado de verdad: con el escritorio en su sitio y su franja al día. Antes asomaba la app que volvía, a medio camino. */
+        private fun showBar() {
+            val h = HomeActivity.current ?: return
+            if (h.entered && h.barCurrent) instance?.stage?.let { if (it.trueBar == 0L) { it.trueBar = SystemClock.uptimeMillis(); it.invalidate() } }
+        }
+        fun homeEntered() { showBar(); instance?.let { if (it.leaveAt != 0L) it.leaveHome(it.gesture) } }
 
         /** Huawei: 1 con gestos, 0 con los tres botones. Si no se puede saber, se supone que hay gestos. */
         private const val NAV_KEY = "secure_gesture_navigation"

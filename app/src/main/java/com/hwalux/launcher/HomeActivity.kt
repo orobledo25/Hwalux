@@ -669,6 +669,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
      * hilo. Pintar antes de que acabe deja parados a los dos: tras la cámara eran hasta 150 ms, en plena animación.
      */
     private fun takeOver() {
+        barCurrent = false
         val tree = home.viewTreeObserver
         tree.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             private var since = 0L
@@ -677,6 +678,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 if (since == 0L) since = now
                 if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
+                // Este dibujo se queda quieto un rato (ver waitUnder): si la ventana que vuelve pisa la barra de estado, no se puede enseñar.
+                barCurrent = !(home.windowShape(under) && under.top < barHeight + 8f * resources.displayMetrics.density)
                 home.viewTreeObserver.registerFrameCommitCallback { home.post { RecentsGesture.homeDrawn() } }
                 waitUnder()
                 return true
@@ -684,13 +687,20 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         })
     }
 
+    private val under = RectF()
+    /** En la franja de la barra de estado, lo que esta ventana tiene dibujado es lo de ahora, sin restos de la app que vuelve a su icono. */
+    var barCurrent = true
+        private set
+
     /**
      * El gesto sigue encima un poco más (ver OVERLAP_MS) y lo tapa todo: pintar también aquí era hacer dos escritorios por cuadro
      * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
      */
     private fun waitUnder() {
         val from = SystemClock.uptimeMillis()
-        waitWhile { resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS } }
+        waitWhile({ home.post { barCurrent = true; RecentsGesture.homeFresh() } }) {
+            resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS }
+        }
     }
 
     /**
@@ -709,11 +719,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Hacia las recientes desde aquí: el escenario ya enseña el escritorio alejándose, y esta ventana lo repetía debajo en cada cuadro. */
     fun waitForRecents() = waitWhile { RecentsGesture.homeAway && RecentsGesture.onTop }
 
-    private fun waitWhile(hidden: () -> Boolean) {
+    /** [drawn]: ya se ha vuelto a dibujar. */
+    private fun waitWhile(drawn: (() -> Unit)? = null, hidden: () -> Boolean) {
         home.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (hidden()) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
+                if (drawn != null) home.viewTreeObserver.registerFrameCommitCallback { drawn() }
                 return true
             }
         })
