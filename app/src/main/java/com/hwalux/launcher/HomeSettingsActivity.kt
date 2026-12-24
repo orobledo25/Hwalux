@@ -398,6 +398,9 @@ class HomeSettingsActivity : Activity() {
         if (page == "clima") {
         // Clima
         section(L("Clima", "Weather"))
+        val credit = TextView(this)
+        fun credits() = Weather.credit(this) + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + "."
+        credit.text = credits()
         // En automático muestra la zona detectada y al tocarla se vuelve a ubicar; si no, la ciudad elegida.
         val place = ui.row(L("Zona", "Area"), " ", null, { if (Weather.manual(this)) askCity() else locateAgain() })
         val texts = place.getChildAt(0) as LinearLayout
@@ -418,8 +421,13 @@ class HomeSettingsActivity : Activity() {
                 else if (Weather.cityName(this) == null) askCity()
             }, 200f)),
             place,
-            TextView(this).apply {
-                text = Weather.ATTRIBUTION + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + "."
+            ui.row(L("Fuente del clima", "Weather source"), L("Si las mañanas frías salen con grados de más, prueba Open-Meteo. Recibe tu zona aproximada en lugar de MET Norway",
+                "If cold mornings read too warm, try Open-Meteo. It gets your approximate area instead of MET Norway"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf("MET Norway", "Open-Meteo"), if (Weather.open(this)) 1 else 0) { i ->
+                Weather.setOpen(this, i == 1); credit.text = credits()
+                Weather.refreshIfNeeded(this, weatherDone)
+            }, -1f),
+            credit.apply {
                 textSize = 12f; setTextColor(ui.text2); setPadding(0, ui.px(10f), 0, ui.px(12f))
             },
         )

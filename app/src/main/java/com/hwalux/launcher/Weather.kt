@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 /**
  * Clima para el reloj del escritorio.
  *
- * Fuente: MET Norway Locationforecast 2.0 (api.met.no). Gratis también para uso
+ * Fuente, salvo que se elija la otra ([OpenMeteo]): MET Norway Locationforecast 2.0 (api.met.no). Gratis también para uso
  * comercial con atribución (CC BY 4.0, "Datos: MET Norway"). Sus condiciones piden:
  * User-Agent que identifique la app, coordenadas con 4 decimales como máximo, respetar
  * la caché (Expires / If-Modified-Since) y no consultar más de lo necesario.
@@ -28,7 +28,14 @@ import kotlin.math.roundToInt
  */
 object Weather {
     const val FILE = "hwalux_weather"
-    val ATTRIBUTION get() = L("Datos del tiempo: MET Norway (CC BY 4.0)", "Weather data: MET Norway (CC BY 4.0)")
+    fun credit(ctx: Context) = if (open(ctx)) L("Datos del tiempo: Open-Meteo.com (CC BY 4.0)", "Weather data: Open-Meteo.com (CC BY 4.0)")
+        else L("Datos del tiempo: MET Norway (CC BY 4.0)", "Weather data: MET Norway (CC BY 4.0)")
+
+    /** De dónde sale el pronóstico: MET Norway, o [OpenMeteo] si la persona lo elige. */
+    fun open(ctx: Context) = prefs(ctx).getString(SOURCE, null) == OPEN
+    fun setOpen(ctx: Context, on: Boolean) = prefs(ctx).edit().putString(SOURCE, if (on) OPEN else null).remove("lastmod").putLong("next", 0L).apply()
+    const val SOURCE = "source"
+    private const val OPEN = "open-meteo"
     private const val MIN_INTERVAL_MS = 30 * 60 * 1000L
     private const val MAX_AGE_MS = 3 * 60 * 60 * 1000L
 
@@ -171,10 +178,16 @@ object Weather {
             return
         }
         Thread {
-            try {
-                if (fetch(app)) WeatherWidget.update(app)
-            } catch (_: Throwable) {
-                p.edit().putLong("next", System.currentTimeMillis() + 10 * 60 * 1000L).apply()
+            // Si se cambia de fuente con una consulta a medias, se vuelve a preguntar, ya a la nueva.
+            for (go in 0..1) {
+                val from = open(app)
+                try {
+                    if (fetch(app)) WeatherWidget.update(app)
+                } catch (_: Throwable) {
+                    p.edit().putLong("next", System.currentTimeMillis() + 10 * 60 * 1000L).apply()
+                }
+                if (open(app) == from) break
+                p.edit().remove("lastmod").apply()
             }
             val all = synchronized(waiting) { running = false; ArrayList(waiting).also { waiting.clear() } }
             for (r in all) r.run()
@@ -263,14 +276,16 @@ object Weather {
         val lon = String.format(Locale.US, "%.2f", c[1])
         val key = "$lat,$lon"
         if (!manual(ctx)) nameZone(ctx, lat, lon)
-        val conn = URL("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=$lat&lon=$lon").openConnection() as HttpURLConnection
+        val other = open(ctx)
+        val conn = URL(if (other) OpenMeteo.url(lat, lon) else "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=$lat&lon=$lon").openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", "HwaluxLauncher/${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} (Android; com.hwalux.launcher)")
         conn.connectTimeout = 10000; conn.readTimeout = 10000
         val lastMod = p.getString("lastmod", null)
-        if (lastMod != null && p.getString("key", null) == key) conn.setRequestProperty("If-Modified-Since", lastMod)
+        if (!other && lastMod != null && p.getString("key", null) == key) conn.setRequestProperty("If-Modified-Since", lastMod)
         val code = conn.responseCode
         val expires = conn.getHeaderFieldDate("Expires", 0L)
-        val next = maxOf(System.currentTimeMillis() + MIN_INTERVAL_MS, expires)
+        // Open-Meteo no dice cuánto vale lo que da: con una vez por hora sobra.
+        val next = if (other) System.currentTimeMillis() + 2 * MIN_INTERVAL_MS else maxOf(System.currentTimeMillis() + MIN_INTERVAL_MS, expires)
         if (code == 304) {
             // Sin cambios: el pronóstico guardado sigue valiendo; se recalcula la hora actual.
             val body = p.getString("body", null)
@@ -283,9 +298,11 @@ object Weather {
             p.edit().putLong("next", System.currentTimeMillis() + 20 * 60 * 1000L).apply()
             return false
         }
-        val body = conn.inputStream.bufferedReader().use { r -> r.readText() }
-        val lm = conn.getHeaderField("Last-Modified")
+        val got = conn.inputStream.bufferedReader().use { r -> r.readText() }
+        val lm = if (other) null else conn.getHeaderField("Last-Modified")
         conn.disconnect()
+        val body = if (other) OpenMeteo.asMet(got) else got
+        if (body == null) { p.edit().putLong("next", System.currentTimeMillis() + 20 * 60 * 1000L).apply(); return false }
         p.edit().putLong("next", next).putString("body", body).apply()
         return parseAndStore(ctx, body, key, lm)
     }
