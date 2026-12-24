@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.10
+
+**English**
+
+New
+- Widget panel to the left of the first page, with the widgets you choose: yours from Hwalux or those from other apps. Swipe right to open it; long-press to reorder or remove. Off by default, in Settings, Gestures.
+- The weather widget shows the cold: below 5 °C, frost grows on its edges and the sky and sun turn paler.
+- Pick where the forecast comes from in Settings, Weather: MET Norway, as before, or Open-Meteo, which can be closer on cold mornings.
+
+Changes
+- The windows for adding widgets, and for adding apps to a folder, are now translucent glass. Hwalux's own widgets show at once, while the rest load.
+- The calendar widget writes the day in the same font as the rest of its text.
+
+Fixes
+- During a call in the background, such as a video call in a small window, the phone's own lock screen could show instead of the Hwalux clock.
+- When unlocking, a piece of a widget from the next page could show for a moment at the edge of the screen.
+- In the weather widget, a long city name could run into the sun.
+
+**Español**
+
+Novedades
+- Panel de widgets a la izquierda de la primera página, con los que tú elijas: los de Hwalux o los de otras apps. Se abre deslizando a la derecha; mantén pulsado un widget para ordenarlos o quitarlos. Viene apagado, en Ajustes, Gestos.
+- El widget de clima enseña el frío: por debajo de 5 °C aparece escarcha en los bordes, y el cielo y el sol palidecen.
+- En Ajustes, Clima puedes elegir de dónde sale el pronóstico: MET Norway, como hasta ahora, u Open-Meteo, que puede acercarse más en mañanas frías.
+
+Cambios
+- Las ventanas para añadir widgets, y para añadir apps a una carpeta, son ahora de cristal translúcido. Los widgets de Hwalux salen enseguida, mientras carga el resto.
+- El widget de calendario escribe el día con la misma letra que los demás textos.
+
+Correcciones
+- Con una llamada de fondo, como una videollamada en miniatura, podía salir la pantalla de bloqueo del teléfono en lugar del reloj de Hwalux.
+- Al desbloquear podía asomar un instante, en el borde de la pantalla, un trozo de un widget de la página siguiente.
+- En el widget de clima, un nombre de ciudad largo podía tocar el sol.
+
 ## 1.1.9
 
 **English**

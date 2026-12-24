@@ -26,6 +26,7 @@
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
 - Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».
+- Panel opcional a la izquierda de la primera página, con los widgets que elijas.
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
@@ -109,6 +110,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
 | Ver o activar un permiso | **Ajustes → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Barras del sistema**, con Shizuku (opcional) o una computadora |
+| Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Avisos** |
 | Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
 
