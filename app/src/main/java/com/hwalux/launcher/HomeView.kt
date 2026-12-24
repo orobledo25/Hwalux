@@ -1193,7 +1193,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun stepReturn(t: Float) {
         val w = width.toFloat(); val h = height.toFloat()
-        val p = Motion.spring(t, if (held) 0.56f else 0.5f, 0.84f)
+        // Casi sin rebote: el recorrido es tan largo que un 0,8 % de más dejaba el icono un 4 % más pequeño, y luego crecía.
+        val p = Motion.spring(t, if (held) 0.53f else 0.47f, 0.92f)
         homeScale = lerp(0.88f, 1f, p)
         returnProgress = min(p, 0.999f)
         if (!closing || w <= 0f || h <= 0f) return
