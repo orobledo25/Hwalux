@@ -399,8 +399,15 @@ class HomeSettingsActivity : Activity() {
         // Clima
         section(L("Clima", "Weather"))
         val credit = TextView(this)
-        fun credits() = Weather.credit(this) + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + "."
-        credit.text = credits()
+        // La licencia de Open-Meteo pide un enlace, no solo el nombre: los dos se pueden tocar.
+        fun credits(): CharSequence {
+            val t = android.text.SpannableString(Weather.credit(this) + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + ".")
+            fun link(what: String, url: String) { val i = t.indexOf(what); if (i >= 0) t.setSpan(android.text.style.URLSpan(url), i, i + what.length, 0) }
+            if (Weather.open(this)) { link("Open-Meteo.com", "https://open-meteo.com/"); link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/") }
+            return t
+        }
+        credit.text = credits(); credit.setLinkTextColor(ui.accentText)
+        credit.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         // En automático muestra la zona detectada y al tocarla se vuelve a ubicar; si no, la ciudad elegida.
         val place = ui.row(L("Zona", "Area"), " ", null, { if (Weather.manual(this)) askCity() else locateAgain() })
         val texts = place.getChildAt(0) as LinearLayout

@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  */
 object Weather {
     const val FILE = "hwalux_weather"
-    fun credit(ctx: Context) = if (open(ctx)) L("Datos del tiempo: Open-Meteo.com (CC BY 4.0)", "Weather data: Open-Meteo.com (CC BY 4.0)")
+    fun credit(ctx: Context) = if (open(ctx)) L("Datos del tiempo: Open-Meteo.com (CC BY 4.0), con las temperaturas redondeadas", "Weather data by Open-Meteo.com (CC BY 4.0), temperatures rounded")
         else L("Datos del tiempo: MET Norway (CC BY 4.0)", "Weather data: MET Norway (CC BY 4.0)")
 
     /** De dónde sale el pronóstico: MET Norway, o [OpenMeteo] si la persona lo elige. */
