@@ -792,14 +792,16 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
                         c.drawText(row.letter, 20f * d, y + headerH * 0.7f, header)
                     } else for (ci in row.apps.indices) {
                         val a = row.apps[ci]
-                        if (a in hiddenApps || a.key == launching?.key && (tapRow < 0 || tapRow == ri)) continue
+                        if (a in hiddenApps) continue
+                        // Solo se esconde el icono, que es el que viaja: con el nombre también, este volvía tarde, cuando la ventana ya estaba quieta.
+                        val gone = a.key == launching?.key && (tapRow < 0 || tapRow == ri)
                         cellRect(ri, ci, y, r)
-                        if (a === pressed) {
+                        if (a === pressed && !gone) {
                             press.color = if (dark) 0x22FFFFFF else 0x18000000
                             val pr = RectF(r); pr.inset(-8f * d, -6f * d); pr.bottom += 20f * d
                             c.drawRoundRect(pr, 16f * d, 16f * d, press)
                         }
-                        c.drawBitmap(a.icon, null, r, bmp)
+                        if (!gone) c.drawBitmap(a.icon, null, r, bmp)
                         val t = short.getOrPut(a.label) { TextUtils.ellipsize(a.label, label, cw - 8f * d, TextUtils.TruncateAt.END) }
                         c.drawText(t, 0, t.length, r.centerX(), r.bottom + 17f * d, label)
                     }
