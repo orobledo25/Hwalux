@@ -14,6 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -186,8 +187,10 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         shader.setFloatUniform("iTime", time)
         color("iTop", top); color("iLow", low)
         val side = min(w, h)
-        shader.setFloatUniform("iOrb", if (wide(w, h)) w * 0.425f else w - side * 0.23f, side * 0.23f, side)
-        shader.setFloatUniform("iSun", ((sun + 3f) / 5f).coerceIn(0f, 1f) * open)
+        val sunny = ((sun + 3f) / 5f).coerceIn(0f, 1f) * open
+        val orbX = if (wide(w, h)) w * 0.425f else w - side * 0.23f
+        shader.setFloatUniform("iOrb", orbX, seat(w, h, orbX, side, sunny > 0f || sun < -2f && open > 0f), side)
+        shader.setFloatUniform("iSun", sunny)
         color("iWarm", mix(mix(0xFFFFCF45.toInt(), 0xFFFFF0C4.toInt(), cold * 0.75f), 0xFFFFB066.toInt(), dusk))
         shader.setFloatUniform("iCold", cold * open)
         shader.setFloatUniform("iMoon", if (sun < -2f) (1f - day) * open else 0f)
@@ -204,11 +207,37 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
 
     private fun wide(w: Float, h: Float) = w > h * 1.35f
 
-    /** Escribe [s]; si no cabe en [room], con la letra algo menor. */
+    /** Hasta dónde puede llegar el nombre del sitio. */
+    private var nameRoom = 0f
+    /**
+     * A qué altura van el sol o la luna. Arriba, en su esquina; si el nombre del sitio es largo y llegaría hasta ellos, bajan al hueco
+     * que queda junto a los grados. Y si tampoco caben ahí (muchos grados bajo cero), se quedan arriba y es el nombre el que se encoge.
+     */
+    private fun seat(w: Float, h: Float, orbX: Float, side: Float, seen: Boolean): Float {
+        val wide = wide(w, h); val u = scaleOf(w, h); val x = 18f * u
+        val top = side * 0.23f
+        nameRoom = if (wide) w * 0.5f - x else w - 2f * x
+        if (!seen) return top
+        val edge = orbX - side * 0.1f - 5f * u
+        title.textSize = 15f * u
+        if (x + min(title.measureText(place), nameRoom) <= edge) return top
+        big.textSize = (if (wide) 46f else 50f) * u
+        val temp = data?.let { Weather.degrees(it.now.tempC) } ?: "--°"
+        if (x - 2f * u + big.measureText(temp) <= edge) return (if (wide) 59f else 63f) * u
+        nameRoom = edge - x
+        return top
+    }
+    private fun scaleOf(w: Float, h: Float) = d * (if (wide(w, h)) min(h / (150f * d), w / (318f * d)) else min(w, h) / (150f * d))
+
+    /** Escribe [s]; si no cabe en [room], con la letra algo menor, y si ni así, recortado. */
     private fun put(c: Canvas, p: Paint, s: String, x: Float, y: Float, room: Float) {
         val was = p.textSize; val need = p.measureText(s)
-        if (need > room && need > 0f) p.textSize = was * (room / need)
-        c.drawText(s, x, y, p); p.textSize = was
+        var t = s
+        if (need > room && need > 0f) {
+            p.textSize = was * max(room / need, SMALLEST)
+            if (p.measureText(s) > room + 0.5f) t = s.take(p.breakText(s, true, room - p.measureText("…"), null)).trimEnd() + "…"
+        }
+        c.drawText(t, x, y, p); p.textSize = was
     }
 
     private fun write(c: Canvas, w: Float, h: Float) {
@@ -222,7 +251,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val temp = if (o == null) "--°" else Weather.degrees(o.now.tempC)
         val state = if (o == null) note else Weather.describe(o.now.symbol)
         if (!wide) {
-            put(c, title, place, x, 31f * u, w - 2f * x)
+            put(c, title, place, x, 31f * u, nameRoom)
             big.textSize = 50f * u
             c.drawText(temp, x - 2f * u, 80f * u, big)
             // Abajo del todo, para que en uno más alto quede cielo a la vista.
@@ -232,7 +261,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
             return
         }
         val half = w * 0.5f
-        put(c, title, place, x, 31f * u, half - x)
+        put(c, title, place, x, 31f * u, nameRoom)
         big.textSize = 46f * u
         c.drawText(temp, x - 2f * u, 75f * u, big)
         title.textAlign = Paint.Align.RIGHT; body.textAlign = Paint.Align.RIGHT
@@ -258,6 +287,8 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
     private companion object {
         /** Lo que se mueve cada vez, y cuánto tarda en volver a hacerlo. */
         const val MOVE_S = 7f
+        /** Lo más que se encoge una letra para que quepa. */
+        const val SMALLEST = 0.74f
         const val AGAIN_MS = 45_000L
         /** Los grados en que empieza a notarse el frío y en los que ya no va a más. */
         const val MILD = 5f
