@@ -121,8 +121,7 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
         title.text = "Widgets"; title.textSize = 30f
         title.typeface = Typeface.create(Typeface.DEFAULT, 700, false)
         title.setPadding(px(22f), px(14f), px(22f), px(10f))
-        empty.text = L("Aquí van los widgets que tú elijas. Añade el primero y desliza a la derecha en la primera página para verlo.",
-            "The widgets you choose go here. Add the first one, then swipe right on the first page to see it.")
+        empty.text = L("Aquí van los widgets que tú elijas, aparte de los del escritorio.", "The widgets you choose go here, separate from the home screen ones.")
         empty.textSize = 16f; empty.setPadding(px(22f), px(4f), px(22f), px(10f)); empty.setLineSpacing(0f, 1.12f)
         buttons.gravity = Gravity.CENTER
         buttons.setPadding(0, px(18f), 0, px(26f))
