@@ -961,6 +961,7 @@ class RecentsGesture : AccessibilityService() {
                     val b = try { Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace) } catch (_: Throwable) { null }
                     r.hardwareBuffer.close()
                     if (b != null) keepLast(who, b)
+                    if (b != null && me == gesture && stage?.swipe == null) liftIcons(b, me)
                     if (me != gesture || stage == null) return
                     shot = b; shotReady = true
                     if (stage?.swipe != null) slideShot() else if (waitingCard) cardNow() else if (waiting != null) leaveNow() else if (going && !refused) lead()
@@ -1122,6 +1123,8 @@ class RecentsGesture : AccessibilityService() {
 
         /** La barra de estado del escritorio, y desde cuándo está él debajo y basta con dejar ver la de verdad (0, aún no). */
         var homeBar: Bitmap? = null
+        /** Desde cuándo aparece, si llegó con la ventana ya en el dedo. */
+        var barAt = 0L
         var trueBar = 0L
         private val shape = android.graphics.RectF()
         /**
@@ -1138,7 +1141,9 @@ class RecentsGesture : AccessibilityService() {
             val b = homeBar
             if (b != null) {
                 strip.set(0, 0, b.width, min(h * b.width / max(width, 1), b.height))
-                barPaint.alpha = (255 * rest).toInt(); c.drawBitmap(b, strip, onto, barPaint)
+                val came = if (barAt == 0L) 1f else ((SystemClock.uptimeMillis() - barAt) / ICONS_MS).coerceIn(0f, 1f)
+                barPaint.alpha = (255 * rest * came).toInt(); c.drawBitmap(b, strip, onto, barPaint)
+                if (came < 1f) postInvalidateOnAnimation()
             }
             if (trueBar != 0L) { erase.alpha = (255 * rest * ((SystemClock.uptimeMillis() - trueBar) / ICONS_MS).coerceIn(0f, 1f)).toInt(); c.drawRect(onto, erase) }
             c.restore()
@@ -1331,7 +1336,61 @@ class RecentsGesture : AccessibilityService() {
         }.start()
     }
     /** De vuelta al escritorio, su barra de estado se ve quieta desde el principio, y no al irse el escenario. */
-    private fun steadyBar(s: Stage) { s.trueBar = 0L; s.homeBar = barKept?.takeIf { barLook == lookNow(HomeActivity.current) } }
+    private fun steadyBar(s: Stage) {
+        s.trueBar = 0L; s.barAt = 0L
+        s.homeBar = barKept?.takeIf { barLook == lookNow(HomeActivity.current) } ?: lifted?.takeIf { liftedIn == gesture }
+    }
+
+    /** La hora y la batería de la app, sin su fondo, y de qué gesto son. */
+    private var lifted: Bitmap? = null
+    private var liftedIn = -1
+    /**
+     * Tras más de un minuto en una app ya no sirve la barra guardada del escritorio, y con la ventana en el dedo no había hora ni batería. Se
+     * sacan de la propia imagen de la app, que las tiene en el mismo sitio, con el color que llevan en el escritorio. Solo si detrás hay un
+     * color liso: sobre una foto saldrían manchas.
+     */
+    private fun liftIcons(b: Bitmap, me: Int) {
+        lifted = null
+        val home = HomeActivity.current ?: return
+        val h = min(home.barHeight, b.height); val ink = if (home.lightIcons) 255 else 0
+        if (h < 8 || barKept != null && barLook == lookNow(home)) return
+        homeAsk.execute {
+            val out = try { if (barHidden) null else inkOnly(b, h, ink) } catch (_: Throwable) { null } ?: return@execute
+            main.post {
+                if (me != gesture) return@post
+                lifted = out; liftedIn = me
+                val s = stage ?: return@post
+                if (leading && s.homeBar == null) { s.homeBar = out; s.barAt = SystemClock.uptimeMillis(); s.invalidate() }
+            }
+        }
+    }
+
+    private fun inkOnly(b: Bitmap, h: Int, ink: Int): Bitmap? {
+        val soft = b.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        val w = soft.width; val px = IntArray(w * h)
+        soft.getPixels(px, 0, w, 0, 0, w, h); soft.recycle()
+        fun far(a: Int, r: Int, g: Int, bl: Int) = maxOf(abs((a shr 16 and 255) - r), abs((a shr 8 and 255) - g), abs((a and 255) - bl))
+        // El fondo de cada fila, visto en los bordes, donde no hay iconos.
+        val back = IntArray(h) { px[it * w + 3] }
+        var odd = 0; var seen = 0
+        for (y in intArrayOf(2, h - 3)) { val k = back[y]; var x = 0; while (x < w) { seen++; if (far(px[y * w + x], k shr 16 and 255, k shr 8 and 255, k and 255) > 14) odd++; x += 7 } }
+        if (odd * 50 > seen) return null
+        var most = 0
+        for (y in 0 until h) { val k = back[y]; val r = k shr 16 and 255; val g = k shr 8 and 255; val u = k and 255; for (x in 0 until w) most = max(most, far(px[y * w + x], r, g, u)) }
+        if (most < 60) return null
+        for (y in 0 until h) {
+            val k = back[y]; val r = k shr 16 and 255; val g = k shr 8 and 255; val u = k and 255
+            for (x in 0 until w) {
+                val p = px[y * w + x]; val d = far(p, r, g, u)
+                if (d < 10) { px[y * w + x] = 0; continue }
+                val pr = p shr 16 and 255; val pg = p shr 8 and 255; val pb = p and 255
+                val vivid = maxOf(pr, pg, pb) - minOf(pr, pg, pb) > 70
+                val a = if (vivid) min(255, d * 2) else min(255, d * 255 / most)
+                px[y * w + x] = if (vivid) a shl 24 or (p and 0xFFFFFF) else a shl 24 or (ink shl 16) or (ink shl 8) or ink
+            }
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
     private fun lookNow(home: HomeActivity?) = "${System.currentTimeMillis() / 60000L} ${home?.barLook()}"
 
     /** La barra de estado tal como se ve ahora, para seguir enseñándola: el escenario va por encima de ella. Solo en memoria y mientras dura. */
@@ -1409,7 +1468,7 @@ class RecentsGesture : AccessibilityService() {
         stage = null
         fade?.cancel()
         s.forgetDesk()
-        s.source = null; s.swipe = null; s.rest = 1f; s.solid = false; s.cover = null; s.first = null; s.bar = null; s.homeBar = null; s.trueBar = 0L; s.roll(false)
+        s.source = null; s.swipe = null; s.rest = 1f; s.solid = false; s.cover = null; s.first = null; s.bar = null; s.homeBar = null; s.trueBar = 0L; lifted = null; s.roll(false)
         dropIdle.run()
         idle = s; s.postDelayed(dropIdle, IDLE_MS)
     }

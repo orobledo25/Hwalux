@@ -415,6 +415,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     val heldPicture: android.graphics.Bitmap? get() = home.heldPicture
     val picAlpha: Float get() = home.picAlpha
     val bare: Boolean get() = home.bare
+    /** La hora y la batería van en blanco sobre el fondo. */
+    var lightIcons = true
+        private set
     val barHeight: Int get() = home.insetTop
     /** Lo que hay detrás de la barra de estado: si cambia, una imagen suya ya no vale. */
     fun barLook() = "${drawer.isOpen} ${home.behindBar()}"
@@ -528,6 +531,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private fun applySystemBars() {
         val ink = home.darkInk
         if (drawer.dark == ink) drawer.dark = !ink
+        lightIcons = !ink
         SystemBars.apply(this, home.dark, !ink)
         // La barra de abajo no se ve en el escritorio, solo dentro de las apps. El sitio que ocupa se sigue respetando.
         val hide = RecentsGesture.leads(this) && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("nav_hide_home", true)
