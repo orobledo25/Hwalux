@@ -1,16 +1,40 @@
 # Changelog
 
-## Unreleased
+## 1.1.8
 
-- Closing an app keeps its picture inside the window for longer and fades it into the icon gradually; the icon no longer shows a seam while it is stretched.
-- Opening an app you left a moment ago with the gesture grows its last picture instead of a plain color.
-- The status bar stays still while the app window shrinks towards its icon.
-- Recents asked for just as a fast swipe goes home no longer stay in front.
+**English**
+
+New
+- Badges keep counting messages, email and missed calls you cleared from the panel without opening the app, until you open it. You can turn this off in Settings, Notifications.
+- Permissions page in Settings: what each feature uses, whether it is on, and a direct way to turn it on.
 - Optional Shizuku support: one tap gives Hwalux the permission to hide status bar icons, without a computer. It is used for nothing else, and Hwalux works the same without it.
-- New Permissions page: what each feature uses, whether it is on, and a direct way to turn it on.
-- Options that lack a permission now say so and open the place where it is given.
-- Settings are regrouped, with their own pages for gestures and system bars. Resetting the settings now asks first.
-- Badges keep counting messages, email and missed calls you cleared from the panel until you open the app. It can be turned off in Settings, Notifications.
+
+Changes
+- Closing an app: it stays visible inside the shrinking window for longer and blends gradually into its icon, with no visible seam.
+- Opening an app you left with the gesture less than 10 minutes ago grows its last picture instead of a plain color.
+- The clock and battery stay still at the top while the app window shrinks.
+- Settings are easier to find: they are regrouped, with their own pages for gestures and system bars. Resetting them now asks first.
+
+Fixes
+- Options that lack a permission now say so and take you to the place where it is given.
+- Recent apps could stay in front after a very fast swipe to the home screen.
+
+**Español**
+
+Nuevo
+- Los globos siguen contando los mensajes, el correo y las llamadas perdidas que limpiaste del panel sin abrir la app, hasta que la abras. Se puede apagar en Ajustes, Avisos.
+- Página Permisos en Ajustes: para qué se usa cada uno, si está activo y cómo activarlo directamente.
+- Shizuku, opcional: con un toque da a Hwalux el permiso para ocultar iconos de la barra de estado, sin computadora. No se usa para nada más, y Hwalux funciona igual sin él.
+
+Cambios
+- Al cerrar una app, sigue visible más tiempo dentro de la ventana que se encoge y se funde poco a poco con su icono, sin costura.
+- Al abrir una app de la que saliste con el gesto hace menos de 10 minutos, crece su última imagen en vez de un color liso.
+- La hora y la batería se quedan quietas arriba mientras la ventana se encoge.
+- Los ajustes se encuentran mejor: están reagrupados, con páginas propias para los gestos y las barras del sistema. Restablecerlos ahora pregunta antes.
+
+Correcciones
+- Las opciones a las que les falta un permiso ahora lo dicen y te llevan a donde se da.
+- Las recientes podían quedarse delante tras un gesto muy rápido hacia el escritorio.
 
 ## 1.1.7
 
