@@ -22,6 +22,8 @@ Fixes
 - During a call in the background, such as a video call in a small window, the phone's own lock screen could show instead of the Hwalux clock.
 - When unlocking, a piece of a widget from the next page could show for a moment at the edge of the screen.
 - In the weather widget, a long city name could run into the sun.
+- Apps that show another app's screen, such as Gemini, could close toward the other app's icon. They now return to the one you opened.
+- Uninstall no longer shows for system apps, such as Settings, that cannot be removed.
 
 **Español**
 
@@ -43,6 +45,8 @@ Correcciones
 - Con una llamada de fondo, como una videollamada en miniatura, podía salir la pantalla de bloqueo del teléfono en lugar del reloj de Hwalux.
 - Al desbloquear podía asomar un instante, en el borde de la pantalla, un trozo de un widget de la página siguiente.
 - En el widget de clima, un nombre de ciudad largo podía tocar el sol.
+- Las apps que enseñan la pantalla de otra, como Gemini, podían cerrarse hacia el icono de esa otra. Ahora vuelven al que abriste.
+- «Desinstalar» ya no sale en apps del sistema, como Ajustes, que no se pueden quitar.
 
 ## 1.1.9
 

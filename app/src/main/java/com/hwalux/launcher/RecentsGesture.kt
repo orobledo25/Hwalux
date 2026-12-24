@@ -173,6 +173,7 @@ class RecentsGesture : AccessibilityService() {
         if (cls != HomeActivity::class.java.name) { landedAt = SystemClock.uptimeMillis(); if (solid) leaveSolid() }
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
         if (pkg == EMUI_LAUNCHER) {
+            Relay.away()
             // Pedidas por un gesto que ya se cerró: cuentan como abiertas de la forma normal.
             if (early && stage == null) { early = false; behind = false; dropped = false; homeward = false; regret = false }
             if (cls.endsWith("RecentsActivity") && homeLeaving) homeArrived()
@@ -182,9 +183,9 @@ class RecentsGesture : AccessibilityService() {
             else { stepDown(); HomeActivity.current?.leaveIfReplaced() }
             return
         }
-        if (pkg == packageName && cls == HomeActivity::class.java.name) { stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
+        if (pkg == packageName && cls == HomeActivity::class.java.name) { Relay.away(); stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
         if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
-        front = pkg
+        front = pkg; Relay.screen(pkg, cls)
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)

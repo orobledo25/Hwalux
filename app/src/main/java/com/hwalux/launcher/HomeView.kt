@@ -483,6 +483,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         launchIcon = app.icon
         readIconColors(app.icon)
         launchApp = app; launchPkg = app.component.packageName; launchFade = false; launchWidget = -1
+        Relay.opened(app.component)
         fromWidget.remove(app.component.packageName) // ahora se abrió desde su icono
         grow = last; bare = false
         open(onOpen, soft)
@@ -529,7 +530,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Como [playLaunch], desde el widget [id]; [pkg], la app que se espera. */
     fun playWidget(id: Int, pkg: String?, bgColor: Int, soft: Boolean, onOpen: Runnable) {
-        settleStack(id)
+        settleStack(id); Relay.opened(null)
         launchApp = null; launchIcon = null; launchPkg = pkg; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id; grow = null
         if (pkg != null) fromWidget[pkg] = id
@@ -540,7 +541,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Una app ya nos tapa y la abrió el widget [id] por su cuenta: al cerrarse volverá a él. */
     fun openedFrom(id: Int, bgColor: Int) {
-        settleStack(id)
+        settleStack(id); Relay.opened(null)
         launchApp = null; launchIcon = null; launchPkg = null; launchColor = bgColor; iconTop = bgColor; iconBottom = bgColor; launchFade = false
         launchWidget = id
         if (!placeWidget()) { launchWidget = -1; return }
@@ -899,9 +900,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * Se vuelve de una app que no se abrió desde aquí (un aviso, un enlace): su ventana, llena, para recogerla en su icono.
      * False si no tiene icono en el escritorio ni en el cajón.
      */
-    fun adopt(pkg: String, apps: List<AppInfo>): Boolean {
+    fun adopt(seen: String, apps: List<AppInfo>): Boolean {
         if (windowShown || held) return false
-        val app = apps.firstOrNull { it.component.packageName == pkg } ?: return false
+        val app = ownerOf(seen, apps) ?: return false; val pkg = app.component.packageName
         launchAnim?.cancel(); closeAnim?.cancel(); endRise(); stopWave()
         closing = false; returnProgress = 1f; forgetShot(); apart = false
         launchWidget = -1; launchPkg = pkg; launchApp = app; launchIcon = app.icon
@@ -915,12 +916,19 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         return true
     }
 
+    /** La app a cuyo icono vuelve una pantalla de [pkg]: la que la abrió, si le hizo el relevo, o la suya. */
+    private fun ownerOf(pkg: String?, apps: List<AppInfo>): AppInfo? {
+        val icon = Relay.of(pkg)
+        return (if (icon == null) null else apps.firstOrNull { it.component == icon }) ?: apps.firstOrNull { it.component.packageName == pkg }
+    }
+
     /**
-     * El dedo sube desde la barra con la app de [pkg] delante: desde ahora su ventana la lleva él.
+     * El dedo sube desde la barra con la app de [seen] delante: desde ahora su ventana la lleva él.
      * Si se abrió desde aquí volverá al mismo icono; si no, al que esté a la vista.
      */
-    fun hold(pkg: String?, picture: android.graphics.Bitmap, bare: Boolean, apps: List<AppInfo>) {
+    fun hold(seen: String?, picture: android.graphics.Bitmap, bare: Boolean, apps: List<AppInfo>) {
         this.bare = bare; grow = null
+        val app = ownerOf(seen, apps); val pkg = app?.component?.packageName ?: seen
         launchAnim?.cancel(); closeAnim?.cancel()
         // Desbloquear abriendo un aviso deja a medias la entrada del escritorio (todo esperando lejos):
         // la ventana aterrizaría en su icono y este aún subiría desde abajo.
@@ -931,7 +939,6 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         hadWindow = launchProgress >= 0f && (launchPkg == pkg || launchPkg == null && launchWidget >= 0) &&
             (launchWidget < 0 || placeWidget()) && (launchIn != IN_FOLDER || openFolder != null)
         if (!hadWindow) {
-            val app = apps.firstOrNull { it.component.packageName == pkg }
             launchWidget = -1; launchPkg = pkg
             launchApp = app; launchIcon = app?.icon
             launchColor = if (app != null) averageColor(app.icon) else Color.DKGRAY

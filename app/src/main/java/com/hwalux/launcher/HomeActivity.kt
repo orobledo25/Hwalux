@@ -1239,7 +1239,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (!pin) list.add(tile(5, L("Información", "Info"), G_INFO))
         if (m.isInDock(app)) list.add(tile(1, L("Quitar dock", "Off dock"), G_DOCK)) else list.add(tile(2, L("Al dock", "To dock"), G_DOCK))
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
-        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
+        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
         if (!pin && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
         val sc = if (pin) emptyList() else shortcutsOf(app)
@@ -1377,8 +1377,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         opts.add(if (onDesk) L("Ya está en el escritorio", "Already on the home screen") else L("Añadir al escritorio", "Add to home screen"))
         if (Edition.huawei) { opts.add(L("Ventana flotante", "Floating window")); opts.add(L("Pantalla dividida", "Split screen")) }
         opts.add(L("Información de la app", "App info"))
-        opts.add(L("Desinstalar", "Uninstall"))
-        GlassChoice.show(this, home.dark, app.label, opts, setOf(opts.size - 1)) { i ->
+        val out = removable(app); if (out) opts.add(L("Desinstalar", "Uninstall"))
+        GlassChoice.show(this, home.dark, app.label, opts, if (out) setOf(opts.size - 1) else emptySet()) { i ->
             when (if (i > 0 && !Edition.huawei) i + 2 else i) {
                 0 -> if (!onDesk) {
                     if (m.addToDesktop(app, home.currentPageIndex)) { toast(L("Añadida al escritorio", "Added to the home screen")); home.refresh() }
@@ -1642,6 +1642,26 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     // ---------------- Widgets ----------------
 
     private fun widgetsOf(app: AppInfo) = awm.getInstalledProvidersForPackage(app.component.packageName, android.os.Process.myUserHandle())
+    /**
+     * Si la app se puede desinstalar. Las del sistema no: Android solo enseñaría un aviso de que no se puede. Huawei trae además unas
+     * cuantas suyas que sí se quitan (la calculadora, la brújula); van como del sistema, pero con una marca propia.
+     */
+    private fun removable(app: AppInfo): Boolean = try {
+        val info = packageManager.getApplicationInfo(app.component.packageName, 0)
+        info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 || huaweiFlags(info) and HW_REMOVABLE != 0
+    } catch (_: Throwable) { true }
+    private fun huaweiFlags(info: android.content.pm.ApplicationInfo): Int {
+        val v = try { info.javaClass.getField("hwFlags").getInt(info) } catch (_: Throwable) {
+            try {
+                val ex = Class.forName("com.huawei.android.content.pm.ApplicationInfoEx")
+                ex.getMethod("getHwFlags").invoke(ex.getConstructor(info.javaClass).newInstance(info)) as Int
+            } catch (_: Throwable) { return 0 }
+        }
+        return v
+    }
+    /** Preinstalada que se puede quitar, de fábrica o ya actualizada. */
+    private val HW_REMOVABLE = 0x2000000 or 0x4000000
+
     private fun hasWidgets(app: AppInfo) = try { widgetsOf(app).isNotEmpty() } catch (_: Throwable) { false }
 
     /** El selector: con todos los widgets, o solo los de la app [from]. */
