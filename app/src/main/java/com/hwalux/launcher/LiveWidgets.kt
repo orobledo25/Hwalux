@@ -304,7 +304,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
     private val cell = android.graphics.RectF()
     private val flat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bolt = Path()
+    private val bolt = Path(); private val cap = Path()
     private fun text(weight: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
 
     private var now = Battery.Now(0, false, false, 0, -1L, 0f, 0f, "")
@@ -429,13 +429,16 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
 
     // Tres formas: la fila (2 × 1), la cuadrada y la ancha (4 × 2).
     private var row = false; private var wide = false; private var u = 1f
+    /** Esquinas de pila, no de cápsula. */
+    private val round: Float get() = cell.height() * 0.32f
     private fun size(w: Float, h: Float) {
         row = h < 105f * d; wide = !row && w > h * 1.35f
         u = (when { row -> min(h / (74f * d), w / (148f * d)); wide -> min(h / (150f * d), w / (318f * d)); else -> min(w, h) / (150f * d) }) * d
         when {
             row -> cell.set(w * 0.56f, h / 2f - 15f * u, w - 20f * u, h / 2f + 15f * u)
-            wide -> cell.set(18f * u, h - 54f * u, w - 23f * u, h - 18f * u)
-            else -> cell.set(17f * u, h - 62f * u, w - 22f * u, h - 34f * u)
+            // Con proporción de pila, dos o tres veces más larga que alta: antes, tan fina y con las puntas redondas, parecía una botella.
+            wide -> cell.set(18f * u, h - 68f * u, w * 0.46f, h - 18f * u)
+            else -> cell.set(17f * u, h - 71f * u, w - 24f * u, h - 30f * u)
         }
     }
 
@@ -470,7 +473,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         // En la pila pequeña, los brillos también lo son: si no, con poca carga solo se vería el brillo.
         shader.setFloatUniform("iDp", d * (cell.height() / (44f * d)).coerceIn(0.45f, 1f))
         shader.setFloatUniform("iInset", 3f * d)
-        shader.setFloatUniform("iCorner", cell.height() / 2f - 3f * d)
+        shader.setFloatUniform("iCorner", max(round - 3f * d, 2f * d))
         shader.setFloatUniform("iLevel", level)
         shader.setFloatUniform("iAngle", angle)
         shader.setFloatUniform("iWave", wave)
@@ -512,9 +515,11 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         paper.sheet(c, w, h)
         // La pila: el hueco y, a la derecha, el borne.
         flat.color = paper.well
-        c.drawRoundRect(cell, cell.height() / 2f, cell.height() / 2f, flat)
-        val nub = cell.height() * 0.17f
-        c.drawRoundRect(cell.right + 2f * u, cell.centerY() - nub, cell.right + 5f * u, cell.centerY() + nub, 1.5f * u, 1.5f * u, flat)
+        c.drawRoundRect(cell, round, round, flat)
+        // Plano por dentro y redondo por fuera.
+        val nub = cell.height() * 0.19f; val nr = 3f * u
+        cap.rewind(); cap.addRoundRect(cell.right + 2f * u, cell.centerY() - nub, cell.right + 6f * u, cell.centerY() + nub, floatArrayOf(u, u, nr, nr, nr, nr, u, u), Path.Direction.CW)
+        c.drawPath(cap, flat)
         val n = now.level.toString(); val x = (if (wide) 20f else 18f) * u
         boltPaint.color = if (paper.night) 0xFF4BE36A.toInt() else 0xFF0DA63C.toInt()
         val name = L("Batería", "Battery")
@@ -528,13 +533,13 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         when {
             row -> { number(h / 2f + 6f * u, 33f * u); put(c, tiny, brief().ifEmpty { name }, x, h / 2f + 23f * u, 11.5f * u, paper.sub, cell.left - x - 8f * u) }
             wide -> {
-                put(c, small, name, x, 32f * u, 14f * u, paper.sub)
-                number(82f * u, 54f * u)
-                facts(c, w * 0.53f, w - 20f * u)
+                put(c, small, name, x, 29f * u, 14f * u, paper.sub)
+                number(72f * u, 46f * u)
+                facts(c, w * 0.55f, w - 20f * u, h)
             }
             else -> {
-                put(c, small, name, x, 31f * u, 13.5f * u, paper.sub)
-                number(77f * u, 47f * u)
+                put(c, small, name, x, 28f * u, 13.5f * u, paper.sub)
+                number(69f * u, 42f * u)
                 put(c, tiny, now.text, x, h - 14f * u, 12.5f * u, paper.sub, w - 2f * x)
             }
         }
@@ -550,7 +555,7 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
     }
 
     /** Hasta tres datos, cada uno con su nombre a la izquierda y su valor a la derecha. */
-    private fun facts(c: Canvas, l: Float, r: Float) {
+    private fun facts(c: Canvas, l: Float, r: Float, h: Float) {
         val list = ArrayList<Pair<String, String>>()
         when {
             now.full -> list.add(L("Estado", "Status") to L("Completa", "Full"))
@@ -566,11 +571,12 @@ class BatteryView(ctx: Context) : LiveView(ctx) {
         if (now.temp > 0) list.add(L("Temperatura", "Temperature") to "${now.temp} °C")
         flat.color = paper.hair
         for ((i, f) in list.withIndex()) {
-            val y = (31f + i * 24f) * u
+            // Repartidos a media altura de la tarjeta, tengan una, dos o tres filas.
+            val y = h / 2f + (4.5f + (i - (list.size - 1) / 2f) * 34f) * u
             put(c, tiny, f.first, l, y, 12.5f * u, paper.sub)
             val used = tiny.measureText(f.first)
             put(c, small, f.second, r, y, 12.5f * u, paper.ink, r - l - used - 8f * u, Paint.Align.RIGHT)
-            if (i < list.size - 1) c.drawRect(l, y + 8f * u, r, y + 8f * u + max(1f, 0.5f * d), flat)
+            if (i < list.size - 1) c.drawRect(l, y + 12.5f * u, r, y + 12.5f * u + max(1f, 0.5f * d), flat)
         }
     }
     /** El rayo de «cargando», de [s] de alto. */

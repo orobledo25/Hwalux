@@ -9,10 +9,13 @@ New
 - The weather widget shows the cold: below 5 °C, frost grows on its edges and the sky and sun turn paler.
 - Pick where the forecast comes from in Settings, Weather: MET Norway, as before, or Open-Meteo, which can be closer on cold mornings.
 - Petrol, a tenth light palette: deep blue-green, for anyone who finds the others too bright in the light theme.
+- Four new glass wallpapers with light inside the glass: Sheets, Orbits, Ribbons and Dunes. They take the colors of your palette.
 
 Changes
 - The windows for adding widgets, and for adding apps to a folder, are now translucent glass. Hwalux's own widgets show at once, while the rest load.
 - The calendar widget writes the day in the same font as the rest of its text.
+- The battery widget draws a wider battery, with real battery proportions.
+- The Ribbed and Silk wallpapers are gone. If you had one, you get the light of your palette.
 
 Fixes
 - During a call in the background, such as a video call in a small window, the phone's own lock screen could show instead of the Hwalux clock.
@@ -26,10 +29,13 @@ Novedades
 - El widget de clima enseña el frío: por debajo de 5 °C aparece escarcha en los bordes, y el cielo y el sol palidecen.
 - En Ajustes, Clima puedes elegir de dónde sale el pronóstico: MET Norway, como hasta ahora, u Open-Meteo, que puede acercarse más en mañanas frías.
 - Petróleo, la décima paleta de luz: verde azulado profundo, para quien ve demasiado luminosas las demás en tema claro.
+- Cuatro fondos de cristal nuevos, con luces dentro del vidrio: Láminas, Órbitas, Cintas y Dunas. Toman los colores de tu paleta.
 
 Cambios
 - Las ventanas para añadir widgets, y para añadir apps a una carpeta, son ahora de cristal translúcido. Los widgets de Hwalux salen enseguida, mientras carga el resto.
 - El widget de calendario escribe el día con la misma letra que los demás textos.
+- El widget de batería dibuja una pila más ancha, con proporciones de batería de verdad.
+- Se retiran los fondos Acanalado y Seda. Si tenías uno, vuelves a la luz de tu paleta.
 
 Correcciones
 - Con una llamada de fondo, como una videollamada en miniatura, podía salir la pantalla de bloqueo del teléfono en lugar del reloj de Hwalux.
