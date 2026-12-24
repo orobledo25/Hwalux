@@ -681,6 +681,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     /** Con el cajón abierto la ventana crece y vuelve por encima de él: la dibuja el cajón. */
+    /**
+     * Se abre el cajón mientras una app aún vuelve al escritorio: su icono ya está en su sitio, detrás y desenfocado con lo demás, y la
+     * ventana se quita enseguida. Seguía dibujándose nítida hasta el final del muelle, flotando sobre el cajón.
+     */
+    private val yielding: Boolean get() = closing && launchIn != IN_DRAWER && drawerAmt > 0f
     private val launchOverDrawer: Boolean get() = (opening || closing) && launchIn == IN_DRAWER && drawerAmt > 0f
     fun drawLaunchOverDrawer(c: Canvas) {
         if (!launchOverDrawer || launchProgress < 0f || apart) return
@@ -1244,7 +1249,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val by = (launchScroll - scrollOf(launchIn)) * closeMove
         val r = RectF(closeRect); r.offset(by, 0f)
         // Sin icono al que volver, se va desvaneciendo mientras se encoge.
-        val all = if (closing && launchFade) ((0.92f - closeMove) / 0.47f).coerceIn(0f, 1f) else 1f
+        val all = (if (closing && launchFade) ((0.92f - closeMove) / 0.47f).coerceIn(0f, 1f) else 1f) * (if (yielding) (1f - drawerAmt / 0.2f).coerceIn(0f, 1f) else 1f)
         if (all <= 0f) return
         if (launchWidget >= 0) { drawWidgetWindow(c, r, all); return }
         c.save()
@@ -1666,12 +1671,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 v.scaleX *= s; v.scaleY *= s
             }
             v.pivotX = 0f; v.pivotY = 0f
-            v.alpha = if (w === drag) 0.9f else if (id == launchWidget) 0f else 1f // su contenido va en la ventana
+            v.alpha = if (w === drag) 0.9f else if (id == launchWidget && !yielding) 0f else 1f // su contenido va en la ventana
             v.rotationX = 0f; v.rotationY = 0f; v.rotation = 0f
             (v as? SafeWidgetView)?.shine = 0f
             ((v as? SafeWidgetView)?.live as? ClockView)?.look(dark, weather)
             if (r.right > 0f && r.left < width) (v as? SafeWidgetView)?.live?.feed(soft, r.left, r.top, tilt.x, tilt.y, radiusOf(w, tr), widgetSharp, widgetVeil)
-            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget) v.alpha = 0f }
+            if (w === stackSwipe && stackOffset != 0f) { poseStacked(v, role, r); if (id == launchWidget && !yielding) v.alpha = 0f }
         }
     }
 
@@ -2914,7 +2919,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var widgetChanged = false
 
     private fun sceneSignature(): Array<Any?> = arrayOf(
-        openFolder, folderTakes, hiddenApp, launchWidget, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
+        openFolder, folderTakes, hiddenApp, launchWidget, yielding, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
         width, height, insetTop, insetBottom, System.currentTimeMillis() / 60000L,
     )
 
@@ -3564,7 +3569,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     // Si la ventana se desvanece en otro sitio, el icono sigue en el suyo: oculto dejaba un hueco y salía de golpe al acabar.
     // Desde el cajón solo se mueve su icono de allí: el del escritorio, si lo hay, sigue en su sitio. Escondiéndolo, se veía irse y volver
     // en el fondo difuminado.
-    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && launchIn != IN_DRAWER && !(launchFade && (closing || held))) launchApp else null
+    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && launchIn != IN_DRAWER && !yielding && !(launchFade && (closing || held))) launchApp else null
 
     /** Opacidad del contenido del panel de carpeta (0..1); las miniaturas usan la inversa. */
     private val panelContent: Float get() {

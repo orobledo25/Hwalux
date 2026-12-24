@@ -1259,7 +1259,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     /** El escritorio se desenfoca y se aleja un poco detrás del cajón de cristal. */
-    override fun openDrawer() { if (model != null && drawerMode) drawer.open() }
+    override fun openDrawer() { if (model != null && drawerMode) drawer.open(home.drawerDown && !home.drawerUp) }
     override fun drawerProgress(p: Float) { home.drawerAmt = p.coerceIn(0f, 1f) }
 
     override fun drawerGlassMoved() = home.invalidate()
