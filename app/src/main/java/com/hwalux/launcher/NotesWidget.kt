@@ -64,7 +64,7 @@ class NotesView(ctx: Context) : LiveView(ctx) {
     private fun read() {
         notes = Notes.all(context)
         contentDescription = notes.firstOrNull()?.let { L("Notas: ${it.title}", "Notes: ${it.title}") } ?: L("Notas: toca para escribir", "Notes: tap to write")
-        page.discardDisplayList(); invalidate()
+        wroteW = 0; invalidate()
     }
     private val changed = Runnable { read() }
     private var listening = false
@@ -74,7 +74,7 @@ class NotesView(ctx: Context) : LiveView(ctx) {
         listening = isVisible; Notes.watch(changed, isVisible)
         if (isVisible) read()
     }
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); paper.dress(resources); page.discardDisplayList(); invalidate() }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); paper.dress(resources); wroteW = 0; invalidate() }
 
     /** Para el selector: las suyas o, si aún no hay, unas de ejemplo. */
     internal fun sample() { if (notes.isEmpty()) notes = Notes.sample() }

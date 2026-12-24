@@ -2897,6 +2897,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             lightTime = lightClock.step(saver || underWindow)
         }
         if (!reuse) tilt.advance()
+        if (widgetChanged || !sceneNode.hasDisplayList()) { widgetChanged = false; if (isBehind) sceneNodeStale = true }
         if (!reuse) { sceneKey = key; sceneNodeStale = true; recording = true; recordScene(w, h, lightTime); recording = false }
         stepCarry()
         for (v in widgetViews.values) (v as? SafeWidgetView)?.live?.let { it.follow = isBehind; it.quiet = saver || underWindow || covered }
@@ -2907,7 +2908,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Se está grabando el escritorio: los widgets que cambian ahora se dibujan a continuación, en este mismo cuadro. */
     private var recording = false
     /** Cada widget en vivo (el reloj, siempre) pedía además otro cuadro, vacío: en reposo y al inclinar se dibujaba todo el doble de veces. */
-    override fun onDescendantInvalidated(child: View, target: View) { if (!recording) super.onDescendantInvalidated(child, target) }
+    override fun onDescendantInvalidated(child: View, target: View) { if (!recording) { widgetChanged = true; super.onDescendantInvalidated(child, target) } }
+    /** Un widget cambió. Detrás del cajón o de una carpeta solo se dibujan al rehacer la copia del escritorio, y sin avisar tardaba hasta un minuto. */
+    private var widgetChanged = false
 
     private fun sceneSignature(): Array<Any?> = arrayOf(
         openFolder, folderTakes, hiddenApp, launchWidget, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
