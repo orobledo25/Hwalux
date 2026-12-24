@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Closing an app keeps its picture inside the window for longer and fades it into the icon gradually; the icon no longer shows a seam while it is stretched.
+- Opening an app you left a moment ago with the gesture grows its last picture instead of a plain color.
+- The status bar stays still while the app window shrinks towards its icon.
+- Recents asked for just as a fast swipe goes home no longer stay in front.
+
 ## 1.1.7
 
 **English**

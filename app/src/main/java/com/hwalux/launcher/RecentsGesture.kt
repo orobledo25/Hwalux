@@ -391,6 +391,7 @@ class RecentsGesture : AccessibilityService() {
 
     private fun visit(pkg: String, cls: String) {
         if (pkg == packageName) return
+        lasts[pkg]?.asLeft = false
         val all = entries.getOrPut(pkg) {
             try { packageManager.queryIntentActivities(launcher().setPackage(pkg), 0).map { ComponentName(pkg, it.activityInfo.name) } } catch (_: Throwable) { emptyList() }
         }
@@ -405,7 +406,10 @@ class RecentsGesture : AccessibilityService() {
      * Cómo estaban las últimas apps al salir de ellas: al cambiar de app se ve la de verdad, y no su icono. Solo en memoria, a dos
      * tercios de su tamaño, unas pocas y un rato.
      */
-    private class Last(val image: Bitmap, val at: Long)
+    private class Last(val image: Bitmap, val at: Long, val dark: Boolean) {
+        /** Así se dejó la app al volver al inicio con el gesto, y desde entonces no se ha vuelto a ella. */
+        var asLeft = false
+    }
     private val lasts = LinkedHashMap<String, Last>()
     private val forget = Runnable { forgetOld() }
     private fun forgetOld(all: Boolean = false) {
@@ -415,10 +419,23 @@ class RecentsGesture : AccessibilityService() {
     }
     private fun lastOf(pkg: String?) = lasts[pkg]?.takeIf { SystemClock.elapsedRealtime() - it.at < LAST_MS }?.image
 
+    /**
+     * Cómo se dejó la app que se va a abrir, para que crezca ella. Solo si se salió con el gesto hace poco y no se ha pasado por las
+     * recientes, donde pudo cerrarse: si no, se vería una pantalla y al llegar otra.
+     */
+    private fun leftAs(door: ComponentName): Bitmap? {
+        val l = lasts[door.packageName] ?: return null
+        val b = l.image; val m = resources.displayMetrics
+        if (!l.asLeft || l.dark != Prefs.isDark(this) || SystemClock.elapsedRealtime() - l.at > GROW_MS) return null
+        if (doors[door.packageName].let { it != null && it != door }) return null
+        return b.takeIf { !it.isRecycled && it.width < it.height && m.widthPixels < m.heightPixels }
+    }
+    private val GROW_MS = 10 * 60_000L
+
     private fun keepLast(pkg: String?, b: Bitmap) {
         // A medio abrirse aún no es ella.
         if (pkg == null || pkg !in trail || SystemClock.uptimeMillis() - frontAt < 450L) return
-        val one = Last(b, SystemClock.elapsedRealtime())
+        val one = Last(b, SystemClock.elapsedRealtime(), Prefs.isDark(this))
         lasts.remove(pkg); lasts[pkg] = one
         while (lasts.size > LASTS) lasts.remove(lasts.keys.first())
         main.removeCallbacks(forget); main.postDelayed(forget, LAST_MS)
@@ -427,7 +444,7 @@ class RecentsGesture : AccessibilityService() {
             if (lasts[pkg] === one) Thread {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val small = try { shrink(b) } catch (_: Throwable) { null }
-                main.post { if (lasts[pkg] === one) { if (small == null) lasts.remove(pkg) else lasts[pkg] = Last(small, one.at) } }
+                main.post { if (lasts[pkg] === one) { if (small == null) lasts.remove(pkg) else lasts[pkg] = Last(small, one.at, one.dark).also { it.asLeft = one.asLeft } } }
             }.start()
         }, 1200L)
     }
@@ -614,6 +631,7 @@ class RecentsGesture : AccessibilityService() {
     private var felt = false
     /** Desde cuándo va despacio; 0, si no. */
     private var slowAt = 0L
+    private var lastV = 0f; private var movAt = 0L
 
     /**
      * El dedo frena: las recientes se piden ya, sin esperar a que se pare, para que aparezcan mientras aún lleva la ventana. Pero frenar
@@ -624,15 +642,27 @@ class RecentsGesture : AccessibilityService() {
         if (downY - lastY < resources.displayMetrics.heightPixels * SLOW_FROM) return
         t.computeCurrentVelocity(1000)
         val v = hypot(t.xVelocity, t.yVelocity) / resources.displayMetrics.density; val now = SystemClock.uptimeMillis()
+        lastV = v
         when {
             v > SLOW_DP * 2f -> slowAt = 0L
             v > SLOW_DP -> Unit
-            slowAt == 0L -> { slowAt = now; if (homeTouch) rest.run() else askEarly() }
-            !resting && now - slowAt >= SLOW_MS -> rest.run()
+            slowAt == 0L -> { slowAt = now; if (homeTouch) calm() }
+            !resting && now - slowAt >= SLOW_MS -> calm()
+            // Un solo dato lento no basta: con un gesto rápido hacia el inicio se abrían las recientes por detrás.
+            !homeTouch && now - slowAt >= SLOW_SURE_MS -> askEarly()
         }
     }
 
+    /**
+     * El dedo no se mueve desde hace un momento. Si este hilo se atascó, puede tener movimientos en la cola sin leer: se les da un cuadro
+     * antes de creerlo.
+     */
     private val rest = Runnable {
+        val me = gesture; val x = restX; val y = restY
+        strip?.postDelayed({ if (me == gesture && going && tracker != null && restX == x && restY == y) calm() }, 20L)
+    }
+
+    private fun calm() {
         // Detenido a medio camino: se verán las recientes. Se nota en el dedo antes de soltar.
         if (going && downY - lastY > resources.displayMetrics.heightPixels * REST_MIN) {
             // Una sola vez por gesto: desde aquí, al soltar serán las recientes.
@@ -666,6 +696,7 @@ class RecentsGesture : AccessibilityService() {
     private fun askEarly() {
         if (early || !leading || HomeActivity.current == null) return
         early = true; behind = false; dropped = false; homeward = false; regret = false
+        android.util.Log.i("Hwalux", "recientes por adelantado: quieto=$resting lento=${if (slowAt == 0L) -1 else SystemClock.uptimeMillis() - slowAt} v=$lastV sube=${(downY - lastY).toInt()} dedo=${tracker != null} desdeMov=${SystemClock.uptimeMillis() - movAt}")
         earlyCentered = centered()
         // Una sola vez por gesto: pedirlas otra vez las cierra.
         performGlobalAction(GLOBAL_ACTION_RECENTS)
@@ -677,7 +708,8 @@ class RecentsGesture : AccessibilityService() {
         behind = true
         when {
             regret -> performGlobalAction(GLOBAL_ACTION_BACK)
-            homeward -> Unit
+            // Llegan con el inicio ya pedido: se vuelve a pedir, o se quedarían delante de él.
+            homeward -> goHomeSurely()
             // Con la ventana aún en el dedo no se enseñan: traen su propia tarjeta de la misma app y se veía dos veces.
             dropped -> { reveal(); landEarly() }
         }
@@ -767,6 +799,7 @@ class RecentsGesture : AccessibilityService() {
                     restX = lastX; restY = lastY; resting = false
                     v.removeCallbacks(rest); v.postDelayed(rest, REST_MS)
                 }
+                movAt = e.eventTime
                 lead()
                 watchSpeed()
             }
@@ -879,6 +912,7 @@ class RecentsGesture : AccessibilityService() {
     /** Ya están: el escritorio sigue alejándose y se desvanece, sin esperar a que el dedo suelte. */
     private fun homeArrived() {
         homeLeaving = false; recentsMade = true
+        lasts.values.forEach { it.asLeft = false }
         if (homeRegret) { homeRegret = false; goHome(); abort(); return }
         val held = tracker != null
         homeBehind = held
@@ -904,6 +938,10 @@ class RecentsGesture : AccessibilityService() {
     private fun capture(busy: Boolean = false) {
         shot = null; shotReady = false
         val me = ++gesture; val s = stage
+        // Un video o un juego a pantalla completa no tiene barra que quitar de su imagen. Se pregunta fuera del hilo que dibuja; la imagen tarda más.
+        val m = wm
+        barHidden = false
+        homeAsk.execute { try { if (!m.currentWindowMetrics.windowInsets.isVisible(android.view.WindowInsets.Type.statusBars()) && me == gesture) barHidden = true } catch (_: Throwable) { } }
         if (!busy || s == null) { shoot(me, 2); return }
         var asked = false
         val go = Runnable { if (!asked && me == gesture) { asked = true; shoot(me, 2) } }
@@ -911,6 +949,7 @@ class RecentsGesture : AccessibilityService() {
         s.invalidate()
         main.postDelayed(go, CLEAR_MAX_MS)
     }
+    @Volatile private var barHidden = false
     private val CLEAR_MS = 20L
     private val CLEAR_MAX_MS = 70L
 
@@ -940,6 +979,8 @@ class RecentsGesture : AccessibilityService() {
     private fun leaveNow() {
         val v = waiting ?: return
         waiting = null
+        // Ya se soltó hacia el inicio: pedir ahora las recientes por adelantado hacía que a veces llegaran después y se quedaran delante.
+        resting = false; slowAt = 0L
         lastX = downX; lastY = downY
         lead()
         val home = HomeActivity.current
@@ -974,9 +1015,10 @@ class RecentsGesture : AccessibilityService() {
             val b = shot
             if (!shotReady || b == null) return
             shot = null
-            s.source = home.holdApp(front, b) ?: return
+            s.source = home.holdApp(front, b, barHidden) ?: return
             leading = true
-            if (resting || slowAt != 0L) askEarly()
+            steadyBar(s)
+            if (resting) askEarly()
         }
         home.dragApp(lastX - downX, downY - lastY)
     }
@@ -1050,7 +1092,8 @@ class RecentsGesture : AccessibilityService() {
                 forgetDesk()
                 s.draw(c)
                 HomeActivity.current?.drawApart(c)
-                cover?.let { uncoverApp(c, it) }
+                val over = cover
+                if (over != null) uncoverApp(c, over) else HomeActivity.current?.let { drawBars(c, it) }
                 if (dry) drawDry(c)
                 first?.let { first = null; it() }
                 return
@@ -1074,6 +1117,38 @@ class RecentsGesture : AccessibilityService() {
                 }
             }
             HomeActivity.current?.drawApart(c)
+            HomeActivity.current?.let { drawBars(c, it) }
+        }
+
+        /** La barra de estado del escritorio, y desde cuándo está él debajo y basta con dejar ver la de verdad (0, aún no). */
+        var homeBar: Bitmap? = null
+        var trueBar = 0L
+        private val shape = android.graphics.RectF()
+        /**
+         * Volviendo de una app, la barra de estado no se mueve: fuera de la ventana es la del escritorio y dentro, la de la app, las dos
+         * en su sitio. Esta ventana va por encima de la de verdad, que desaparecía hasta el final.
+         */
+        private fun drawBars(c: Canvas, home: HomeActivity) {
+            val h = home.barHeight
+            if (h <= 0 || dry) return
+            val over = home.windowShape(shape) && shape.top < h && !shape.isEmpty
+            c.save()
+            if (over) { edge.rewind(); edge.addRoundRect(shape, home.windowRadius, home.windowRadius, android.graphics.Path.Direction.CW); c.clipOutPath(edge) }
+            onto.set(0f, 0f, width.toFloat(), h.toFloat())
+            val b = homeBar
+            if (b != null) {
+                strip.set(0, 0, b.width, min(h * b.width / max(width, 1), b.height))
+                barPaint.alpha = (255 * rest).toInt(); c.drawBitmap(b, strip, onto, barPaint)
+            }
+            if (trueBar != 0L) { erase.alpha = (255 * rest * ((SystemClock.uptimeMillis() - trueBar) / ICONS_MS).coerceIn(0f, 1f)).toInt(); c.drawRect(onto, erase) }
+            c.restore()
+            val p = home.heldPicture
+            if (over && p != null && !home.bare && home.picAlpha > 0f) {
+                c.save(); c.clipPath(edge)
+                strip.set(0, 0, p.width, h * p.width / max(width, 1))
+                barPaint.alpha = (255 * home.picAlpha).toInt(); c.drawBitmap(p, strip, onto, barPaint)
+                c.restore()
+            }
         }
 
         /** El escritorio, quieto, detrás de la ventana que lleva el dedo. */
@@ -1134,7 +1209,13 @@ class RecentsGesture : AccessibilityService() {
                 if (icons > 0f) { erase.alpha = (255 * min(icons, 1f)).toInt(); c.drawRect(0f, 0f, width.toFloat(), home.barHeight.toFloat(), erase) }
             }
             // Por la ventana que crece se ve la app de verdad.
-            if (a > 0f) { erase.alpha = (255 * a).toInt(); c.drawRoundRect(hole, home.windowRadius, home.windowRadius, erase) }
+            if (a > 0f) {
+                erase.alpha = (255 * a).toInt()
+                // Si crece la última imagen de la app, de la de verdad solo se deja ver su barra de estado hasta que se funden.
+                if (home.growing) { c.save(); c.clipRect(0f, 0f, width.toFloat(), home.barHeight.toFloat()) }
+                c.drawRoundRect(hole, home.windowRadius, home.windowRadius, erase)
+                if (home.growing) c.restore()
+            }
             // Lo de alrededor se funde con la app antes de que el borde llegue arriba; sin nada que enseñar, el escenario sobra.
             val gone = if (solid) 0f else home.windowGone()
             if (gone > 0f) { erase.alpha = (255 * gone).toInt(); c.drawPaint(erase) }
@@ -1203,6 +1284,7 @@ class RecentsGesture : AccessibilityService() {
         gesture++; handOver()
         covering = false; passing = true; solid = false; fade?.cancel(); s.alpha = 1f
         s.cover = null; s.first = null; s.bar = null; s.source = home.homeRoot
+        steadyBar(s)
         s.roll(true)
         // Por si el escritorio no llegara a salir.
         later(COVER_MAX_MS) { closeStage() }
@@ -1234,7 +1316,22 @@ class RecentsGesture : AccessibilityService() {
     private var barKept: Bitmap? = null
     private var barLook = ""
     private val barDrop = Runnable { barKept = null }
-    private val BAR_KEEP_MS = 15_000L
+    private val BAR_KEEP_MS = 60_000L
+    /** De la pantalla entera solo hace falta la franja de arriba: guardarla toda ocupaba 15 MB. */
+    private fun trimBar(b: Bitmap) {
+        val h = min((HomeActivity.current?.barHeight ?: return) + 8, b.height)
+        Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            val small = try {
+                val soft = b.copy(Bitmap.Config.ARGB_8888, false)
+                val cut = Bitmap.createBitmap(soft, 0, 0, soft.width, h); if (cut !== soft) soft.recycle()
+                cut.copy(Bitmap.Config.HARDWARE, false) ?: cut
+            } catch (_: Throwable) { null }
+            if (small != null) main.post { if (barKept === b) barKept = small }
+        }.start()
+    }
+    /** De vuelta al escritorio, su barra de estado se ve quieta desde el principio, y no al irse el escenario. */
+    private fun steadyBar(s: Stage) { s.trueBar = 0L; s.homeBar = barKept?.takeIf { barLook == lookNow(HomeActivity.current) } }
     private fun lookNow(home: HomeActivity?) = "${System.currentTimeMillis() / 60000L} ${home?.barLook()}"
 
     /** La barra de estado tal como se ve ahora, para seguir enseñándola: el escenario va por encima de ella. Solo en memoria y mientras dura. */
@@ -1250,6 +1347,7 @@ class RecentsGesture : AccessibilityService() {
                         s.bar = b; s.invalidate()
                         barKept = b; barLook = lookNow(HomeActivity.current)
                         main.removeCallbacks(barDrop); main.postDelayed(barDrop, BAR_KEEP_MS)
+                        if (b != null) main.postDelayed({ if (barKept === b) trimBar(b) }, 1200L)
                     }
                 }
                 override fun onFailure(code: Int) {
@@ -1311,7 +1409,7 @@ class RecentsGesture : AccessibilityService() {
         stage = null
         fade?.cancel()
         s.forgetDesk()
-        s.source = null; s.swipe = null; s.rest = 1f; s.solid = false; s.cover = null; s.first = null; s.bar = null; s.roll(false)
+        s.source = null; s.swipe = null; s.rest = 1f; s.solid = false; s.cover = null; s.first = null; s.bar = null; s.homeBar = null; s.trueBar = 0L; s.roll(false)
         dropIdle.run()
         idle = s; s.postDelayed(dropIdle, IDLE_MS)
     }
@@ -1359,6 +1457,7 @@ class RecentsGesture : AccessibilityService() {
     private fun leaveForRecents() {
         val s = stage ?: return
         val me = gesture
+        lasts.values.forEach { it.asLeft = false }
         // Primero se va el escritorio y queda la ventana, ya encima de su tarjeta; después, ella.
         HomeActivity.current?.setApart(true)
         fade?.cancel()
@@ -1393,6 +1492,7 @@ class RecentsGesture : AccessibilityService() {
 
     /** Al inicio desde una app, y si el sistema no llega a llevarnos (la cámara a medio cerrar), otra vez. */
     private fun goHomeSurely() {
+        lasts[front]?.asLeft = true
         if (!goHomeStill()) goHome()
         val from = front; val since = SystemClock.uptimeMillis()
         strip?.postDelayed({
@@ -1470,6 +1570,7 @@ class RecentsGesture : AccessibilityService() {
         private const val SLOW_DP = 340f
         private const val SLOW_FROM = 0.12f
         private const val SLOW_MS = 120L
+        private const val SLOW_SURE_MS = 32L
         /** Sobre una app, el impulso hacia arriba que basta para salir aunque el recorrido sea corto. */
         private const val FLICK_DP = 150f
         /** Desde el escritorio, el impulso hacia arriba que no va a las recientes; y lo que tarda el escritorio en irse. */
@@ -1524,6 +1625,9 @@ class RecentsGesture : AccessibilityService() {
 
         /** Prepara el escenario antes de que haga falta; false si ahora no se puede. */
         fun warm(home: HomeActivity): Boolean = instance?.warmStage(home) ?: false
+
+        /** Cómo se dejó esta app hace un momento, o null. */
+        fun leftAs(door: ComponentName): Bitmap? = instance?.leftAs(door)
 
         /** Abre una app con el escenario por encima; false si no se puede (sin el servicio, o con un gesto en marcha). */
         fun cover(home: HomeActivity, ready: Runnable, slides: Boolean = false): Boolean = instance?.coverOpen(home, ready, slides) ?: false
@@ -1581,10 +1685,11 @@ class RecentsGesture : AccessibilityService() {
             if (s.homeward) HomeActivity.current?.setApart(false)
             s.drawnAt = SystemClock.uptimeMillis(); s.leaveAt = 0L
             if (s.stage != null && s.tracker == null) s.passing = true
+            if (HomeActivity.current?.entered == true) s.stage?.let { if (it.trueBar == 0L) it.trueBar = s.drawnAt }
             s.stage?.postDelayed({ if (me == s.gesture) s.leaveHome(me) }, OVERLAP_MS)
         }
         /** El sistema ya no mueve el escritorio. */
-        fun homeEntered() { instance?.let { if (it.leaveAt != 0L) it.leaveHome(it.gesture) } }
+        fun homeEntered() { instance?.let { it.stage?.let { v -> if (v.trueBar == 0L) v.trueBar = SystemClock.uptimeMillis() }; if (it.leaveAt != 0L) it.leaveHome(it.gesture) } }
 
         /** Huawei: 1 con gestos, 0 con los tres botones. Si no se puede saber, se supone que hay gestos. */
         private const val NAV_KEY = "secure_gesture_navigation"

@@ -386,11 +386,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     /** Lo que se dibuja mientras el dedo lleva la app: el escritorio con su ventana encima; null si no se puede. */
     /** El icono de una app, como se ve en el escritorio. */
     fun iconOf(pkg: String, door: android.content.ComponentName?) = model?.allApps?.let { l -> l.firstOrNull { it.component == door } ?: l.firstOrNull { it.component.packageName == pkg } }?.icon
-    fun holdApp(pkg: String?, shot: android.graphics.Bitmap): View? {
+    fun holdApp(pkg: String?, shot: android.graphics.Bitmap, bare: Boolean): View? {
         val m = model ?: return null
         if (resumedNow || home.width == 0 || home.isMenuOpen) return null
         if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
-        home.hold(pkg, shot, m.allApps)
+        home.hold(pkg, shot, bare, m.allApps)
         if (drawer.isOpen) drawer.launching = home.windowApp
         setApart(true)
         return root
@@ -409,6 +409,12 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun windowHole(out: RectF) = home.windowHole(out)
     val windowRadius: Float get() = home.windowRadius
     fun windowGone() = home.windowGone()
+    fun windowShape(out: RectF) = home.windowShape(out)
+    /** La app crece con su última imagen, y no con un color. */
+    val growing: Boolean get() = home.growing
+    val heldPicture: android.graphics.Bitmap? get() = home.heldPicture
+    val picAlpha: Float get() = home.picAlpha
+    val bare: Boolean get() = home.bare
     val barHeight: Int get() = home.insetTop
     /** Lo que hay detrás de la barra de estado: si cambia, una imagen suya ya no vale. */
     fun barLook() = "${drawer.isOpen} ${home.behindBar()}"
@@ -1028,9 +1034,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             // se pide a mitad del crecimiento: mientras arranca, la animación termina.
             if (fromDrawer) { if (drawer.isFullyOpen) drawer.launching = app else drawer.close(false) }
             // Con el servicio encendido, el crecimiento se dibuja por encima de todo y la app se pide ya: carga mientras tanto.
+            val last = RecentsGesture.leftAs(app.component)
             val go = Runnable { startApp(app, bounds, false) }
             val early = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("open_early", true) && RecentsGesture.cover(this, go)
-            home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) Runnable { } else go)
+            home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) last else null, if (early) Runnable { } else go)
         }
     }
 
