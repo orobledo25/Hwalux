@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.ContextThemeWrapper
@@ -41,12 +42,28 @@ object GlassWindow {
         val w = dialog.window ?: return
         w.setBackgroundDrawable(Sheet(ui, cornerDp * ui.d, bottom))
         w.setDimAmount(dim)
-        val target = act.findViewById<View>(android.R.id.content) ?: return
+        val clear = blurBehind(dialog, act, blurDp * ui.d)
+        dialog.setOnDismissListener { clear() }
+    }
+
+    /**
+     * Hoja alta que se arrastra: el cristal lo lleva [root], que es lo que se mueve, y no la ventana. Es más clara que un diálogo,
+     * porque ocupa casi toda la pantalla, y un velo detrás mantiene los textos legibles sobre cualquier fondo. Lo de detrás tiene que
+     * estar quieto: así se desenfoca una vez y desplazar la lista no lo repite. Devuelve lo que hay que llamar al cerrarla.
+     */
+    fun tall(dialog: Dialog, root: View, act: Activity, ui: GlassUi): () -> Unit {
+        root.background = Sheet(ui, 30f * ui.d, true, true)
+        dialog.window?.let { it.setBackgroundDrawable(ColorDrawable(0)); it.setDimAmount(if (ui.dark) 0.30f else 0.12f) }
+        return blurBehind(dialog, act, 26f * ui.d)
+    }
+
+    private fun blurBehind(dialog: Dialog, act: Activity, px: Float): () -> Unit {
+        val target = act.findViewById<View>(android.R.id.content) ?: return {}
         val b = blurs.getOrPut(target) { Blur() }
         b.owner = dialog
-        fade(target, b, blurDp * ui.d, 240)
+        fade(target, b, px, 240)
         // Si ya se abrió otro diálogo encima, el desenfoque es suyo.
-        dialog.setOnDismissListener { if (b.owner === dialog) { b.owner = null; fade(target, b, 0f, 180) } }
+        return { if (b.owner === dialog) { b.owner = null; fade(target, b, 0f, 180) } }
     }
 
     private fun fade(target: View, b: Blur, to: Float, ms: Long) {
@@ -82,7 +99,7 @@ object GlassWindow {
     }
 
     /** Lámina de cristal: deja pasar el fondo y tiene el borde encendido arriba. */
-    private class Sheet(private val ui: GlassUi, private val r: Float, private val bottom: Boolean) : Drawable() {
+    private class Sheet(private val ui: GlassUi, private val r: Float, private val bottom: Boolean, private val clear: Boolean = false) : Drawable() {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f * ui.d }
         private val path = Path()
@@ -90,7 +107,9 @@ object GlassWindow {
 
         override fun onBoundsChange(b: Rect) {
             val top = b.top.toFloat(); val low = b.bottom.toFloat()
-            fill.shader = if (ui.dark) LinearGradient(0f, top, 0f, low, 0xB82A2E3C.toInt(), 0xC8161821.toInt(), Shader.TileMode.CLAMP)
+            fill.shader = if (clear) (if (ui.dark) LinearGradient(0f, top, 0f, low, 0x7A2A2E3C, 0x9E161821.toInt(), Shader.TileMode.CLAMP)
+                else LinearGradient(0f, top, 0f, low, 0xB8FFFFFF.toInt(), 0xA8F1F4FA.toInt(), Shader.TileMode.CLAMP))
+            else if (ui.dark) LinearGradient(0f, top, 0f, low, 0xB82A2E3C.toInt(), 0xC8161821.toInt(), Shader.TileMode.CLAMP)
             else LinearGradient(0f, top, 0f, low, 0xD6FFFFFF.toInt(), 0xC2F1F4FA.toInt(), Shader.TileMode.CLAMP)
             rim.shader = if (ui.dark) LinearGradient(0f, top, 0f, low, 0x80FFFFFF.toInt(), 0x1FFFFFFF, Shader.TileMode.CLAMP)
             else LinearGradient(0f, top, 0f, low, 0xFFFFFFFF.toInt(), 0x66FFFFFF, Shader.TileMode.CLAMP)

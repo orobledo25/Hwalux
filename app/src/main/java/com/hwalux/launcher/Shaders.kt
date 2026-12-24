@@ -85,14 +85,13 @@ half4 main(float2 fragCoord) {
 """
 
     /**
-     * Fondos de cristal quietos, en los colores de la paleta elegida: un horizonte de luz, cristal acanalado y seda. Se calculan una vez
+     * Fondos de cristal quietos, en los colores de la paleta elegida: un horizonte de luz y láminas de vidrio con el canto encendido. Se calculan una vez
      * y se guardan como imagen; en reposo no cuestan nada.
      */
     const val SCENE = """
 uniform float2 iResolution;
 uniform float iAspect; // ancho entre alto de lo que se ve
 uniform float iKind;
-uniform float iDark;
 uniform float iLevel;
 uniform float3 iBg;
 uniform float3 iC1;
@@ -105,20 +104,6 @@ float3 hash3(float2 p) {
     float3 q = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
     return fract((q.xxy + q.yzz) * q.zyx);
-}
-float3 spot(float3 col, float2 p, float2 c, float r, float3 tint, float k) {
-    float2 d = p - c;
-    return mix(col, tint, exp(-dot(d, d) / (r * r)) * k);
-}
-float3 grad(float2 p) {
-    float a = iAspect;
-    float3 col = iBg;
-    col = spot(col, p, float2(a * 0.22, 0.16), 0.36, iC1, 0.92);
-    col = spot(col, p, float2(a * 0.92, 0.38), 0.32, iC2, 0.90);
-    col = spot(col, p, float2(a * 0.30, 0.64), 0.34, iC3, 0.85);
-    col = spot(col, p, float2(a * 0.95, 0.86), 0.30, iC4, 0.88);
-    col = spot(col, p, float2(a * 0.08, 0.98), 0.28, iC5, 0.78);
-    return col;
 }
 // Un arco de luz visto a través de láminas de cristal, casi a oscuras.
 float3 horizon(float2 p) {
@@ -152,36 +137,87 @@ float3 horizon(float2 p) {
     col += mix(tone * 1.2, float3(1.0), 0.25) * edge * 0.75;
     return col;
 }
-float3 ribs(float2 p) {
-    float n = 11.0; float u = p.x / iAspect * n; float i = floor(u); float f = fract(u) - 0.5;
-    float bend = f * 2.0;
-    float2 q = float2((i + 0.5) / n * iAspect + bend * pow(abs(bend), 0.6) * 0.17, p.y + 0.02 * bend * bend);
-    float3 col = grad(q);
-    col = mix(col, clamp(col * 1.04, 0.0, 1.0), 0.5);
-    col *= 1.0 - smoothstep(0.30, 0.5, f) * mix(0.17, 0.42, iDark);
-    float a = (f + 0.36) / 0.055; float m = (f + 0.02) / 0.22;
-    col += exp(-a * a) * mix(0.24, 0.16, iDark) * (0.55 + 0.45 * sin(p.y * 2.3 + i * 0.13 + 0.6));
-    col += exp(-m * m) * mix(0.03, 0.03, iDark);
+// ---- Luces dentro del cristal: láminas oscuras, una sobre otra, con el canto encendido solo a trechos.
+float box(float2 p, float2 c, float2 b, float r) {
+    float2 q = abs(p - c) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float bell(float x, float w) { float v = x / w; return exp(-v * v); }
+float3 glow(float3 c) { float m = max(max(c.r, c.g), max(c.b, 0.001)); return mix(c / m, float3(1.0), 0.30); }
+// El vidrio es casi el mismo en todas: el color lo pone la luz.
+float3 glass(float lift) { return iBg * 0.70 + (iC1 + iC2) * (0.045 + 0.035 * lift) + 0.026 + 0.020 * lift; }
+// La lámina [d] < 0 tapa lo que tiene debajo y le da sombra; [k], cuánta luz lleva su canto en este punto.
+float3 sheet(float3 col, float d, float3 tone, float k, float lift) {
+    float3 lit = glow(tone); float out1 = max(d, 0.0);
+    // Donde el canto está apagado, sombra; donde está encendido, su luz cae también sobre la de abajo.
+    col *= 1.0 - 0.45 * exp(-out1 / 0.028) * (1.0 - 0.75 * min(k, 1.0));
+    col += lit * (exp(-out1 / 0.034) * 0.10 + exp(-out1 / 0.007) * 0.12) * k;
+    float3 body = glass(lift) + tone * 0.055;
+    body += lit * (exp(d / 0.075) * 0.17 + exp(d / 0.016) * 0.20) * k;
+    col = mix(col, body, smoothstep(0.0006, -0.0006, d));
+    col += mix(lit, float3(1.0), 0.60) * bell(d, 0.00105) * (0.07 + 0.95 * k);
     return col;
 }
-float3 silk(float2 p) {
-    float x = p.x / iAspect; float y = p.y;
-    float u = x * 0.75 + y * 1.15; float v = y * 0.9 - x * 0.8;
-    float w = 0.16 * sin(v * 3.1 + 0.6) + 0.09 * sin(v * 6.3 + u * 2.0 + 1.7) + 0.05 * sin(u * 5.0 + v * 3.0 + 0.4);
-    float s = (u + w) * 3.2 + 0.35 * sin(v * 2.2 + 1.0);
-    float k = fract(s); float i = floor(s);
-    float3 col = grad(float2(p.x + 0.10 * sin(s * 1.9 + i * 1.3), y + 0.16 * (k - 0.5) + 0.05 * sin(i * 2.1)));
-    float t = smoothstep(0.0, 0.9, k);
-    float3 lit = mix(col * (0.90 + 0.08 * iC1), clamp(col + (1.0 - col) * 0.30, 0.0, 1.0), t);
-    col = mix(lit, col * (0.42 + 0.95 * t), iDark);
-    float hi = mix(0.20, 0.22, iDark); float a = (k - 0.91) / 0.028; float m = (k - 0.62) / 0.16;
-    return col + exp(-a * a) * hi + exp(-m * m) * hi * 0.22;
+float power() { return 0.45 + 0.55 * iLevel; }
+float3 base(float2 p) { return glass(0.0) * 0.80; }
+
+// Láminas: hojas de esquinas muy redondas que entran por un lado y por el otro.
+float3 sheets(float2 p) {
+    float a = iAspect; float3 col = base(p); float g = power();
+    col = sheet(col, box(p, float2(a * 0.30, 0.62), float2(a * 0.62, 0.52), 0.17), iC2, g * bell(p.x - a * 0.55, 0.24), 0.5);
+    col = sheet(col, box(p, float2(a * 0.86, 0.80), float2(a * 0.66, 0.52), 0.19), iC1, g * bell(p.x - a * 0.62, 0.20), 0.7);
+    col = sheet(col, box(p, float2(a * 0.16, 0.98), float2(a * 0.62, 0.52), 0.17), iC3, g * bell(p.x - a * 0.34, 0.22), 0.5);
+    col = sheet(col, box(p, float2(a * 0.88, 1.17), float2(a * 0.62, 0.52), 0.19), iC5, g * bell(p.x - a * 0.72, 0.20), 0.6);
+    col = sheet(col, box(p, float2(a * 0.22, 1.34), float2(a * 0.60, 0.52), 0.15), iC4, g * bell(p.x - a * 0.30, 0.20), 0.4);
+    return col;
 }
-float3 scene(float2 p) { return iKind < 0.5 ? horizon(p) : iKind < 1.5 ? ribs(p) : silk(p); }
+// Órbitas: discos cada vez más pequeños sobre una esquina, y la luz recorre cada canto en un sitio distinto.
+float3 orbits(float2 p) {
+    float a = iAspect; float3 col = base(p); float g = power();
+    float2 c = float2(a * 1.02, 0.84); float2 v = p - c; float r = length(v); float t = atan(-v.x, -v.y);
+    col = sheet(col, r - 0.80, iC2, g * bell(t - 0.30, 0.30), 0.3);
+    col = sheet(col, r - 0.63, iC1, g * bell(t - 0.72, 0.34), 0.5);
+    col = sheet(col, r - 0.47, iC3, g * bell(t - 0.22, 0.38), 0.6);
+    col = sheet(col, r - 0.32, iC5, g * bell(t - 0.95, 0.44), 0.7);
+    col = sheet(col, r - 0.18, iC4, g * bell(t - 0.40, 0.60), 0.9);
+    return col;
+}
+// Cintas: el canto corre recto y se dobla hacia abajo por un lado y hacia arriba por el otro.
+float ribbon(float2 p, float y, float r, float flip) {
+    float x = flip > 0.5 ? iAspect - p.x : p.x; float e = iAspect - r;
+    if (x < r) { return p.y < y + r ? length(float2(x - r, p.y - y - r)) - r : -x; }
+    if (x > e) { return p.y > y - r ? r - length(float2(x - e, p.y - y + r)) : iAspect - x; }
+    return y - p.y;
+}
+float3 ribbons(float2 p) {
+    float a = iAspect; float3 col = base(p); float g = power();
+    col = sheet(col, ribbon(p, 0.17, a * 0.44, 0.0), iC2, g * bell(p.x - a * 0.46, 0.17), 0.3);
+    col = sheet(col, ribbon(p, 0.33, a * 0.34, 1.0), iC1, g * bell(p.x - a * 0.58, 0.19), 0.6);
+    col = sheet(col, ribbon(p, 0.52, a * 0.40, 0.0), iC3, g * bell(p.x - a * 0.52, 0.18), 0.4);
+    col = sheet(col, ribbon(p, 0.70, a * 0.30, 1.0), iC5, g * bell(p.x - a * 0.42, 0.20), 0.7);
+    col = sheet(col, ribbon(p, 0.88, a * 0.42, 0.0), iC4, g * bell(p.x - a * 0.54, 0.17), 0.4);
+    return col;
+}
+// Dunas: olas largas, encendidas solo en la cresta.
+float dune(float2 p, float y, float h, float w, float f) {
+    float u = p.x / iAspect * w + f; float s = cos(u) * h * w / iAspect;
+    return (y + sin(u) * h - p.y) / sqrt(1.0 + s * s);
+}
+float crest(float2 p, float w, float f, float at) { return bell(p.x / iAspect * w + f - at, 0.95); }
+float3 dunes(float2 p) {
+    float3 col = base(p); float g = power();
+    col = sheet(col, dune(p, 0.25, 0.060, 3.6, 3.0), iC2, g * crest(p, 3.6, 3.0, 4.71), 0.4);
+    col = sheet(col, dune(p, 0.42, 0.075, 3.1, 4.9), iC1, g * crest(p, 3.1, 4.9, 4.90), 0.6);
+    col = sheet(col, dune(p, 0.58, 0.070, 3.8, 2.2), iC3, g * crest(p, 3.8, 2.2, 4.71), 0.6);
+    col = sheet(col, dune(p, 0.75, 0.065, 3.2, 3.9), iC5, g * crest(p, 3.2, 3.9, 4.71), 0.7);
+    col = sheet(col, dune(p, 0.90, 0.055, 3.5, 2.6), iC4, g * crest(p, 3.5, 2.6, 4.71), 0.6);
+    return col;
+}
+float3 scene(float2 p) { return iKind < 0.5 ? horizon(p) : iKind < 3.5 ? sheets(p) : iKind < 4.5 ? orbits(p) : iKind < 5.5 ? ribbons(p) : dunes(p); }
 
 half4 main(float2 fragCoord) {
     float2 p = fragCoord / iResolution.y;
-    // Cuatro muestras por punto: los pliegues y las juntas acaban de golpe y sin esto harían escalones.
+    // Cuatro muestras por punto: los cantos y las juntas acaban de golpe y sin esto harían escalones.
     float e = 0.25 / iResolution.y;
     float3 col = (clamp(scene(p + float2(-e, -e)), 0.0, 1.0) + clamp(scene(p + float2(e, -e)), 0.0, 1.0)
         + clamp(scene(p + float2(-e, e)), 0.0, 1.0) + clamp(scene(p + float2(e, e)), 0.0, 1.0)) * 0.25;

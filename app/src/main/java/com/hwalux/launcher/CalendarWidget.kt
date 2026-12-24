@@ -54,10 +54,11 @@ class CalendarWidget : AppWidgetProvider() {
 /** El calendario en Hwalux. Se dibuja cuando cambia algo (el día, un evento que acaba, el tema): el resto del tiempo es una imagen quieta. */
 class CalendarView(ctx: Context) : LiveView(ctx) {
     private fun text(weight: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG); private val bold = text(600); private val num = text(400)
+    private val big = text(400); private val bold = text(600); private val num = text(400)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val path = Path()
+    private val box = android.graphics.Rect()
 
     private val page = RenderNode("hg-calendar")
     private var today: LocalDate = LocalDate.now()
@@ -197,7 +198,7 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
         put(c, bold, name("LLLL").uppercase(Locale.getDefault()), w / 2f, band / 2f + 7f * u, 15.5f * u, Color.WHITE, Paint.Align.CENTER, w - 28f * u)
         bold.letterSpacing = 0f
         val left = h - band
-        big.color = ink; Numerals.write(c, big, today.dayOfMonth.toString(), w / 2f, band + left * 0.60f, 66f * u, align = 1)
+        put(c, big, today.dayOfMonth.toString(), w / 2f, band + left * 0.60f, 68f * u, ink, Paint.Align.CENTER)
         put(c, num, name("EEEE"), w / 2f, band + left * 0.83f, 16f * u, ink, Paint.Align.CENTER, w - 28f * u)
         // Un punto por cada cosa que queda hoy.
         val now = System.currentTimeMillis()
@@ -218,7 +219,9 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
         val top = min(172f * u, h * 0.52f); val col = 104f * u
         put(c, num, name("LLLL"), 18f * u, 34f * u, 14f * u, sub, room = col - 20f * u)
         put(c, bold, name("EEEE"), 18f * u, 55f * u, 18f * u, accent, room = col - 20f * u)
-        big.color = ink; Numerals.write(c, big, today.dayOfMonth.toString(), 18f * u, top - 22f * u, 74f * u)
+        // La letra deja un margen a la izquierda de cada cifra, y a este tamaño se nota: se quita, y el día empieza donde los textos.
+        val day = today.dayOfMonth.toString(); big.textSize = 76f * u; big.textAlign = Paint.Align.LEFT; big.getTextBounds(day, 0, day.length, box)
+        put(c, big, day, 18f * u - box.left, top - 22f * u, 76f * u, ink, room = col - 8f * u)
         spots.add(Spot(RectF(0f, 0f, col, top)) { Agenda.openDay(context, today) })
         monthly(c, col + 8f * u, 13f * u, w - 14f * u, top - 8f * u, u, true)
         line.color = hair; line.strokeWidth = d; c.drawLine(18f * u, top, w - 18f * u, top, line)

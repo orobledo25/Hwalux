@@ -2,6 +2,7 @@ package com.hwalux.launcher
 
 import android.app.Activity
 import android.app.Dialog
+import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -44,6 +45,8 @@ class WidgetPickerSheet(
     private val spans: (AppWidgetProviderInfo) -> Pair<Int, Int>,
     private val onPick: (AppWidgetProviderInfo, Int, Int) -> Unit,
     private val onClose: () -> Unit,
+    /** Adónde irá el que se elija, si no es a esta página. */
+    private val about: String? = null,
 ) {
     private class Entry(val info: AppWidgetProviderInfo, val label: String, val sx: Int, val sy: Int) {
         val key: String = info.provider.flattenToString() + "/" + sx + "x" + sy
@@ -81,13 +84,7 @@ class WidgetPickerSheet(
         root.orientation = LinearLayout.VERTICAL
         root.onDismiss = { dialog.dismiss() }
         root.setPadding(ui.px(18f), ui.px(10f), ui.px(18f), 0)
-        // Casi opaca y sin desenfoque en vivo: recalcularlo en cada cuadro frenaba el deslizamiento.
-        root.background = GradientDrawable().apply {
-            val r = 30f * ui.d
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            setColor(if (dark) 0xF71B1D24.toInt() else 0xF9F3F4F7.toInt())
-            setStroke(1, if (dark) 0x33FFFFFF else 0x88FFFFFF.toInt())
-        }
+        val clear = GlassWindow.tall(dialog, root, act, ui)
         root.addView(FrameLayout(act).apply {
             addView(View(act).apply {
                 background = GradientDrawable().apply { cornerRadius = 2f * ui.d; setColor(if (dark) 0x55FFFFFF else 0x33000000) }
@@ -99,7 +96,7 @@ class WidgetPickerSheet(
             setPadding(ui.px(4f), ui.px(6f), 0, 0)
         })
         root.addView(TextView(act).apply {
-            text = L("Toca uno para añadirlo a esta página", "Tap one to add it to this page"); textSize = 14f; setTextColor(ui.text2)
+            text = about ?: L("Toca uno para añadirlo a esta página", "Tap one to add it to this page"); textSize = 14f; setTextColor(ui.text2)
             setPadding(ui.px(4f), 0, 0, ui.px(8f))
         })
         val status = TextView(act).apply { text = L("Cargando…", "Loading…"); setTextColor(ui.text2); textSize = 14f; setPadding(ui.px(4f), ui.px(20f), 0, 0) }
@@ -118,26 +115,31 @@ class WidgetPickerSheet(
         root.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         dialog.setContentView(root)
-        dialog.setOnDismissListener { closed = true; loader?.interrupt(); jobs.clear(); onClose() }
+        dialog.setOnDismissListener { clear(); closed = true; loader?.interrupt(); jobs.clear(); onClose() }
         dialog.window?.let { w ->
             w.setLayout(MATCH_PARENT, (act.resources.displayMetrics.heightPixels * (if (single) 0.56f else 0.80f)).toInt())
             w.setGravity(Gravity.BOTTOM)
             // Hasta el borde inferior, también detrás de la barra de navegación.
             w.setDecorFitsSystemWindows(false)
             w.attributes = w.attributes.apply { fitInsetsTypes = 0 }
-            w.setBackgroundDrawable(ColorDrawable(0))
-            w.setDimAmount(0.32f)
             w.setWindowAnimations(android.R.style.Animation_InputMethod)
         }
         dialog.show()
 
         Thread {
-            val g = try { load() } catch (_: Throwable) { emptyList() }
+            // Los nuestros salen ya: juntar los de todas las apps puede llevar unos segundos la primera vez.
+            if (!single) try {
+                val own = load(AppWidgetManager.getInstance(act).getInstalledProvidersForPackage(act.packageName, Process.myUserHandle()))
+                if (own.isNotEmpty()) act.runOnUiThread { if (!closed && groups.isEmpty()) { groups = own; status.visibility = View.GONE; rebuild() } }
+            } catch (_: Throwable) { }
+            val g = try { load(providers()) } catch (_: Throwable) { emptyList() }
             act.runOnUiThread {
                 if (closed) return@runOnUiThread
-                groups = g
+                // Lo que ya se había desplegado sigue desplegado.
+                for (x in g) if (groups.any { it.open && it.pkg == x.pkg }) x.open = true
+                if (g.isNotEmpty() || single) groups = g
                 if (single) for (x in g) x.open = true
-                if (g.isEmpty()) status.text = L("No hay widgets disponibles", "No widgets available") else status.visibility = View.GONE
+                if (groups.isEmpty()) status.text = L("No hay widgets disponibles", "No widgets available") else status.visibility = View.GONE
                 rebuild()
             }
         }.start()
@@ -155,11 +157,11 @@ class WidgetPickerSheet(
         adapter.notifyDataSetChanged()
     }
 
-    private fun load(): List<Group> {
+    private fun load(from: List<AppWidgetProviderInfo>): List<Group> {
         val pm = act.packageManager
         val byPkg = LinkedHashMap<String, Group>()
         val iconPx = ui.px(28f)
-        for (p in providers()) {
+        for (p in from) {
             if (closed) return emptyList()
             val pkg = p.provider.packageName
             var g = byPkg[pkg]

@@ -62,12 +62,7 @@ class AppPickerSheet(
         root.setPadding(ui.px(18f), ui.px(10f), ui.px(18f), 0)
         // Sin esto el buscador se queda el foco y sale el teclado al abrir.
         root.isFocusableInTouchMode = true
-        root.background = GradientDrawable().apply {
-            val r = 30f * ui.d
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            setColor(if (dark) 0xF71B1D24.toInt() else 0xF9F3F4F7.toInt())
-            setStroke(1, if (dark) 0x33FFFFFF else 0x88FFFFFF.toInt())
-        }
+        val clear = GlassWindow.tall(dialog, root, act, ui)
         root.addView(FrameLayout(act).apply {
             addView(View(act).apply {
                 background = GradientDrawable().apply { cornerRadius = 2f * ui.d; setColor(if (dark) 0x55FFFFFF else 0x33000000) }
@@ -134,15 +129,13 @@ class AppPickerSheet(
         paintOk()
 
         dialog.setContentView(root)
-        dialog.setOnDismissListener { onClose() }
+        dialog.setOnDismissListener { clear(); onClose() }
         dialog.window?.let { w ->
             w.setLayout(MATCH_PARENT, (act.resources.displayMetrics.heightPixels * 0.80f).toInt())
             w.setGravity(Gravity.BOTTOM)
             w.setDecorFitsSystemWindows(false)
             w.attributes = w.attributes.apply { fitInsetsTypes = 0 }
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            w.setBackgroundDrawable(ColorDrawable(0))
-            w.setDimAmount(0.32f)
             w.setWindowAnimations(android.R.style.Animation_InputMethod)
         }
         dialog.show()

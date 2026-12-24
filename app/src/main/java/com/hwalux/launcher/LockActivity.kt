@@ -163,7 +163,7 @@ class LockActivity : Activity() {
     private var seenAt = 0L
     /** Suena el teléfono o hay una llamada: el reloj se aparta al momento. */
     private val audio by lazy { getSystemService(AudioManager::class.java) }
-    private val modeWatch = AudioManager.OnModeChangedListener { m -> if (m != AudioManager.MODE_NORMAL) aside(null) }
+    private val modeWatch = AudioManager.OnModeChangedListener { m -> if (m != AudioManager.MODE_NORMAL && inCall()) aside(null) }
     /**
      * Una llamada: la pantalla del teléfono se abre encima y esta se queda debajo, sin cerrarse. Así, al colgar, lo que aparece es
      * el reloj y no el bloqueo de Huawei. Si nadie la tapa en un momento (llamada contestada en un auricular), se quita como antes.
@@ -174,7 +174,7 @@ class LockActivity : Activity() {
     private val uncalled = Runnable {
         if (callAway && fore) { if (inCall()) hangUp(null) else { callAway = false; arm() } }
     }
-    private fun inCall() = audio.mode != AudioManager.MODE_NORMAL || ringing
+    private fun inCall() = ringing || calls(this)
     private fun aside(full: android.app.PendingIntent?) {
         if (isFinishing) return
         if (parting || due || dark) { hangUp(full); return }
@@ -436,6 +436,19 @@ class LockActivity : Activity() {
             } catch (_: Throwable) { false }
         }
 
+        /**
+         * Se volvió al escritorio con el teléfono aún bloqueado, desde algo que se veía encima: una videollamada, por ejemplo. El sistema
+         * enseña entonces su bloqueo, y ahí se quedaba hasta apagar la pantalla. Una llamada que suena o la del teléfono no se tocan.
+         */
+        fun homeLocked(ctx: Context): Boolean {
+            if (backFromCamera(ctx)) return true
+            // El que espera debajo sabe volver solo; el de una llamada, no: cree que ella sigue delante.
+            val a = showing
+            if (a != null && (!a.callAway || a.fore || a.isFinishing)) return false
+            RecentsGesture.wentHome()
+            return restore(ctx, "al ir a Inicio")
+        }
+
         /** Entra una llamada (aviso de categoría llamada): fuera el reloj, y delante la pantalla del teléfono para contestar. */
         fun calling(key: String, full: android.app.PendingIntent?) {
             // El aviso se reescribe varias veces mientras suena: la pantalla de la llamada se trae una sola vez.
@@ -468,40 +481,69 @@ class LockActivity : Activity() {
         } catch (_: Throwable) { }
 
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
-        private var cameBack = false
-        /** Se apagó la pantalla: otra oportunidad. */
-        fun dimmed() { cameBack = false; main.removeCallbacksAndMessages(null) }
-        /** Desde fuera de la pantalla: al ir a Inicio con el teléfono bloqueado, el sistema no la tapa, la elimina. */
-        private fun comeBackSoon(ctx: Context) { main.removeCallbacksAndMessages(null); main.postDelayed({ comeBack(ctx) }, 250L) }
-        /** Una vez por encendido, para no pelearse con el sistema (su PIN tras varias huellas fallidas, por ejemplo). */
-        private fun comeBack(ctx: Context) {
+        /**
+         * LA REGLA: con el teléfono bloqueado, si no hay nada a la vista que deba estar encima (una llamada, una alarma, la cámara o el
+         * PIN), lo que se ve es el reloj. Todos los caminos por los que el sistema lo quita de en medio acaban aquí; antes cada uno
+         * tenía su arreglo, y siempre quedaba otro que dejaba el bloqueo de Huawei a la vista. [why] es para el registro.
+         */
+        private fun restore(ctx: Context, why: String, lit: Long = 0L): Boolean {
             val a = showing
-            if (cameBack || parting || a != null && (a.fore || a.asking)) return
-            if (!ctx.getSystemService(PowerManager::class.java).isInteractive || !ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-            if (ringing || !RecentsGesture.ownInFront) return
-            cameBack = true
+            if (!wanted(ctx) || a != null && (a.fore || a.asking || parting)) return false
+            if (!ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+            val over = if (lit > 0L) RecentsGesture.over(ctx, lit) else null
+            val busy = if (ringing) "suena" else if (over != null) over else if (calls(ctx)) "llamada" else if (LockNotices.urgent()) "aviso urgente" else null
+            android.util.Log.i("Hwalux", "bloqueo sin reloj $why: ${busy ?: "vuelve"}")
+            if (busy != null) return false
             open(ctx)
+            return true
         }
+        private fun awake(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isInteractive
+
+        /** Las veces que el reloj ha vuelto por su cuenta desde que se encendió: con tope, para no pelearse con el sistema. */
+        private var returns = 0
+        private var redone = false
+        /** Se apagó la pantalla: se empieza de cero. */
+        fun dimmed() { returns = 0; redone = false; main.removeCallbacksAndMessages(null) }
+
+        /** Desde fuera de la pantalla: al ir a Inicio con el teléfono bloqueado, el sistema no la tapa, la elimina. */
+        private fun comeBackSoon(ctx: Context) { main.removeCallbacksAndMessages(null); main.postDelayed({ if (returns < 1 && awake(ctx) && RecentsGesture.ownInFront && restore(ctx, "al quitarlo el sistema")) returns++ }, 250L) }
 
         /**
          * Se encendió la pantalla. El reloj ya debería estar delante; si otra app abrió una ventana justo al bloquear, el sistema lo
-         * quitó de en medio y enseña su propio bloqueo, y ahí se quedaba hasta desbloquear. Una llamada, una alarma o la cámara sí
-         * se ven encima del bloqueo: con ellas no se toca nada.
+         * quitó de en medio y enseña su propio bloqueo, y ahí se quedaba hasta desbloquear.
          */
-        fun lit(ctx: Context) { val at = android.os.SystemClock.uptimeMillis(); if (wanted(ctx)) main.postDelayed({ regain(ctx, at) }, LIT_MS) }
-        private fun regain(ctx: Context, at: Long) {
-            val a = showing
-            if (cameBack || parting || a != null && (a.fore || a.asking)) return
-            if (!ctx.getSystemService(PowerManager::class.java).isInteractive || !ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-            val over = RecentsGesture.over(ctx, at)
-            val busy = ringing || over != null || LockNotices.urgent()
-            android.util.Log.i("Hwalux", "bloqueo sin reloj al encender: encima=$over vuelve=${!busy}")
-            if (busy) return
-            cameBack = true
-            open(ctx)
+        fun lit(ctx: Context) {
+            returns = 0
+            val at = SystemClock.uptimeMillis()
+            if (wanted(ctx)) main.postDelayed({ if (returns < 1 && awake(ctx) && restore(ctx, "al encender", at)) returns++ }, LIT_MS)
         }
+
+        /** Se quitó el aviso de una llamada o de una alarma: lo que hubiera encima se va, y debajo tiene que estar el reloj. */
+        fun over(ctx: Context, pkg: String) {
+            // Al contestar, el aviso de la llamada se cambia por otro: si aún tiene uno, sigue en marcha.
+            main.postDelayed({ if (returns < 3 && awake(ctx) && pkg !in LockNotices.callers() && RecentsGesture.leftBy(pkg) && restore(ctx, "al acabar un aviso")) returns++ }, 900L)
+        }
+
         /** Lo que se le da al reloj, o a una alarma, para salir por su cuenta al encenderse la pantalla. */
         private const val LIT_MS = 300L
+
+        /**
+         * Hay una llamada que necesita la pantalla. Una de internet que va de fondo (Meet en miniatura, con el escritorio delante) no
+         * enseña nada sobre el bloqueo: sin el reloj, lo que se veía durante toda la llamada era el bloqueo de Huawei.
+         */
+        private fun calls(ctx: Context): Boolean {
+            val mode = ctx.getSystemService(AudioManager::class.java).mode
+            return mode != AudioManager.MODE_NORMAL && !(mode == AudioManager.MODE_IN_COMMUNICATION && RecentsGesture.callBehind)
+        }
+
+        /**
+         * Otra app abrió una pantalla con el teléfono bloqueado y a oscuras. Se repone ya, antes de que nadie mire: esperando a
+         * encender, el bloqueo de Huawei se veía cerca de un segundo. Una vez por apagado.
+         */
+        fun buried(ctx: Context) {
+            if (redone) return
+            main.postDelayed({ if (!redone && !awake(ctx) && showing?.camAway != true && restore(ctx, "a oscuras")) redone = true }, 500L)
+        }
 
         /** Al apagarse la pantalla, para que ya esté cuando se encienda. Solo con un bloqueo de verdad y sin una llamada. */
         fun open(service: Context) {
@@ -510,7 +552,7 @@ class LockActivity : Activity() {
             if (!lock.isDeviceSecure) return
             // Se apagó y se desbloqueó con la huella antes de llegar aquí: asomaría encima del escritorio.
             if (service.getSystemService(PowerManager::class.java).isInteractive && !lock.isKeyguardLocked) return
-            if (service.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL) return
+            if (calls(service)) return
             // Suena una llamada y el reloj ya espera debajo: no se pone encima de ella.
             if (ringing && showing?.callAway == true) return
             try {

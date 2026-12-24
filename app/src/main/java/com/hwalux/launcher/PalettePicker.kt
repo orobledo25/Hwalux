@@ -42,7 +42,7 @@ class PaletteSwatch(context: Context, index: Int, private val dark: Boolean, pri
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        if (scene >= 0) Wallpaper.paintScene(shader, w, h, scene, index, dark, 1f) else {
+        if (scene >= 0) Wallpaper.paintScene(shader, w, h, scene, index, 1f) else {
         shader.setFloatUniform("iResolution", w, h)
         shader.setFloatUniform("iTime", 6f)
         shader.setFloatUniform("iTilt", 0f, 0f)
@@ -95,9 +95,12 @@ object PalettePicker {
 
     /** Los fondos de cristal en la paleta actual; el primero, -1, es la luz sola. [swatches] recibe las miniaturas. */
     fun sceneRow(ctx: Context, ui: GlassUi, swatches: MutableList<PaletteSwatch>, now: Int = chosen(Wallpaper.mode(ctx), Wallpaper.scene(ctx)), onPick: (Int) -> Unit): LinearLayout {
-        val row = LinearLayout(ctx)
-        for (i in -1 until Wallpaper.SCENES.size) {
-            val name = if (i < 0) L("Luz", "Light") else Wallpaper.SCENES[i]
+        val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
+        var row = box
+        for ((n, scene) in (listOf(-1 to L("Luz", "Light")) + Wallpaper.SCENES).withIndex()) {
+            val (i, name) = scene
+            // De tres en tres: seis en una fila quedaban demasiado estrechos para ver el dibujo.
+            if (n % 3 == 0) row = LinearLayout(ctx).also { box.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { if (n > 0) topMargin = ui.px(12f) }) }
             val sw = PaletteSwatch(ctx, Palettes.index(ctx), ui.dark, ui.accent, i)
             sw.chosen = i == now; sw.contentDescription = name; swatches.add(sw)
             sw.setOnClickListener {
@@ -106,12 +109,11 @@ object PalettePicker {
                 onPick(i)
             }
             val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL; col.gravity = Gravity.CENTER_HORIZONTAL; col.setPadding(0, 0, ui.px(10f), 0)
-            col.addView(sw, LinearLayout.LayoutParams(MATCH_PARENT, ui.px(128f)))
+            col.addView(sw, LinearLayout.LayoutParams(MATCH_PARENT, ui.px(168f)))
             col.addView(TextView(ctx).apply { text = name; textSize = 12f; setTextColor(ui.text); gravity = Gravity.CENTER; setPadding(0, ui.px(6f), 0, 0) })
-            // Caben siempre los cuatro, a lo ancho de la tarjeta.
             row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
-        return row
+        return box
     }
 
     /** Hoja con los fondos de cristal (desde el escritorio). */

@@ -14,12 +14,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * El clima con su propio cielo: de día, al atardecer o de noche según la altura real del sol, y con las nubes, la lluvia, la nieve, la
- * niebla o la tormenta que haya. Se mueve unos segundos al llegar a él y se para poco a poco; quieto es una imagen y no gasta nada.
+ * niebla o la tormenta que haya. Con frío, el cielo y el sol palidecen y se escarcha el borde. Se mueve unos segundos al llegar a él y se para poco a poco; quieto es una imagen y no gasta nada.
  */
 class WeatherView(ctx: Context) : LiveView(ctx) {
     private fun text(weight: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
@@ -28,6 +29,10 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
     private val fill = Paint().apply { this.shader = this@WeatherView.shader }
     private val sky = RenderNode("hg-sky")
     private val label = RenderNode("hg-weather")
+    /** La escarcha va aparte: no se mueve, así que el cielo puede hacerlo sin volver a calcularla. */
+    private val ice = RenderNode("hg-ice")
+    private val frost by lazy { RuntimeShader(FROST) }
+    private val rime by lazy { Paint().apply { shader = frost } }
 
     private var data: Weather.Outlook? = null
     private var place = ""
@@ -95,14 +100,20 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
     override fun paint(c: Canvas, soft: Shader) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis(); val cold = chill()
         // El color del cielo sigue a la hora aunque no llegue un pronóstico nuevo.
         val stale = wroteW != width || wroteH != height || wroteCorner != corner || now - wroteAt !in 0L..600_000L
-        if (!c.isHardwareAccelerated) { tune(w, h, now); c.drawRect(0f, 0f, w, h, fill); write(c, w, h); return }
+        if (!c.isHardwareAccelerated) { tune(w, h, now); c.drawRect(0f, 0f, w, h, fill); if (cold > 0f) { freeze(w, h); c.drawRect(0f, 0f, w, h, rime) }; write(c, w, h); return }
         if (stale || !sky.hasDisplayList()) {
             tune(w, h, now)
             sky.setPosition(0, 0, width, height); sky.setUseCompositingLayer(true, null)
             val r = sky.beginRecording(); try { r.drawRect(0f, 0f, w, h, fill) } finally { sky.endRecording() }
+        }
+        if (cold <= 0f) { if (ice.hasDisplayList()) ice.discardDisplayList() }
+        else if (stale || !ice.hasDisplayList()) {
+            freeze(w, h)
+            ice.setPosition(0, 0, width, height); ice.setUseCompositingLayer(true, null)
+            val r = ice.beginRecording(); try { r.drawRect(0f, 0f, w, h, rime) } finally { ice.endRecording() }
         }
         if (stale || !label.hasDisplayList()) {
             label.setPosition(0, 0, width, height); label.setUseCompositingLayer(true, null)
@@ -110,6 +121,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         }
         if (stale) { wroteW = width; wroteH = height; wroteAt = now; wroteCorner = corner }
         c.drawRenderNode(sky)
+        if (cold > 0f) c.drawRenderNode(ice)
         label.translationX = atX.roundToInt() - atX; label.translationY = atY.roundToInt() - atY
         c.drawRenderNode(label)
     }
@@ -120,6 +132,22 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         return Color.rgb(ch(16), ch(8), ch(0))
     }
     private fun color(name: String, c: Int) = shader.setFloatUniform(name, Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
+
+    /** Cuánto se nota el frío: nada a [MILD]° o más, del todo a [BITTER]° o menos. */
+    private fun chill(): Float {
+        val k = ((MILD - (data ?: return 0f).now.tempC) / (MILD - BITTER)).coerceIn(0f, 1f)
+        return k * k * (3f - 2f * k)
+    }
+
+    /** Pasa el frío a la escarcha, que deja más limpio el sitio de los textos de abajo. */
+    private fun freeze(w: Float, h: Float) {
+        val wide = wide(w, h); val u = d * (if (wide) min(h / (150f * d), w / (318f * d)) else min(w, h) / (150f * d))
+        frost.setFloatUniform("iSize", w, h)
+        frost.setFloatUniform("iDp", d)
+        frost.setFloatUniform("iCorner", corner)
+        frost.setFloatUniform("iCold", chill())
+        frost.setFloatUniform("iCalm", h - (if (wide) 64f else 52f) * u)
+    }
 
     /** Pasa el pronóstico al cielo. */
     private fun tune(w: Float, h: Float, now: Long) {
@@ -138,6 +166,8 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val day = ((sun + 7f) / 17f).coerceIn(0f, 1f)
         val dusk = exp(-(sun - 0.5f) * (sun - 0.5f) / 26f)
         var top = mix(0xFF0A1036.toInt(), 0xFF2470E4.toInt(), day); var low = mix(0xFF2C3A88.toInt(), 0xFF69B0F7.toInt(), day)
+        val cold = chill()
+        top = mix(top, mix(0xFF101A46.toInt(), 0xFF4F83C4.toInt(), day), cold * 0.85f); low = mix(low, mix(0xFF5C78B8.toInt(), 0xFF9CC3E8.toInt(), day), cold * 0.85f)
         top = mix(top, 0xFF3D4396.toInt(), dusk * 0.8f); low = mix(low, 0xFFE58A68.toInt(), dusk * 0.85f)
         val gTop: Int; val gLow: Int
         when {
@@ -157,9 +187,12 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         shader.setFloatUniform("iTime", time)
         color("iTop", top); color("iLow", low)
         val side = min(w, h)
-        shader.setFloatUniform("iOrb", if (wide(w, h)) w * 0.425f else w - side * 0.23f, side * 0.23f, side)
-        shader.setFloatUniform("iSun", ((sun + 3f) / 5f).coerceIn(0f, 1f) * open)
-        color("iWarm", mix(0xFFFFCF45.toInt(), 0xFFFFB066.toInt(), dusk))
+        val sunny = ((sun + 3f) / 5f).coerceIn(0f, 1f) * open
+        val orbX = if (wide(w, h)) w * 0.425f else w - side * 0.23f
+        shader.setFloatUniform("iOrb", orbX, seat(w, h, orbX, side, sunny > 0f || sun < -2f && open > 0f), side)
+        shader.setFloatUniform("iSun", sunny)
+        color("iWarm", mix(mix(0xFFFFCF45.toInt(), 0xFFFFF0C4.toInt(), cold * 0.75f), 0xFFFFB066.toInt(), dusk))
+        shader.setFloatUniform("iCold", cold * open)
         shader.setFloatUniform("iMoon", if (sun < -2f) (1f - day) * open else 0f)
         shader.setFloatUniform("iStars", ((-sun - 3f) / 7f).coerceIn(0f, 1f) * (1f - clouds * 0.9f))
         shader.setFloatUniform("iCloud", clouds)
@@ -174,11 +207,37 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
 
     private fun wide(w: Float, h: Float) = w > h * 1.35f
 
-    /** Escribe [s]; si no cabe en [room], con la letra algo menor. */
+    /** Hasta dónde puede llegar el nombre del sitio. */
+    private var nameRoom = 0f
+    /**
+     * A qué altura van el sol o la luna. Arriba, en su esquina; si el nombre del sitio es largo y llegaría hasta ellos, bajan al hueco
+     * que queda junto a los grados. Y si tampoco caben ahí (muchos grados bajo cero), se quedan arriba y es el nombre el que se encoge.
+     */
+    private fun seat(w: Float, h: Float, orbX: Float, side: Float, seen: Boolean): Float {
+        val wide = wide(w, h); val u = scaleOf(w, h); val x = 18f * u
+        val top = side * 0.23f
+        nameRoom = if (wide) w * 0.5f - x else w - 2f * x
+        if (!seen) return top
+        val edge = orbX - side * 0.1f - 5f * u
+        title.textSize = 15f * u
+        if (x + min(title.measureText(place), nameRoom) <= edge) return top
+        big.textSize = (if (wide) 46f else 50f) * u
+        val temp = data?.let { Weather.degrees(it.now.tempC) } ?: "--°"
+        if (x - 2f * u + big.measureText(temp) <= edge) return (if (wide) 59f else 63f) * u
+        nameRoom = edge - x
+        return top
+    }
+    private fun scaleOf(w: Float, h: Float) = d * (if (wide(w, h)) min(h / (150f * d), w / (318f * d)) else min(w, h) / (150f * d))
+
+    /** Escribe [s]; si no cabe en [room], con la letra algo menor, y si ni así, recortado. */
     private fun put(c: Canvas, p: Paint, s: String, x: Float, y: Float, room: Float) {
         val was = p.textSize; val need = p.measureText(s)
-        if (need > room && need > 0f) p.textSize = was * (room / need)
-        c.drawText(s, x, y, p); p.textSize = was
+        var t = s
+        if (need > room && need > 0f) {
+            p.textSize = was * max(room / need, SMALLEST)
+            if (p.measureText(s) > room + 0.5f) t = s.take(p.breakText(s, true, room - p.measureText("…"), null)).trimEnd() + "…"
+        }
+        c.drawText(t, x, y, p); p.textSize = was
     }
 
     private fun write(c: Canvas, w: Float, h: Float) {
@@ -192,7 +251,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
         val temp = if (o == null) "--°" else Weather.degrees(o.now.tempC)
         val state = if (o == null) note else Weather.describe(o.now.symbol)
         if (!wide) {
-            put(c, title, place, x, 31f * u, w - 2f * x)
+            put(c, title, place, x, 31f * u, nameRoom)
             big.textSize = 50f * u
             c.drawText(temp, x - 2f * u, 80f * u, big)
             // Abajo del todo, para que en uno más alto quede cielo a la vista.
@@ -202,7 +261,7 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
             return
         }
         val half = w * 0.5f
-        put(c, title, place, x, 31f * u, half - x)
+        put(c, title, place, x, 31f * u, nameRoom)
         big.textSize = 46f * u
         c.drawText(temp, x - 2f * u, 75f * u, big)
         title.textAlign = Paint.Align.RIGHT; body.textAlign = Paint.Align.RIGHT
@@ -228,8 +287,30 @@ class WeatherView(ctx: Context) : LiveView(ctx) {
     private companion object {
         /** Lo que se mueve cada vez, y cuánto tarda en volver a hacerlo. */
         const val MOVE_S = 7f
+        /** Lo más que se encoge una letra para que quepa. */
+        const val SMALLEST = 0.74f
         const val AGAIN_MS = 45_000L
-        const val SKY = """
+        /** Los grados en que empieza a notarse el frío y en los que ya no va a más. */
+        const val MILD = 5f
+        const val BITTER = -8f
+        const val NOISE = """
+// Al final va y vuelve en lugar de saltar de 1 a 0: ahí la GPU redondeaba distinto a cada lado de una celda y se veía una grieta en las nubes.
+float hash(float2 p) { p = fract(p * float2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return abs(fract((p.x + p.y) * p.x * 0.713) * 2.0 - 1.0); }
+float noise(float2 p) {
+    float2 i = floor(p); float2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), f.x), mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(float2 p) {
+    float v = 0.0; float a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = float2(p.x * 1.62 - p.y * 1.18, p.x * 1.18 + p.y * 1.62) + 7.3; a *= 0.5; }
+    return v;
+}
+float rr(float2 p, float2 c, float2 b, float r) {
+    float2 q = abs(p - c) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+}
+"""
+        const val SKY = NOISE + """
 uniform float2 iSize;
 uniform float iDp;
 uniform float iCorner;
@@ -247,22 +328,8 @@ uniform float iRain;
 uniform float iSnow;
 uniform float iFog;
 uniform float iFlash;
+uniform float iCold;
 
-// Al final va y vuelve en lugar de saltar de 1 a 0: ahí la GPU redondeaba distinto a cada lado de una celda y se veía una grieta en las nubes.
-float hash(float2 p) { p = fract(p * float2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return abs(fract((p.x + p.y) * p.x * 0.713) * 2.0 - 1.0); }
-float noise(float2 p) {
-    float2 i = floor(p); float2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), f.x), mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), f.x), f.y);
-}
-float fbm(float2 p) {
-    float v = 0.0; float a = 0.5;
-    for (int i = 0; i < 4; i++) { v += a * noise(p); p = float2(p.x * 1.62 - p.y * 1.18, p.x * 1.18 + p.y * 1.62) + 7.3; a *= 0.5; }
-    return v;
-}
-float rr(float2 p, float2 c, float2 b, float r) {
-    float2 q = abs(p - c) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
-}
 half4 main(float2 p) {
     float2 c = iSize * 0.5;
     float sd = rr(p, c, c, iCorner);
@@ -284,12 +351,21 @@ half4 main(float2 p) {
         float breath = 1.0 + 0.05 * sin(iTime * 1.1);
         col += iWarm * float3(1.0, 0.88, 0.62) * iSun * (0.30 * exp(-l * 5.6 / breath) + 0.07 * exp(-l * 1.9));
         col = mix(col, iWarm * (1.03 - 0.9 * l), iSun * (1.0 - smoothstep(0.088, 0.100, l)));
+        // Con mucho frío, el halo que hacen los cristales de hielo del aire.
+        float ring = (l - 0.155) / 0.011;
+        col += float3(exp(-ring * ring) * max(iCold - 0.8, 0.0) * 0.5 * iSun);
     }
     if (iMoon > 0.0) {
         float disc = 1.0 - smoothstep(0.079, 0.087, l);
         float cut = smoothstep(0.070, 0.086, length(o - float2(0.036, -0.026)));
         col += float3(0.55, 0.62, 0.95) * iMoon * 0.30 * exp(-l * 6.0);
         col = mix(col, float3(0.97, 0.95, 0.86), iMoon * disc * cut);
+    }
+    if (iCold > 0.6) {
+        float cell = 27.0 * dp; float2 id = floor(p / cell); float k = hash(id + float2(71.3, 13.9));
+        float2 g = abs(p - (id + 0.2 + 0.6 * float2(hash(id + 4.4), hash(id + 17.7))) * cell);
+        float tw = 0.55 + 0.45 * sin(iTime * (1.1 + k) + k * 50.0);
+        col += float3(step(0.72, k) * tw * (iCold - 0.5) * 1.3 * exp(-g.x * g.y / (0.4 * dp)) * exp(-(g.x + g.y) / (1.3 * dp)));
     }
     if (iCloud > 0.0) {
         float2 q = float2(u.x * 1.5 + iTime * 0.035, u.y * 2.5);
@@ -340,6 +416,47 @@ half4 main(float2 p) {
     col += (hash(p + 0.5) - 0.5) / 170.0;
     float a = body * 0.95;
     return half4(half3(clamp(col, float3(0.0), float3(1.0))) * half(a), half(a));
+}
+"""
+        const val FROST = NOISE + """
+uniform float2 iSize;
+uniform float iDp;
+uniform float iCorner;
+uniform float iCold;
+uniform float iCalm;      // desde qué altura hay textos
+
+// Cada celda es una pluma de hielo: un nervio y sus barbas inclinadas.
+float feather(float2 p, float f) {
+    float2 i = floor(p); float best = 9.0; float2 g = float2(0.0); float turn = 0.0;
+    for (int m = -1; m <= 1; m++) {
+        for (int n = -1; n <= 1; n++) {
+            float2 id = i + float2(float(m), float(n));
+            float2 v = p - id - float2(hash(id + float2(3.1, 7.7)), hash(id + float2(11.3, 1.9)));
+            float e = length(v);
+            if (e < best) { best = e; g = v; turn = hash(id + float2(5.3, 2.9)) * 6.2832; }
+        }
+    }
+    float2 k = float2(cos(turn), sin(turn));
+    float along = dot(g, k); float off = abs(g.y * k.x - g.x * k.y);
+    float barb = smoothstep(0.55, 1.0, abs(fract((along - off * 1.5) * f) - 0.5) * 2.0) * exp(-off * 2.6);
+    return max(exp(-off * off / 0.0012), barb * 0.75) * (1.0 - smoothstep(0.45, 0.95, best));
+}
+half4 main(float2 p) {
+    float2 c = iSize * 0.5;
+    float sd = rr(p, c, c, iCorner);
+    float body = 1.0 - smoothstep(-0.9, 0.1, sd);
+    if (body <= 0.0) return half4(0.0);
+    float side = min(iSize.x, iSize.y); float2 u = p / side;
+    // Nace en el borde y avanza con el frío, sobre todo por las esquinas de abajo.
+    float2 far = float2(min(p.x, iSize.x - p.x), iSize.y - p.y) / side;
+    float reach = 0.03 + 0.17 * iCold + 0.16 * iCold * max(1.0 - length(far) / 0.62, 0.0);
+    float grow = 1.0 + sd / side / reach + (fbm(u * 7.0) - 0.47) * 1.5;
+    if (grow <= 0.0) return half4(0.0);
+    float warp = (fbm(u * 4.0 + float2(3.0, 0.0)) - 0.4) * 0.35;
+    float ice = 0.24 + 0.50 * feather(u * 6.5 + float2(warp, -warp), 7.0) + 0.26 * feather(u * 14.0 + float2(5.0 + warp, 9.0), 5.0);
+    float calm = smoothstep(iCalm - 10.0 * iDp, iCalm, p.y) * smoothstep(9.0 * iDp, 17.0 * iDp, -sd);
+    float a = min(smoothstep(0.0, 0.95, grow) * ice, 0.78) * min(iCold * 1.4, 1.0) * (1.0 - 0.6 * calm) * body * 0.95;
+    return half4(half3(0.93, 0.97, 1.0) * half(a), half(a));
 }
 """
     }

@@ -22,10 +22,11 @@
 
 **Home screen**
 - Glass folders, dock and widgets that blur and refract the real wallpaper behind them.
-- Immersive light wallpaper with nine palettes, or your own photo.
+- Immersive light wallpaper with ten palettes, or your own photo.
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
 - Clock (glass, analog and digital), map, weather, calendar, music, notes, battery and "living glass" widgets.
+- Optional panel to the left of the first page, with the widgets you choose.
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)
@@ -109,6 +110,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
 | See or turn on a permission | **Settings → Permissions** |
 | Hide status bar icons | **Settings → System bars**, with Shizuku (optional) or a computer |
+| Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Notifications** |
 | Weather | **Settings → Weather**, with your approximate location or a city you choose |
 

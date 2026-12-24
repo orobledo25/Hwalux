@@ -54,6 +54,12 @@ object Palettes {
             f(1.00f, 0.32f, 0.32f, 0.74f, 0.05f, 0.10f), f(1.00f, 0.72f, 0.30f, 0.82f, 0.44f, 0.04f),
             f(1.00f, 0.40f, 0.72f, 0.68f, 0.06f, 0.42f), f(0.62f, 0.40f, 1.00f, 0.32f, 0.10f, 0.66f),
             f(1.00f, 0.56f, 0.44f, 0.82f, 0.24f, 0.14f)),
+        // Petróleo: la única de tonos medios también en tema claro, para quien ve demasiado luminosas las demás. Lo justo de honda para
+        // que el blanco del escritorio destaque sin que los textos oscuros de Ajustes dejen de leerse (los dos, 3:1 o más).
+        p("Petróleo", "Petrol", f(0.36f, 0.50f, 0.56f, 0.01f, 0.04f, 0.05f),
+            f(0.10f, 0.44f, 0.54f, 0.02f, 0.30f, 0.38f), f(0.24f, 0.36f, 0.56f, 0.08f, 0.16f, 0.42f),
+            f(0.24f, 0.58f, 0.52f, 0.02f, 0.40f, 0.34f), f(0.76f, 0.56f, 0.44f, 0.52f, 0.30f, 0.16f),
+            f(0.46f, 0.40f, 0.60f, 0.24f, 0.16f, 0.40f)),
     )
 
     /** Claridad media de la paleta [i] en tema claro (0..1), con la intensidad elegida. */

@@ -80,6 +80,8 @@ class RecentsGesture : AccessibilityService() {
     /** La app que enseñó una pantalla desde que se apagó el teléfono: con él bloqueado, solo puede ser una llamada, una alarma o la cámara. */
     private var overLock: ComponentName? = null
     private var overAt = 0L
+    /** La última pantalla de otra app, o null si lo último fue Hwalux. A diferencia de [overLock], apagar no la olvida. */
+    private var seen: ComponentName? = null
 
     /** Este aviso lo manda la interfaz del sistema, no el sistema: a un receptor no exportado no le llega nunca. */
     private val unlocked = object : BroadcastReceiver() {
@@ -165,11 +167,13 @@ class RecentsGesture : AccessibilityService() {
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
-        overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis()
+        overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis(); seen = overLock
+        overLock?.let { if (!showsLocked(it) && !getSystemService(android.os.PowerManager::class.java).isInteractive && getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockActivity.buried(this) }
         if (pkg != packageName) sheetArrived()
         if (cls != HomeActivity::class.java.name) { landedAt = SystemClock.uptimeMillis(); if (solid) leaveSolid() }
         if (camLaunch && pkg != packageName) { camLaunch = false; val c = camCover; c?.postDelayed({ if (camCover === c && !camLaunch) uncover() }, 90L) }
         if (pkg == EMUI_LAUNCHER) {
+            Relay.away()
             // Pedidas por un gesto que ya se cerró: cuentan como abiertas de la forma normal.
             if (early && stage == null) { early = false; behind = false; dropped = false; homeward = false; regret = false }
             if (cls.endsWith("RecentsActivity") && homeLeaving) homeArrived()
@@ -179,9 +183,9 @@ class RecentsGesture : AccessibilityService() {
             else { stepDown(); HomeActivity.current?.leaveIfReplaced() }
             return
         }
-        if (pkg == packageName && cls == HomeActivity::class.java.name) { stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
+        if (pkg == packageName && cls == HomeActivity::class.java.name) { Relay.away(); stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
         if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
-        front = pkg
+        front = pkg; Relay.screen(pkg, cls)
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)
@@ -189,6 +193,9 @@ class RecentsGesture : AccessibilityService() {
         HomeActivity.current?.appInFront(pkg)
         if (HomeActivity.current?.inFront != true) show(false)
     }
+
+    /** Su pantalla declara que sale sobre el bloqueo. Ante la duda, sí. */
+    private fun showsLocked(c: ComponentName) = try { packageManager.getActivityInfo(c, 0).flags and SHOW_WHEN_LOCKED != 0 } catch (_: Throwable) { true }
 
     private val known = HashMap<String, Boolean>()
     private fun isActivity(pkg: String, cls: String) = known.getOrPut("$pkg/$cls") {
@@ -888,6 +895,9 @@ class RecentsGesture : AccessibilityService() {
                     homeBehind -> { homeBehind = false; if (back) goHome() else main.post { show(true) } }
                     homeLeaving -> homeRegret = back
                     !going || refused || home == null || !home.inFront -> settleHome()
+                    // Con el cajón o el panel abiertos, cualquier gesto hacia arriba los cierra: pedía el mismo impulso que ir al inicio y, si no
+                    // llegaba, no hacía nada o abría las recientes. A ellas se sigue yendo parando el dedo.
+                    home.layerOpen && !resting && vy < fast -> { settleHome(); home.closeLayer() }
                     !back && (resting || up > h * 0.2f) -> askHome()
                     else -> { settleHome(); if (vy < -flung) goHome() }
                 }
@@ -1735,10 +1745,30 @@ class RecentsGesture : AccessibilityService() {
             val s = instance ?: return "?"
             val c = s.overLock ?: return null
             val before = lit - s.overAt
-            val shows = try { ctx.packageManager.getActivityInfo(c, 0).flags and SHOW_WHEN_LOCKED != 0 } catch (_: Throwable) { true }
+            val shows = s.showsLocked(c)
             val cam = try { c.packageName == ctx.packageManager.resolveActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE), 0)?.activityInfo?.packageName } catch (_: Throwable) { true }
             android.util.Log.i("Hwalux", "encima del bloqueo: ${c.flattenToShortString()} antes=$before declara=$shows cámara=$cam")
             return if (cam || shows) c.packageName else if (before > 1500L || Badges.connected) null else c.packageName
+        }
+        /** Se fue a Inicio: el aviso de ventana llega después. */
+        fun wentHome() { instance?.seen = null }
+        /** Lo último que se vio era de [pkg], que ya ha terminado, o de Hwalux: no queda nada encima. */
+        fun leftBy(pkg: String): Boolean {
+            val s = instance ?: return false
+            if (s.seen != null && s.seen?.packageName != pkg) return false
+            s.seen = null
+            return true
+        }
+
+        /**
+         * La llamada en curso no es lo que hay delante: lo último que se vio es Hwalux, u otra app que no lleva la llamada. Si no se
+         * sabe quién la lleva, se da por hecho que es la de delante, que podría estar a la vista sobre el bloqueo.
+         */
+        val callBehind: Boolean get() {
+            val s = instance ?: return false
+            val c = s.seen ?: return true
+            val who = LockNotices.callers()
+            return who.isNotEmpty() && c.packageName !in who
         }
         /** ActivityInfo.FLAG_SHOW_WHEN_LOCKED, que no es pública. */
         private const val SHOW_WHEN_LOCKED = 0x800000

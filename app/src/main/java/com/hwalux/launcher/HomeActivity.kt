@@ -42,12 +42,13 @@ import kotlin.math.ceil
  * seguro" y reenvía al launcher de Huawei hasta que se vuelva a probar desde
  * Hwalux Launcher.
  */
-class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
+class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     private lateinit var root: FrameLayout
     private lateinit var tilt: TiltSensor
     private lateinit var home: HomeView
     private lateinit var drawer: AppDrawer
+    private lateinit var side: SidePanel
     private var drawerMode = false
     private var needPage = true
     private lateinit var anchor: View
@@ -115,6 +116,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         WidgetGuard.rebuild = rebuildWidget
         pendingWidgetId = savedInstanceState?.getInt("pw_id", -1) ?: -1
         stackTarget = savedInstanceState?.getInt("pw_stack", -1) ?: -1
+        forSide = savedInstanceState?.getBoolean("pw_side") == true
         pendingProvider = savedInstanceState?.getString("pw_provider")?.let { s -> ComponentName.unflattenFromString(s) }
 
         tilt = TiltSensor(this)
@@ -131,7 +133,12 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         drawer.overlay = { c -> home.drawLaunchOverDrawer(c) }
         home.drawerIcon = { app, r, anywhere -> drawer.iconRect(app, r, anywhere) }
         home.drawerList = { r -> drawer.listRect(r) }
+        side = SidePanel(this, this)
+        home.sideWidget = { id, r -> side.place(id, r) }
+        home.sideCorner = { id -> side.cornerOf(id) }
+        side.overlay = { c -> home.drawLaunchOverDrawer(c) }
         home.onWindowFrame = {
+            if (side.isOpen) side.window(home.windowWidget, home.homeScale, home.windowShown)
             if (home.isLaunching != openFast) { openFast = home.isLaunching; askFast() }
             if (drawer.launching != null) {
                 if (home.windowShown) drawer.zoom = home.homeScale else drawer.launching = null
@@ -141,6 +148,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (!home.isLaunching) RecentsGesture.coverDone()
         }
         root.addView(drawer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(side, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         drawerMode = HomeSettings.load(this).drawer
         iconShape = iconLook()
         anchor = View(this)
@@ -156,6 +164,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             barsTop = bars.top
             drawer.insetTop = if (splitWaiting) (home.height * SPLIT_FREE).toInt() else bars.top
             drawer.insetBottom = bars.bottom
+            side.insetTop = bars.top; side.insetBottom = bars.bottom
             val keys = insets.getInsets(WindowInsets.Type.ime()).bottom
             drawer.keyboard(keys)
             if (namingOf != null) { if (keys > 0) nameKeys = true else if (nameKeys) root.post { endNaming() } }
@@ -170,6 +179,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
                 lockAway.on -> lockAway.leave()
                 namingOf != null -> endNaming()
                 drawer.isOpen -> drawer.close()
+                side.isOpen -> side.back()
                 home.isMenuOpen -> home.dismissMenu()
                 home.isFolderOpen -> home.closeFolder()
                 else -> { home.stopResize(); home.goToPage(0) }
@@ -197,6 +207,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         super.onSaveInstanceState(outState)
         outState.putInt("pw_id", pendingWidgetId)
         outState.putInt("pw_stack", stackTarget)
+        outState.putBoolean("pw_side", forSide)
         pendingProvider?.let { p -> outState.putString("pw_provider", p.flattenToString()) }
     }
 
@@ -227,7 +238,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         if (home.isEditing) { home.postDelayed({ finishReload(m, revision) }, 300L); return }
         loading = false
         if (HomeModel.revision != revision) { reload(); return }
-        if (restored) { restored = false; Backup.dropUnused(widgetHost, m.widgets().flatMapTo(HashSet()) { it.allIds() }) }
+        if (restored) { restored = false; Backup.dropUnused(widgetHost, m.widgets().flatMapTo(HashSet()) { it.allIds() }.also { it.addAll(side.ids) }) }
         if (uninstalled.isNotEmpty()) {
             val kept = m.allApps.mapTo(HashSet()) { it.component }
             model?.let { old ->
@@ -307,6 +318,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private val rebuildWidget: (Int) -> Unit = { id ->
         val w = model?.widgets()?.firstOrNull { it.allIds().contains(id) }
         if (w != null && !isDestroyed) { createWidgetView(w, id); home.refresh() }
+        else if (!isDestroyed && side.has(id)) side.recreate(id)
     }
 
     private fun createWidgetView(w: WidgetItem, id: Int = w.widgetId) {
@@ -319,11 +331,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         }
     }
 
+    /** Salir con «atrás» de algo que se veía sobre el bloqueo no pasa por [onNewIntent]. */
+    private val stillLocked = Runnable { LockActivity.homeLocked(this) }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Lo trae el reloj del bloqueo al irse, no el botón de inicio: se queda como estaba.
         if (intent.getBooleanExtra(LockActivity.QUIET, false)) return
-        if (LockActivity.backFromCamera(this)) return
+        if (LockActivity.homeLocked(this)) return
         splitAt = 0L
         // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
         // nos quedamos en la página desde la que se abrió.
@@ -337,6 +352,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         if (menu) home.dismissMenu()
         when {
             drawer.isOpen -> drawer.close()
+            side.isOpen -> side.close()
             home.isFolderOpen -> home.closeFolder()
             !menu -> { home.stopResize(); home.goToPage(0) }
         }
@@ -390,7 +406,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun holdApp(pkg: String?, shot: android.graphics.Bitmap, bare: Boolean): View? {
         val m = model ?: return null
         if (resumedNow || home.width == 0 || home.isMenuOpen) return null
-        if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
+        foldStale()
         home.hold(pkg, shot, bare, m.allApps)
         if (drawer.isOpen) drawer.launching = home.windowApp
         setApart(true)
@@ -402,7 +418,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     fun dropApp() = home.dropHeld()
     /** Hacia la vista de recientes: la ventana va a su tarjeta; luego el escritorio se desvanece y ella no. */
     fun cardApp(centered: Boolean, response: Float = 0.36f) = home.toCard(centered, response)
-    fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate() }
+    fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate(); if (side.isOpen) side.invalidate() }
+    /** Tras un buen rato fuera se vuelve al escritorio, no al cajón ni al panel. */
+    private fun foldStale() {
+        if (SystemClock.uptimeMillis() - leftAt <= DRAWER_KEEP_MS) return
+        if (drawer.isOpen) { drawer.launching = null; drawer.close(false) }
+        if (side.isOpen) side.close(false)
+    }
     fun drawApart(c: android.graphics.Canvas) = home.drawApart(c)
     val deskStill: Boolean get() = home.deskStill
     /** Hacia las recientes desde el escritorio: lo que dibuja el escenario mientras llegan, y cuánto se aleja el escritorio. */
@@ -421,10 +443,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         private set
     val barHeight: Int get() = home.insetTop
     /** Lo que hay detrás de la barra de estado: si cambia, una imagen suya ya no vale. */
-    fun barLook() = "${drawer.isOpen} ${home.behindBar()}"
+    fun barLook() = "${drawer.isOpen} ${side.isOpen} ${home.behindBar()}"
     val lifted: Float get() = home.lift
     fun liftHome(p: Float) = home.liftTo(p)
     fun dropLift() = home.liftDone()
+    /** El cajón o el panel de widgets están delante del escritorio. */
+    val layerOpen: Boolean get() = drawer.isOpen || side.isOpen
+    fun closeLayer() { if (drawer.isOpen) drawer.close() else if (side.isOpen) side.close() }
     fun dropToHome() { if (home.held && home.windowStill) { launchedApp = false; home.playReturn() } }
 
     private val recentRow = Runnable { if (!drawer.isOpen) drawer.refreshRecent() }
@@ -458,6 +483,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         behindLock = lockedAway || LockActivity.present
+        // Al desbloquear entra el escritorio, no el panel.
+        if (lockedAway && side.isOpen && !launchedApp) side.close(false)
         home.removeCallbacks(notCovered)
         if (aside) { aside = false; home.stepBack() }
         else if (leftFrom >= 0 && !launchedApp && !lockedAway) { home.openedFrom(leftFrom, windowColor(null)); launchedApp = home.windowShown }
@@ -532,6 +559,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private fun applySystemBars() {
         val ink = home.darkInk
         if (drawer.dark == ink) drawer.dark = !ink
+        side.dark = !ink
         lightIcons = !ink
         SystemBars.apply(this, home.dark, !ink)
         // La barra de abajo no se ve en el escritorio, solo dentro de las apps. El sitio que ocupa se sigue respetando.
@@ -558,7 +586,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
             if (!resumedNow) return
             if (!home.isIdle || drawer.isOpen) { home.postDelayed(this, 700); return }
             warmed = true
-            home.warmUp(); drawer.prewarm()
+            home.warmUp(); drawer.prewarm(); if (home.hasSide) side.prewarm()
             home.postDelayed(warmStage, 600)
         }
     }
@@ -578,6 +606,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
         home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
         home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
+        home.removeCallbacks(stillLocked); home.postDelayed(stillLocked, 400L)
         wasHome = Safety.isHome(this)
         home.removeCallbacks(notCovered); leftFrom = -1
         if (aside) { aside = false; launchedApp = false }
@@ -593,7 +622,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         Badges.ensureConnected(this)
         applySystemBars()
         val sc = when (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("anim_speed", 1)) { 0 -> 1f; 2 -> 0.6f; else -> 0.75f }
-        home.animScale = sc; drawer.animScale = sc
+        home.animScale = sc; drawer.animScale = sc; side.animScale = sc
         home.pageFx = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("page_fx", 0)
         drawer.iconPx = home.iconPx
         drawer.cols = hs.cols
@@ -601,6 +630,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         drawer.searchBelow = dp.getInt("drawer_search", 1) == 1
         drawer.keyboardFirst = dp.getInt("drawer_keyboard", 0) == 1
         drawer.suggest = dp.getBoolean("drawer_suggest", true)
+        val besides = dp.getBoolean(SidePanel.ON, false)
+        if (besides != home.hasSide) { home.hasSide = besides; if (besides) home.postDelayed({ if (resumedNow && home.hasSide && home.isIdle) side.prewarm() }, 900L) else side.release() }
         val way = HomeSettings.drawerWay(dp); home.drawerUp = way != 1; home.drawerDown = way != 0; home.hasDrawer = drawerMode
         drawer.recent = dp.getBoolean("drawer_recent", true)
         // Después de la vuelta al escritorio: rehacer la lista en plena animación daría un tirón.
@@ -614,7 +645,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
         if (HomeModel(this).takeRestored()) {
             sp.edit().remove("reset_layout").remove("suggest_layout").commit()
-            cachedModel = null; restored = true
+            cachedModel = null; restored = true; side.reload()
             wallVer = -2L
             lastSpecKey = specKey()
             reload()
@@ -641,6 +672,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         home.palette = Palettes.index(this)
         syncWallpaper()
         home.weather = Weather.current(this)
+        if (side.isOpen) side.postDelayed({ side.refresh() }, 900L)
         // Cuando ya se ha visto la vuelta al escritorio: leer el pronóstico y rehacer el widget daba un tirón en plena animación.
         home.removeCallbacks(weatherTick); home.postDelayed(weatherTick, 1800L)
         // La primera vez, pedir la ubicación aproximada para el clima (se puede usar ciudad manual).
@@ -659,7 +691,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         } else if (launchedApp || fromRecents) {
             launchedApp = false
             // Se vuelve al cajón, a su icono; tras un buen rato fuera, al escritorio.
-            if (drawer.isOpen && SystemClock.uptimeMillis() - leftAt > DRAWER_KEEP_MS) { drawer.launching = null; drawer.close(false) }
+            foldStale()
             home.playReturn(!fromRecents)
             // El relevo, como con el gesto: cuando el sistema ha terminado de meter el escritorio.
             if (hiddenBack) takeOver()
@@ -857,7 +889,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     // ---------------- Apps abiertas desde un widget ----------------
 
     /** Acaban de tocar un widget: lo que se abra ahora es suyo. */
-    val widgetTapped: Boolean get() = resumedNow && home.tappedWidget(TAP_MS) >= 0
+    val widgetTapped: Boolean get() = resumedNow && tappedNow() >= 0
+    private fun tappedNow() = if (side.isOpen) side.tapped(TAP_MS) else home.tappedWidget(TAP_MS)
 
     /** Se ha elegido abrir las apps con la animación del sistema. */
     private val systemOpens: Boolean get() = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1
@@ -873,7 +906,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         val app = if (pkg == packageName) null else pkg
         // Sin datos, el clima abre nuestros ajustes: su mismo color de partida.
         val color = if (pkg == packageName && Weather.current(this) == null) 0xFF8CA8FA.toInt() else windowColor(app)
-        val id = home.tappedWidget(TAP_MS)
+        val id = tappedNow()
         val go = Runnable {
             try {
                 val o = Bundle(); if (options != null) o.putAll(options)
@@ -1014,7 +1047,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         lockAway.paused()
         endNaming()
         home.removeCallbacks(neverOpened); home.removeCallbacks(unstick); home.removeCallbacks(uncover)
-        leftFrom = if (launchedApp) -1 else home.tappedWidget(TAP_MS)
+        leftFrom = if (launchedApp) -1 else tappedNow()
         if (launchedApp) home.postDelayed(notCovered, 900L)
         lastPage = home.currentPageIndex
         home.removeCallbacks(weatherTick)
@@ -1206,7 +1239,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         if (!pin) list.add(tile(5, L("Información", "Info"), G_INFO))
         if (m.isInDock(app)) list.add(tile(1, L("Quitar dock", "Off dock"), G_DOCK)) else list.add(tile(2, L("Al dock", "To dock"), G_DOCK))
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
-        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
+        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
         if (!pin && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
         val sc = if (pin) emptyList() else shortcutsOf(app)
@@ -1268,6 +1301,26 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
 
     /** El escritorio se desenfoca y se aleja un poco detrás del cajón de cristal. */
     override fun openDrawer() { if (model != null && drawerMode) drawer.open(home.drawerDown && !home.drawerUp) }
+    // ---------------- Panel de widgets ----------------
+
+    override fun sideDrag(dx: Float) { if (model != null) side.dragTo(dx / home.width.coerceAtLeast(1)) }
+    override fun sideRelease(open: Boolean, velocity: Float) { if (side.isOpen || open) side.settle(open, velocity / home.width.coerceAtLeast(1)) else side.close(false) }
+    override fun openSide() { if (model != null && home.hasSide) side.open() }
+    override fun sideProgress(p: Float) { home.drawerAmt = p.coerceIn(0f, 1f) }
+    override fun sideMoving(on: Boolean) = drawerMoving(on)
+    override fun sideView(id: Int): View {
+        val info = awm.getAppWidgetInfo(id)
+        return try { if (info == null) WidgetGuard.errorView(this) else widgetHost.createView(applicationContext, id, info) } catch (_: Throwable) { WidgetGuard.errorView(this) }
+    }
+    override fun sideAdd() = pickWidget(toSide = true)
+    override fun sideRemoved(id: Int) { try { widgetHost.deleteAppWidgetId(id) } catch (_: Throwable) { } }
+    override fun sideSized(id: Int, w: Int, h: Int) = widgetResized(id, w, h)
+    override fun sideScale(v: View, w: Int) = home.listScale(v, w)
+    override fun sideDress(v: SafeWidgetView, k: Float, corner: Float, square: Boolean, x: Float, y: Float) = home.dressAside(v, k, corner, square, x, y)
+    override fun sideGlass(v: View) = home.glassAside(v)
+    override val sideCell: Float get() = home.cellHeightPx
+    override val sideSaver: Boolean get() = home.saver
+
     override fun drawerProgress(p: Float) { home.drawerAmt = p.coerceIn(0f, 1f) }
 
     override fun drawerGlassMoved() = home.invalidate()
@@ -1324,8 +1377,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
         opts.add(if (onDesk) L("Ya está en el escritorio", "Already on the home screen") else L("Añadir al escritorio", "Add to home screen"))
         if (Edition.huawei) { opts.add(L("Ventana flotante", "Floating window")); opts.add(L("Pantalla dividida", "Split screen")) }
         opts.add(L("Información de la app", "App info"))
-        opts.add(L("Desinstalar", "Uninstall"))
-        GlassChoice.show(this, home.dark, app.label, opts, setOf(opts.size - 1)) { i ->
+        val out = removable(app); if (out) opts.add(L("Desinstalar", "Uninstall"))
+        GlassChoice.show(this, home.dark, app.label, opts, if (out) setOf(opts.size - 1) else emptySet()) { i ->
             when (if (i > 0 && !Edition.huawei) i + 2 else i) {
                 0 -> if (!onDesk) {
                     if (m.addToDesktop(app, home.currentPageIndex)) { toast(L("Añadida al escritorio", "Added to the home screen")); home.refresh() }
@@ -1589,18 +1642,38 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     // ---------------- Widgets ----------------
 
     private fun widgetsOf(app: AppInfo) = awm.getInstalledProvidersForPackage(app.component.packageName, android.os.Process.myUserHandle())
+    /**
+     * Si la app se puede desinstalar. Las del sistema no: Android solo enseñaría un aviso de que no se puede. Huawei trae además unas
+     * cuantas suyas que sí se quitan (la calculadora, la brújula); van como del sistema, pero con una marca propia.
+     */
+    private fun removable(app: AppInfo): Boolean = try {
+        val info = packageManager.getApplicationInfo(app.component.packageName, 0)
+        info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 || huaweiFlags(info) and HW_REMOVABLE != 0
+    } catch (_: Throwable) { true }
+    private fun huaweiFlags(info: android.content.pm.ApplicationInfo): Int {
+        val v = try { info.javaClass.getField("hwFlags").getInt(info) } catch (_: Throwable) {
+            try {
+                val ex = Class.forName("com.huawei.android.content.pm.ApplicationInfoEx")
+                ex.getMethod("getHwFlags").invoke(ex.getConstructor(info.javaClass).newInstance(info)) as Int
+            } catch (_: Throwable) { return 0 }
+        }
+        return v
+    }
+    /** Preinstalada que se puede quitar, de fábrica o ya actualizada. */
+    private val HW_REMOVABLE = 0x2000000 or 0x4000000
+
     private fun hasWidgets(app: AppInfo) = try { widgetsOf(app).isNotEmpty() } catch (_: Throwable) { false }
 
     /** El selector: con todos los widgets, o solo los de la app [from]. */
-    private fun pickWidget(stack: WidgetItem? = null, from: AppInfo? = null) {
-        stackTarget = stack?.widgetId ?: -1
+    private fun pickWidget(stack: WidgetItem? = null, from: AppInfo? = null, toSide: Boolean = false) {
+        stackTarget = stack?.widgetId ?: -1; forSide = toSide
         // Puede haber más de mil: la lista se pide y se prepara en segundo plano.
         val cells = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)
         // Con la hoja encima, el escritorio deja de animarse.
         home.paused = true
         WidgetPickerSheet(this, home.dark, from != null, { if (from != null) widgetsOf(from) else awm.installedProviders }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
             home.paused = !resumedNow; home.invalidate()
-        }).show()
+        }, if (toSide) L("Toca uno para añadirlo al panel", "Tap one to add it to the panel") else null).show()
     }
 
     /** Celdas que necesita un widget (usa targetCellWidth/Height si el widget los declara). */
@@ -1651,7 +1724,16 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     private fun finishAddWidget(id: Int) {
         val m = model
         val info = awm.getAppWidgetInfo(id)
-        if (m == null || info == null) { cancelPendingWidget(); return }
+        if (info == null || m == null && !forSide) { cancelPendingWidget(); return }
+        if (forSide) {
+            forSide = false; stackTarget = -1
+            val (cx, cy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className).isNotEmpty() } ?: spansFor(info)
+            pickedSpan = null; pendingWidgetId = -1; pendingProvider = null
+            // El panel tiene cuatro columnas: lo que pasa de media pantalla la ocupa entera.
+            side.add(SidePanel.Entry(id, info.provider, if (cx >= 3) SidePanel.COLS else cx, cy))
+            return
+        }
+        if (m == null) return
         // Por identificador: el escritorio puede haberse recargado mientras se elegía.
         val st = if (stackTarget >= 0) m.widgets().firstOrNull { it.allIds().contains(stackTarget) } else null
         stackTarget = -1
@@ -1678,11 +1760,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     }
 
     private var stackTarget = -1
+    /** El que se está eligiendo va al panel de la izquierda. */
+    private var forSide = false
     /** El tamaño elegido en el selector, si el widget ofrece más de uno. */
     private var pickedSpan: Pair<Int, Int>? = null
 
     private fun cancelPendingWidget() {
-        stackTarget = -1
+        stackTarget = -1; forSide = false
         if (pendingWidgetId >= 0) try { widgetHost.deleteAppWidgetId(pendingWidgetId) } catch (_: Throwable) { }
         pendingWidgetId = -1; pendingProvider = null
     }

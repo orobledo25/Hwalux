@@ -41,16 +41,17 @@ object Backup {
     /** Lo único que entra y sale de una copia, con su tipo. */
     private val KEYS: Map<String, Map<String, Int>> = mapOf(
         Notes.FILE to mapOf(Notes.KEY to TEXT),
+        SidePanel.FILE to mapOf(SidePanel.KEY to TEXT),
         HOME to mapOf("layout" to TEXT, "dock" to TEXT),
         LOOK to mapOf("dark_mode" to INT),
         WALL to mapOf("palette" to INT, "light_level" to INT, "mode" to INT, "scene" to INT, "roam" to BOOL, "frame_zoom" to INT, "frame_x" to INT, "frame_y" to INT,
             "lock_mode" to INT, "lock_scene" to INT, "lock_frame_zoom" to INT, "lock_frame_x" to INT, "lock_frame_y" to INT),
-        Weather.FILE to mapOf("on" to BOOL, "manual" to BOOL, "city" to TEXT, "lat" to REAL, "lon" to REAL),
+        Weather.FILE to mapOf("on" to BOOL, Weather.SOURCE to TEXT, "manual" to BOOL, "city" to TEXT, "lat" to REAL, "lon" to REAL),
         HomeSettings.FILE to mapOf(
             "cols" to INT, "lock_style" to INT, "lock_solid" to INT, "lock_clear" to INT, "lock_weight" to INT, "clock_style" to INT, "clock_clear" to INT, "clock_weight" to INT, "clock_solid" to INT, "clock_color" to INT, "clock_size" to INT, "lock_color" to INT, "lock_size_0" to INT, "lock_size_1" to INT, "lock_size_2" to INT, "lock_size_3" to INT, "lock_size_4" to INT, "rows" to INT, "icon_dp" to INT, "icon_shape" to INT, "icon_source" to INT, "blur_dp" to INT, "refract_dp" to INT, "tint_pct" to INT,
             "anim_speed" to INT, "open_anim" to INT, "page_fx" to INT, "glass_style" to INT, "hold" to INT, "nav_style" to INT, "swipe_down" to INT, "drawer_swipe" to INT, "drawer_search" to INT, "drawer_keyboard" to INT, "drawer_suggest" to BOOL, "drawer_new" to BOOL, "drawer_recent" to BOOL, "nav_hide_home" to BOOL, "open_early" to BOOL,
             "icon_pack" to TEXT, "widget_tint" to INT, "labels" to BOOL, "folder_labels" to BOOL, "clock" to BOOL, "lock_fly" to BOOL, "lock_fly_ms" to INT, "saver" to BOOL, "dock_glass" to BOOL,
-            "widget_glass" to BOOL, "drawer_mode" to BOOL, "badges" to BOOL, "badges_keep" to BOOL, "unlock_wave" to BOOL, "recents_gesture" to BOOL, "tap_lock" to BOOL, "lock_notices" to BOOL, "lock_music" to BOOL, "lock_keys" to BOOL, "lock_charge" to BOOL,
+            SidePanel.ON to BOOL, "widget_glass" to BOOL, "drawer_mode" to BOOL, "badges" to BOOL, "badges_keep" to BOOL, "unlock_wave" to BOOL, "recents_gesture" to BOOL, "tap_lock" to BOOL, "lock_notices" to BOOL, "lock_music" to BOOL, "lock_keys" to BOOL, "lock_charge" to BOOL,
         ),
     )
 
@@ -102,6 +103,7 @@ object Backup {
                 add(out, p[1], p[2])
                 p.getOrNull(8)?.split(',')?.forEach { s -> if ('|' in s) add(out, s.substringBefore('|'), s.substringAfter('|')) }
             }
+            for (e in SidePanel.parse(prefs[SidePanel.FILE]?.get(SidePanel.KEY) as? String)) out.add(Pair(e.id, e.provider))
             out
         }
         private fun add(out: MutableList<Pair<Int, ComponentName>>, id: String, cn: String) {
@@ -169,6 +171,11 @@ object Backup {
         for ((file, values) in plan.prefs) {
             // Las notas se suman: restaurar una copia vieja no borra las de después.
             if (file == Notes.FILE) { ok = Notes.merge(ctx, values[Notes.KEY] as? String) && ok; continue }
+            // Una copia de antes del panel no lo vacía.
+            if (file == SidePanel.FILE) {
+                val saved = values[SidePanel.KEY] as? String ?: continue
+                ok = ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putString(SidePanel.KEY, SidePanel.remap(saved, ids)).commit() && ok; continue
+            }
             val e = ctx.getSharedPreferences(file, Context.MODE_PRIVATE).edit()
             when (file) {
                 HOME -> {

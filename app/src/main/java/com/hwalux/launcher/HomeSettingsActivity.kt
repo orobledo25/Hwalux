@@ -398,6 +398,16 @@ class HomeSettingsActivity : Activity() {
         if (page == "clima") {
         // Clima
         section(L("Clima", "Weather"))
+        val credit = TextView(this)
+        // La licencia de Open-Meteo pide un enlace, no solo el nombre: los dos se pueden tocar.
+        fun credits(): CharSequence {
+            val t = android.text.SpannableString(Weather.credit(this) + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + ".")
+            fun link(what: String, url: String) { val i = t.indexOf(what); if (i >= 0) t.setSpan(android.text.style.URLSpan(url), i, i + what.length, 0) }
+            if (Weather.open(this)) { link("Open-Meteo.com", "https://open-meteo.com/"); link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/") }
+            return t
+        }
+        credit.text = credits(); credit.setLinkTextColor(ui.accentText)
+        credit.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         // En automático muestra la zona detectada y al tocarla se vuelve a ubicar; si no, la ciudad elegida.
         val place = ui.row(L("Zona", "Area"), " ", null, { if (Weather.manual(this)) askCity() else locateAgain() })
         val texts = place.getChildAt(0) as LinearLayout
@@ -418,8 +428,13 @@ class HomeSettingsActivity : Activity() {
                 else if (Weather.cityName(this) == null) askCity()
             }, 200f)),
             place,
-            TextView(this).apply {
-                text = Weather.ATTRIBUTION + L(". Ubicación aproximada (~1 km); se usa para pedir el tiempo. ", ". Approximate location (~1 km); used to get the weather. ") + Cities.ATTRIBUTION + L(". Mapa: ", ". Map: ") + MapData.CREDIT + "."
+            ui.row(L("Fuente del clima", "Weather source"), L("Si las mañanas frías salen con grados de más, prueba Open-Meteo. Recibe tu zona aproximada en lugar de MET Norway",
+                "If cold mornings read too warm, try Open-Meteo. It gets your approximate area instead of MET Norway"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf("MET Norway", "Open-Meteo"), if (Weather.open(this)) 1 else 0) { i ->
+                Weather.setOpen(this, i == 1); credit.text = credits()
+                Weather.refreshIfNeeded(this, weatherDone)
+            }, -1f),
+            credit.apply {
                 textSize = 12f; setTextColor(ui.text2); setPadding(0, ui.px(10f), 0, ui.px(12f))
             },
         )
@@ -600,6 +615,8 @@ class HomeSettingsActivity : Activity() {
             }, -1f),
             spacer(10f),
             ui.dividerView(),
+            ui.row(L("Panel de widgets", "Widget panel"), L("Desliza a la derecha en la primera página para abrirlo. Tú eliges qué widgets lleva", "Swipe right on the first page to open it. You choose which widgets it has"),
+                ui.switchView(sp.getBoolean(SidePanel.ON, false)) { v -> HomeSettings.putBool(this, SidePanel.ON, v) }),
             ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, -1f),
             spacer(12f),
