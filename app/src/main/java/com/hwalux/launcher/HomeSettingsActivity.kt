@@ -608,6 +608,8 @@ class HomeSettingsActivity : Activity() {
             }, -1f),
             spacer(10f),
             ui.dividerView(),
+            ui.row(L("Panel de widgets", "Widget panel"), L("Desliza a la derecha en la primera página para abrirlo. Tú eliges qué widgets lleva", "Swipe right on the first page to open it. You choose which widgets it has"),
+                ui.switchView(sp.getBoolean(SidePanel.ON, false)) { v -> HomeSettings.putBool(this, SidePanel.ON, v) }),
             ui.row(L("Mantener presionado", "Press and hold"), L("Lo que tardan en salir las opciones", "How long until the options show up"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Corto", "Short"), L("Medio", "Medium"), L("Largo", "Long")), sp.getInt("hold", 1).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "hold", i) }, -1f),
             spacer(12f),

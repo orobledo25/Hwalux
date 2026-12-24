@@ -44,6 +44,8 @@ class WidgetPickerSheet(
     private val spans: (AppWidgetProviderInfo) -> Pair<Int, Int>,
     private val onPick: (AppWidgetProviderInfo, Int, Int) -> Unit,
     private val onClose: () -> Unit,
+    /** Adónde irá el que se elija, si no es a esta página. */
+    private val hint: String? = null,
 ) {
     private class Entry(val info: AppWidgetProviderInfo, val label: String, val sx: Int, val sy: Int) {
         val key: String = info.provider.flattenToString() + "/" + sx + "x" + sy
@@ -99,7 +101,7 @@ class WidgetPickerSheet(
             setPadding(ui.px(4f), ui.px(6f), 0, 0)
         })
         root.addView(TextView(act).apply {
-            text = L("Toca uno para añadirlo a esta página", "Tap one to add it to this page"); textSize = 14f; setTextColor(ui.text2)
+            text = hint ?: L("Toca uno para añadirlo a esta página", "Tap one to add it to this page"); textSize = 14f; setTextColor(ui.text2)
             setPadding(ui.px(4f), 0, 0, ui.px(8f))
         })
         val status = TextView(act).apply { text = L("Cargando…", "Loading…"); setTextColor(ui.text2); textSize = 14f; setPadding(ui.px(4f), ui.px(20f), 0, 0) }

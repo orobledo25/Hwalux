@@ -74,6 +74,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         fun widgetResized(widgetId: Int, wPx: Int, hPx: Int)
         fun stackRotated()
         fun openDrawer()
+        /** Hacia la derecha en la primera página: [dx] px recorridos con el dedo. */
+        fun sideDrag(dx: Float)
+        /** [velocity]: px/s hacia la derecha al soltar. */
+        fun sideRelease(open: Boolean, velocity: Float)
+        fun openSide()
     }
 
     init {
@@ -328,6 +333,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var downX = 0f
     private var downY = 0f
     private var dragH = false
+    /** El panel de widgets está encendido: ver [SidePanel]. */
+    var hasSide = false
+    /** El dedo lo está sacando. */
+    private var dragSide = false
     private var dragV = false
     /** El deslizamiento vertical empezó hacia abajo. */
     private var dragDown = false
@@ -547,18 +556,44 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** La carpeta en la que acaba de entrar la ventana: al llegar da un pequeño rebote. */
     private var intoFolder: FolderItem? = null
 
+    /** Un widget del panel de la izquierda: su vista y su sitio en la pantalla. */
+    var sideWidget: ((Int, RectF) -> View?)? = null
+    var sideCorner: ((Int) -> Float)? = null
+    /** El widget cuyo contenido va ahora en la ventana de una app, o -1. */
+    val windowWidget: Int get() = if (launchProgress >= 0f) launchWidget else -1
+
+    /** Un widget del panel: con el mismo aspecto y el mismo fondo que tendría aquí. */
+    fun dressAside(v: SafeWidgetView, k: Float, corner: Float, square: Boolean, x: Float, y: Float) {
+        v.contentScale = k; v.onDark = dark || photo != null && photoLight < 0.45f; v.whiteText = !darkInk
+        v.corner = corner; v.edgeToEdge = square && !widgetGlass
+        (v.live as? ClockView)?.look(dark, weather)
+        widgetSoft?.let { v.live?.feed(it, x, y, 0f, 0f, corner, widgetSharp, widgetVeil) }
+    }
+    fun glassAside(v: View): Boolean = v is SafeWidgetView && !v.bare && (widgetGlass || v.needsGlass)
+    private var widgetSoft: Shader? = null
+
     /** Sitio y contenido del widget de la ventana; false si ya no está a la vista. */
     private fun placeWidget(): Boolean {
-        val w = widgetItems[launchWidget] ?: return false
-        val v = widgetViews[launchWidget] ?: return false
-        if (w.widgetId != launchWidget || w.page != currentPage || v.width <= 1 || v.height <= 1) return false
-        targetRect(w, launchFrom)
-        launchCorner = radiusOf(w, launchFrom) / max(launchFrom.width(), 1f)
-        launchFrom.offset(-scrollX0, 0f)
-        launchIn = IN_PAGE; launchScroll = scrollX0
+        val beside = sideWidget?.invoke(launchWidget, launchFrom)
+        val v: View
+        val corner: Float
+        if (beside != null) {
+            // Está en el panel de la izquierda: la ventana va por encima de él, como con el cajón.
+            v = beside; corner = sideCorner?.invoke(launchWidget) ?: (22f * d)
+            launchIn = IN_DRAWER; launchScroll = 0f
+        } else {
+            val w = widgetItems[launchWidget] ?: return false
+            v = widgetViews[launchWidget] ?: return false
+            if (w.widgetId != launchWidget || w.page != currentPage || v.width <= 1 || v.height <= 1) return false
+            targetRect(w, launchFrom)
+            corner = radiusOf(w, launchFrom)
+            launchFrom.offset(-scrollX0, 0f)
+            launchIn = IN_PAGE; launchScroll = scrollX0
+        }
+        launchCorner = corner / max(launchFrom.width(), 1f)
         // Sus propias vistas, no una foto: nítido a cualquier tamaño y sin esperar a la GPU.
         widgetNode.setPosition(0, 0, v.width, v.height)
-        widgetNode.setOutline(android.graphics.Outline().apply { setRoundRect(0, 0, v.width, v.height, radiusOf(w, launchFrom) / max(v.scaleX, 0.1f)) })
+        widgetNode.setOutline(android.graphics.Outline().apply { setRoundRect(0, 0, v.width, v.height, corner / max(v.scaleX, 0.1f)) })
         widgetNode.clipToOutline = true
         widgetNode.setRenderEffect((v as? SafeWidgetView)?.ink)
         val c = widgetNode.beginRecording(v.width, v.height)
@@ -1599,7 +1634,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private val LIST_WIDTH = 188f
 
     /** Escala de una lista: usan la misma letra a cualquier ancho y en dos celdas cortan los textos, así que se preparan para un ancho cómodo y se dibujan reducidas. */
-    private fun listScale(v: View, w: Int): Float = if (v is SafeWidgetView && v.hasList) (w / (LIST_WIDTH * d)).coerceIn(0.76f, 1f) else 1f
+    internal fun listScale(v: View, w: Int): Float = if (v is SafeWidgetView && v.hasList) (w / (LIST_WIDTH * d)).coerceIn(0.76f, 1f) else 1f
 
     /** Le da su tamaño y, si cambió, se lo dice al widget. */
     private fun sizeWidget(id: Int, v: View, w: Int, h: Int, tell: Boolean) {
@@ -1629,6 +1664,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Coloca cada vista de widget sobre su rectángulo (animado) en pantalla. */
     private fun positionWidgets(rects: IdentityHashMap<HomeItem, RectF>, soft: Shader) {
+        widgetSoft = soft
         val m = model
         val onDark = dark || photo != null && photoLight < 0.45f
         for ((id, v) in widgetViews) {
@@ -4338,7 +4374,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val y = dockRect.top - 32f * d
         out.add(Spot("paginas", L("Escritorio, página ${here + 1} de $n", "Home screen, page ${here + 1} of $n"), RectF(0f, y, width.toFloat(), dockRect.top - 2f * d),
             tapLabel = if (hasDrawer) L("Abrir el cajón de apps", "Open the app drawer") else L("Página siguiente", "Next page"), holdLabel = L("Menú del escritorio", "Home screen menu"),
-            next = if (here < n - 1) ({ goToPage(here + 1) }) else null, back = if (here > 0) ({ goToPage(here - 1) }) else null,
+            next = if (here < n - 1) ({ goToPage(here + 1) }) else null, back = if (here > 0) ({ goToPage(here - 1) }) else if (hasSide) ({ host.openSide() }) else null,
             hold = { host.longPressEmpty(width / 2f, y); invalidate() }, tap = if (hasDrawer) ({ host.openDrawer() }) else if (n > 1) ({ goToPage((here + 1) % n) }) else null))
         for (i in m.dock.indices) {
             val r = dockIcon(i, max(m.dock.size, 1), RectF()); val a = m.dock[i]
@@ -4460,7 +4496,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (isDragging) cancelDrag() // un toque nuevo: lo que quedara a medio arrastrar vuelve a su sitio
         touching = true
         downX = e.x; downY = e.y; downAt = e.eventTime
-        dragH = false; dragV = false; moved = false; longFired = false; longHit = null; menuGesture = false
+        dragH = false; dragSide = false; dragV = false; moved = false; longFired = false; longHit = null; menuGesture = false
         dragFolderH = false
         val folderScrollAnim0 = folderScrollAnim.isRunning
         folderScrollAnim.cancel()
@@ -4610,7 +4646,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             else if (drawerUp && (dy < 0f || drawerAmt > 0f)) host.drawerDrag(max(0f, dragFromY - e.y))
         }
         if (dragH) {
-            scrollX0 = Motion.rubber(scrollAtDown - (e.x - dragFromX), 0f, (pageCount - 1) * width.toFloat(), width.toFloat())
+            val past = e.x - dragFromX - scrollAtDown
+            if (hasSide && openFolder == null && pageAtDown == 0 && past > 0f && !isDragging) dragSide = true
+            if (dragSide) host.sideDrag(max(past, 0f))
+            scrollX0 = if (dragSide && past > 0f) 0f else Motion.rubber(scrollAtDown - (e.x - dragFromX), 0f, (pageCount - 1) * width.toFloat(), width.toFloat())
             invalidate()
         }
     }
@@ -4685,6 +4724,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                         val v = velocity
                         v?.computeCurrentVelocity(1000)
                         val vx = v?.xVelocity ?: 0f
+                        if (dragSide) {
+                            dragSide = false
+                            val past = e.x - dragFromX - scrollAtDown
+                            if (past > 0f) { host.sideRelease(if (abs(vx) > 400 * d) vx > 0f else past > width * 0.35f, vx); goToPage(0); velocity?.recycle(); velocity = null; return true }
+                            host.sideRelease(false, 0f)
+                        }
                         var target = (scrollX0 / width).roundToInt()
                         if (abs(vx) > 400 * d) target = if (vx < 0) pageAtDown + 1 else pageAtDown - 1
                         goToPage(target, velocity = -vx)
@@ -4717,6 +4762,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (dragH || caught) goToPage((scrollX0 / width).roundToInt())
                 // El sistema se quedó el gesto: sin esto el cajón se quedaba a medio abrir.
                 if (dragV && drawerAmt > 0f) host.drawerRelease(false, 0f)
+                if (dragSide) { dragSide = false; host.sideRelease(false, 0f) }
                 velocity?.recycle(); velocity = null
             }
         }
