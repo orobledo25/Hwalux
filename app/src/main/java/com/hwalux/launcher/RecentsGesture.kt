@@ -185,6 +185,7 @@ class RecentsGesture : AccessibilityService() {
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)
+        if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) Unread.opened(pkg)
         HomeActivity.current?.appInFront(pkg)
         if (HomeActivity.current?.inFront != true) show(false)
     }

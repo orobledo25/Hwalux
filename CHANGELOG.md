@@ -10,6 +10,7 @@
 - New Permissions page: what each feature uses, whether it is on, and a direct way to turn it on.
 - Options that lack a permission now say so and open the place where it is given.
 - Settings are regrouped, with their own pages for gestures and system bars. Resetting the settings now asks first.
+- Badges keep counting messages, email and missed calls you cleared from the panel until you open the app. It can be turned off in Settings, Notifications.
 
 ## 1.1.7
 

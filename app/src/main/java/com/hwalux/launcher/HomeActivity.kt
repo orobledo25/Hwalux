@@ -1020,6 +1020,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host {
     override fun launch(app: AppInfo, bounds: RectF) = launch(app, bounds, false)
 
     private fun launch(app: AppInfo, bounds: RectF, fromDrawer: Boolean) {
+        Unread.opened(app.component.packageName)
         if (home.isLaunching) return
         if (splitOpen) {
             if (fromDrawer) drawer.close(false)

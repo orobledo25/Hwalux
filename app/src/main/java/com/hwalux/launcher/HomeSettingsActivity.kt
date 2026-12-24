@@ -431,6 +431,8 @@ class HomeSettingsActivity : Activity() {
         badgeAccess = Badges.hasAccess(this)
         card(
             ui.row(L("Mostrar globos", "Show badges"), L("Número de avisos sobre iconos, carpetas y dock", "Notification count on icons, folders and dock"), ui.switchView(Badges.enabled(this)) { v -> HomeSettings.putBool(this, "badges", v); if (v) askAccess(forNotices) }),
+            ui.row(L("Conservar los mensajes sin abrir", "Keep unopened messages"), L("Si limpias los avisos, el número de mensajes, correo y llamadas perdidas sigue hasta que abras la app", "If you clear notifications, the number for messages, email and missed calls stays until you open the app"),
+                ui.switchView(Unread.on(this)) { v -> HomeSettings.putBool(this, "badges_keep", v); if (!v) Unread.forget(); LockNotices.service?.recount() }),
             ui.row(L("Acceso a notificaciones", "Notification access"), if (badgeAccess) (if (Edition.hasGesture(this)) L("Concedido. Se cuentan y, si usas el reloj del bloqueo, se enseñan ahí", "Granted. They’re counted and, if you use the lock clock, shown there") else L("Concedido. Solo se cuentan", "Granted. They’re only counted")) else L("Necesario para contar los avisos. Toca para concederlo", "Needed to count notifications. Tap to grant it"), null, { Badges.openAccess(this) }, if (badgeAccess) ui.text else ui.accent),
         )
 
