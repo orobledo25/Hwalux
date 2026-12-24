@@ -894,6 +894,9 @@ class RecentsGesture : AccessibilityService() {
                     homeBehind -> { homeBehind = false; if (back) goHome() else main.post { show(true) } }
                     homeLeaving -> homeRegret = back
                     !going || refused || home == null || !home.inFront -> settleHome()
+                    // Con el cajón o el panel abiertos, cualquier gesto hacia arriba los cierra: pedía el mismo impulso que ir al inicio y, si no
+                    // llegaba, no hacía nada o abría las recientes. A ellas se sigue yendo parando el dedo.
+                    home.layerOpen && !resting && vy < fast -> { settleHome(); home.closeLayer() }
                     !back && (resting || up > h * 0.2f) -> askHome()
                     else -> { settleHome(); if (vy < -flung) goHome() }
                 }

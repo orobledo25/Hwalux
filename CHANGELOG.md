@@ -14,6 +14,7 @@ New
 Changes
 - The windows for adding widgets, and for adding apps to a folder, are now translucent glass. Hwalux's own widgets show at once, while the rest load.
 - The calendar widget writes the day in the same font as the rest of its text.
+- The app drawer is easier to close: swipe up from the search box or the categories, not just from the navigation bar, and a gentle swipe is enough.
 - The battery widget draws a wider battery, with real battery proportions.
 - The Ribbed and Silk wallpapers are gone. If you had one, you get the light of your palette.
 
@@ -34,6 +35,7 @@ Novedades
 Cambios
 - Las ventanas para añadir widgets, y para añadir apps a una carpeta, son ahora de cristal translúcido. Los widgets de Hwalux salen enseguida, mientras carga el resto.
 - El widget de calendario escribe el día con la misma letra que los demás textos.
+- El cajón de apps se cierra con más facilidad: sube el dedo desde el buscador o las categorías, no solo desde la barra de navegación, y basta un gesto suave.
 - El widget de batería dibuja una pila más ancha, con proporciones de batería de verdad.
 - Se retiran los fondos Acanalado y Seda. Si tenías uno, vuelves a la luz de tu paleta.
 

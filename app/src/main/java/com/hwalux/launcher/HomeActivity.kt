@@ -447,6 +447,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     val lifted: Float get() = home.lift
     fun liftHome(p: Float) = home.liftTo(p)
     fun dropLift() = home.liftDone()
+    /** El cajón o el panel de widgets están delante del escritorio. */
+    val layerOpen: Boolean get() = drawer.isOpen || side.isOpen
+    fun closeLayer() { if (drawer.isOpen) drawer.close() else if (side.isOpen) side.close() }
     fun dropToHome() { if (home.held && home.windowStill) { launchedApp = false; home.playReturn() } }
 
     private val recentRow = Runnable { if (!drawer.isOpen) drawer.refreshRecent() }

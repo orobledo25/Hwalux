@@ -455,9 +455,35 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
     /** Un gesto que empezó aquí se sigue hasta el final, aunque el cajón ya se haya cerrado: se puede estar llevando una app al escritorio. */
     private var mine = false
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) mine = progress > 0f
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { mine = progress > 0f; footX = e.x; footY = if (progress > 0.9f && onFoot(e)) e.y else Float.NaN }
+            MotionEvent.ACTION_POINTER_DOWN -> footY = Float.NaN
+            // Se mira aquí, antes que el buscador y las categorías: ellos se quedarían el gesto.
+            MotionEvent.ACTION_MOVE -> if (mine && !footY.isNaN()) {
+                val up = footY - e.y; val side = abs(e.x - footX)
+                if (side > slop * 1.5f && side > up) footY = Float.NaN
+                else if (up > max(slop * 1.5f, 18f * d) && up > side) {
+                    footY = Float.NaN
+                    val stop = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(stop); stop.recycle()
+                    mine = false; close()
+                    return true
+                }
+            }
+        }
         return mine && super.dispatchTouchEvent(e)
     }
+
+    /**
+     * Subir desde el pie del cajón lo cierra, como hacerlo desde la barra: esa franja es muy fina y con prisa no se acertaba. Con el
+     * buscador abajo el pie es todo él, con las categorías, que no se desplazan hacia arriba; si no, solo un poco más que la barra, para
+     * no quitarle sitio a la lista.
+     */
+    private fun onFoot(e: MotionEvent): Boolean =
+        if (searchBelow) e.y > content.top + bar.top + bar.translationY
+        else e.y > height - max(insetBottom.toFloat(), 22f * d) - 14f * d && e.x < width - 34f * d
+    private var footX = 0f
+    private var footY = Float.NaN
 
     // Cerrado queda invisible, no fuera (GONE): ya está medido y ordenado, y al abrir solo se muestra.
     private fun reveal() {
