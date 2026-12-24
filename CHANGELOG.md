@@ -20,6 +20,8 @@ Fixes
 - Options that lack a permission now say so and take you to the place where it is given.
 - Recent apps could stay in front after a very fast swipe to the home screen.
 - With the app drawer open, the calendar and other Hwalux widgets behind it vanished after closing an app and came back seconds later.
+- The app drawer always leaves the way it came in. Its direction used to depend on how soon you closed it.
+- Opening the drawer right after closing an app no longer leaves its icon floating on top.
 
 **Español**
 
@@ -39,6 +41,8 @@ Correcciones
 - Las opciones a las que les falta un permiso ahora lo dicen y te llevan a donde se da.
 - Las recientes podían quedarse delante tras un gesto muy rápido hacia el escritorio.
 - Con el cajón abierto, el calendario y otros widgets de Hwalux desaparecían detrás al cerrar una app y volvían segundos después.
+- El cajón de apps se va siempre por donde vino. Antes el sentido dependía de lo pronto que lo cerraras.
+- Al abrir el cajón justo después de cerrar una app, su icono ya no se queda flotando encima.
 
 ## 1.1.7
 
