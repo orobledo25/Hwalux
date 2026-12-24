@@ -3561,7 +3561,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     // Si la ventana se desvanece en otro sitio, el icono sigue en el suyo: oculto dejaba un hueco y salía de golpe al acabar.
-    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && !(launchFade && (closing || held))) launchApp else null
+    // Desde el cajón solo se mueve su icono de allí: el del escritorio, si lo hay, sigue en su sitio. Escondiéndolo, se veía irse y volver
+    // en el fondo difuminado.
+    private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && launchIn != IN_DRAWER && !(launchFade && (closing || held))) launchApp else null
 
     /** Opacidad del contenido del panel de carpeta (0..1); las miniaturas usan la inversa. */
     private val panelContent: Float get() {
