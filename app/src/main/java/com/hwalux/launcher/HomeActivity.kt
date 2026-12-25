@@ -1125,7 +1125,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             else ActivityOptions.makeCustomAnimation(this, 0, 0)
         try {
             if (app.shortcut != null) { if (!Pins.start(this, app, r, opts.toBundle())) throw IllegalStateException() }
-            else startActivity(intent, opts.toBundle())
+            else SideDoor.start(this, intent, opts.toBundle())
             if (!systemAnim) {
                 @Suppress("DEPRECATION")
                 overridePendingTransition(0, 0)
@@ -1134,7 +1134,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             home.removeCallbacks(neverOpened); home.postDelayed(neverOpened, 3000)
         } catch (t: Throwable) {
             home.cancelLaunch()
-            Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}"))
+            Notice.show(this, SideDoor.why(t, app.label))
         }
     }
 
@@ -1191,8 +1191,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic().toBundle() ?: Bundle()
         opts.putInt("android.activity.windowingMode", mode)
-        try { if (app.shortcut != null) { if (!Pins.start(this, app, null, opts)) throw IllegalStateException() } else startActivity(intent, opts) }
-        catch (_: Throwable) { Notice.show(this, L("No se pudo abrir ${app.label}", "Couldn’t open ${app.label}")) }
+        try { if (app.shortcut != null) { if (!Pins.start(this, app, null, opts)) throw IllegalStateException() } else SideDoor.start(this, intent, opts) }
+        catch (t: Throwable) { Notice.show(this, SideDoor.why(t, app.label)) }
     }
 
     override fun stackRotated() { model?.save() }

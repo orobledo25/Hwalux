@@ -695,7 +695,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun windowHole(out: RectF): Float {
         if (!opening || launchProgress < 0f) return 0f
         out.set(closeRect); out.offset((launchScroll - scrollOf(launchIn)) * closeMove, 0f)
-        return between(HOLE_FROM, HOLE_TO)
+        // Con su imagen creciendo, por aquí solo se ve la barra de estado.
+        return if (growing) between(0.52f, 0.78f) else between(HOLE_FROM, HOLE_TO)
     }
     /**
      * Cuánto se ha fundido ya lo que rodea a la ventana. Al final esta avanza muy despacio y su borde cruzaba la hora y la batería, blancas
@@ -706,8 +707,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun between(from: Float, to: Float): Float { val x = ((launchProgress - from) / (to - from)).coerceIn(0f, 1f); return x * x * (3f - 2f * x) }
     val windowRadius: Float get() = closeRadius
     fun behindBar() = "${openFolder != null} $scrollX0 $dark $palette ${System.identityHashCode(photo)}"
-    private val HOLE_FROM = 0.52f
-    private val HOLE_TO = 0.78f
+    // Lo que se ve es la app a su tamaño, quieta: con la ventana aún a medias salía cortada por los lados y parecía que se desplazaba.
+    // Hasta que casi llena la pantalla crece el color de la app.
+    private val HOLE_FROM = 0.86f
+    private val HOLE_TO = 0.955f
     private val GONE_FROM = 0.93f
     private val GONE_TO = 0.988f
 
