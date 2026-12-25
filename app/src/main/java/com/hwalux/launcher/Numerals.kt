@@ -85,20 +85,6 @@ object Numerals {
         return all
     }
 
-    /**
-     * Las cifras de los widgets, algo más cuadradas que las del reloj de cristal. Se escriben como un texto: [x] y la línea de
-     * base [y], a un tamaño de letra [size]; [weight], el grosor respecto a la altura. Devuelve lo que ocupa.
-     */
-    fun write(c: android.graphics.Canvas, p: android.graphics.Paint, text: String, x: Float, y: Float, size: Float, weight: Float = 0.105f, align: Int = 0): Float {
-        val h = size * 0.715f; val stem = h * weight
-        val s = Cells(h * 0.60f, h, h * 0.135f, 0f, stem, bend = SQUARE, tall = SQUARE_TALL, slim = true)
-        val w = width(text, s)
-        p.style = android.graphics.Paint.Style.STROKE; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND; p.strokeWidth = stem
-        c.drawPath(path(listOf(text), s, x - w * align / 2f, y - h), p)
-        return w
-    }
-    const val SQUARE = 0.84f; const val SQUARE_TALL = 0.43f
-
     /** Una caja de lados rectos y cabeza y pie curvos; [k]: cuánto se abomba la curva. */
     private fun pill(x: Float, y: Float, r: Float, b: Float, rx: Float, ry: Float, k: Float = 0.72f) = Path().apply {
         val n = 1f - k
