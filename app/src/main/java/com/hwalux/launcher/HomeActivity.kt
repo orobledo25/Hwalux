@@ -677,6 +677,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         home.paused = false
         home.palette = Palettes.index(this)
         syncWallpaper()
+        checkPhotos()
         home.weather = Weather.current(this)
         if (side.isOpen) side.postDelayed({ side.refresh() }, 900L)
         // Cuando ya se ha visto la vuelta al escritorio: leer el pronóstico y rehacer el widget daba un tirón en plena animación.
@@ -870,10 +871,47 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         requestPermissions(arrayOf(what), REQ_LOC)
     }
 
+    private var afterPhotos: (() -> Unit)? = null
+    /** Había permiso de fotos la última vez que se miró. */
+    private var hadPhotos: Boolean? = null
+
+    /** Las fotos para el widget de Galería. [then] sigue también tras un no. Negado del todo, con [insist] se abren los permisos de la app. */
+    private fun askPhotos(insist: Boolean, then: () -> Unit) {
+        val asked = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("media_asked", false)
+        if (insist && asked && !shouldShowRequestPermissionRationale(WidgetPhotos.ASK[0])) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } catch (_: Throwable) { }
+            return
+        }
+        afterPhotos = then
+        requestPermissions(WidgetPhotos.ASK, REQ_MEDIA)
+    }
+
+    /** El widget de Galería quiere pedir el permiso por su cuenta: se pide aquí, y luego se abre lo que buscaba. */
+    fun photosForWidget(i: Intent): Boolean {
+        if (!resumedNow || WidgetPhotos.allowed(this)) return false
+        val next = WidgetPhotos.wanted(i) ?: return false
+        askPhotos(true) { if (WidgetPhotos.allowed(this)) try { startActivity(next) } catch (_: Throwable) { toast(L("No se pudo abrir", "Couldn’t open it")) } }
+        return true
+    }
+
+    /** Al dar el permiso, aquí o en los ajustes del teléfono: los de Galería ya puestos se rehacen, porque no vuelven a buscar. */
+    private fun checkPhotos() {
+        val now = WidgetPhotos.allowed(this)
+        if (now && hadPhotos == false) for (id in try { widgetHost.appWidgetIds } catch (_: Throwable) { IntArray(0) })
+            if (WidgetPhotos.isGallery(awm.getAppWidgetInfo(id)?.provider)) rebuildWidget(id)
+        hadPhotos = now
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Cerrar la pregunta sin contestar no cuenta como un no.
         if (requestCode == REQ_CAL && grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("cal_asked", true).apply()
+        if (requestCode == REQ_MEDIA) {
+            if (grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("media_asked", true).apply()
+            checkPhotos()
+            if (!WidgetPhotos.allowed(this)) toast(L("Sin acceso a las fotos, este widget sale vacío. Puedes darlo en Ajustes → Permisos", "Without access to photos, this widget stays empty. You can allow it in Settings → Permissions"))
+            val then = afterPhotos; afterPhotos = null; then?.invoke()
+        }
         if (requestCode == REQ_LOC) {
             if (grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("loc_asked", true).apply()
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1510,9 +1548,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 }
                 6 -> { clockStyle(); return@menu }
                 7 -> { widgetColor(); return@menu }
-                3 -> try {
-                    widgetHost.startAppWidgetConfigureActivityForResult(this, widget.widgetId, 0, REQ_RECONFIG, null)
-                } catch (_: Throwable) { toast(L("Este widget no se puede configurar", "This widget can’t be configured")) }
+                3 -> {
+                    val go = {
+                        try { widgetHost.startAppWidgetConfigureActivityForResult(this, widget.widgetId, 0, REQ_RECONFIG, null) }
+                        catch (_: Throwable) { toast(L("Este widget no se puede configurar", "This widget can’t be configured")) }
+                    }
+                    if (WidgetPhotos.missing(this, info?.provider)) askPhotos(true, go) else go()
+                }
             }
             home.refresh()
         }
@@ -1719,6 +1761,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     }
 
     private fun configureOrFinish(id: Int) {
+        // Antes de elegir la foto: el widget la busca en cuanto existe, y lo que no encuentra lo da por vacío.
+        if (WidgetPhotos.missing(this, awm.getAppWidgetInfo(id)?.provider)) askPhotos(false) { configureNow(id) } else configureNow(id)
+    }
+
+    private fun configureNow(id: Int) {
         val info = awm.getAppWidgetInfo(id)
         if (info == null) { cancelPendingWidget(); toast(L("No se pudo añadir el widget", "Couldn’t add the widget")); return }
         if (info.configure != null) {
@@ -1895,6 +1942,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         private const val REQ_RECONFIG = 43
         private const val REQ_LOC = 44
         private const val REQ_CAL = 45
+        private const val REQ_MEDIA = 47
         private const val REQ_PHOTO = 45
         private const val REQ_FRAME = 46
     }

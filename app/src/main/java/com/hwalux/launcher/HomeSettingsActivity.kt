@@ -1000,9 +1000,9 @@ class HomeSettingsActivity : Activity() {
     private fun askLocation() = askNormal(android.Manifest.permission.ACCESS_COARSE_LOCATION, "loc_asked", 7)
 
     /** Un permiso de los que Android pregunta. Negado del todo ya no vuelve a preguntar: entonces se abren los permisos de la app. */
-    private fun askNormal(what: String, mark: String, code: Int) {
+    private fun askNormal(what: String, mark: String, code: Int, all: Array<String> = arrayOf(what)) {
         if (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean(mark, false) && !shouldShowRequestPermissionRationale(what)) appInfo()
-        else requestPermissions(arrayOf(what), code)
+        else requestPermissions(all, code)
     }
 
     private fun appInfo() { backFromPhone = true; open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }
@@ -1051,6 +1051,8 @@ class HomeSettingsActivity : Activity() {
         card(
             state(L("Ubicación aproximada", "Approximate location"), L("Clima y mapa. También puedes elegir tu ciudad", "Weather and map. You can also choose your city"), Weather.hasPermission(this)) { if (Weather.hasPermission(this)) appInfo() else askLocation() },
             state(L("Calendario", "Calendar"), L("Los próximos eventos en el widget", "The next events on the widget"), Agenda.allowed(this)) { if (Agenda.allowed(this)) appInfo() else askNormal(android.Manifest.permission.READ_CALENDAR, "cal_asked", 8) },
+            *(if (!WidgetPhotos.installed(this)) emptyArray() else arrayOf<View>(state(L("Fotos", "Photos"), L("Solo para el widget de Galería de Huawei, que las busca desde Hwalux", "Only for Huawei’s Gallery widget, which looks for them from Hwalux"), WidgetPhotos.allowed(this)) {
+                if (WidgetPhotos.allowed(this)) appInfo() else askNormal(WidgetPhotos.ASK[0], "media_asked", 9, WidgetPhotos.ASK) })),
         )
         if (full) {
             section(L("Opcionales", "Optional"))
@@ -1093,7 +1095,7 @@ class HomeSettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Cerrar la pregunta sin contestar no cuenta como un no.
-        if (grantResults.isNotEmpty() && (requestCode == 7 || requestCode == 8)) HomeSettings.putBool(this, if (requestCode == 7) "loc_asked" else "cal_asked", true)
+        if (grantResults.isNotEmpty() && requestCode in 7..9) HomeSettings.putBool(this, when (requestCode) { 7 -> "loc_asked"; 8 -> "cal_asked"; else -> "media_asked" }, true)
         if (requestCode == 8 || page == "permisos") { goPage(page); return }
         if (requestCode == 7 && (grantResults.isEmpty() || grantResults[0] != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
             Notice.show(this, L("Sin permiso de ubicación. Puedes elegir tu ciudad.", "No location permission. You can choose your city."), true)

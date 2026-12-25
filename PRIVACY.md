@@ -30,6 +30,7 @@ The notes you write in Hwalux are kept only on your phone and are not sent to an
 
 ## Widgets from other apps
 Widgets you add belong to their apps and follow those apps' own privacy policies.
+Huawei's Gallery widget runs inside Hwalux and looks for your photos with Hwalux's permission. It is only requested if you add that widget, and you can say no. Hwalux doesn't look at, save or send those photos.
 
 ## Deleting your data
 Uninstalling the app deletes everything it stores, except the backups you created, which you can delete like any other file. Permissions can be removed at any time in the phone's settings.

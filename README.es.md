@@ -128,6 +128,7 @@ Todos son opcionales y los das tú.
 | Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, y el widget de música |
 | Ubicación aproximada | El clima y el widget de mapa de tu zona. También puedes elegir una ciudad a mano |
 | Calendario | Opcional: enseña tus eventos en el widget de calendario. Solo se leen en el teléfono y no salen de él |
+| Fotos | Opcional: solo para el widget de Galería de Huawei, que las busca desde dentro de Hwalux. Hwalux no las mira, guarda ni envía |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.
 

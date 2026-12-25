@@ -125,6 +125,15 @@ class App : Application() {
         }
     }
 
+    /** El widget de Galería busca sus fotos por aquí: ver [WidgetPhotos.resolver]. */
+    override fun getContentResolver(): android.content.ContentResolver {
+        val real = super.getContentResolver()
+        if (!WidgetPhotos.hosting) return real
+        val its = if (Build.VERSION.SDK_INT >= 34) WALKER.walk { f -> f.limit(8L).anyMatch { WidgetPhotos.isQuery(it.className, it.methodName) } }
+            else Throwable().stackTrace.take(8).any { WidgetPhotos.isQuery(it.className, it.methodName) }
+        return if (its) WidgetPhotos.resolver(this, real) else real
+    }
+
     /** Quién pregunta: 1 = WallpaperManager, 2 = el cargador de vistas de Huawei, 0 = otro. */
     private fun asker(): Int {
         if (Build.VERSION.SDK_INT >= 34) return WALKER.walk { frames ->
@@ -141,6 +150,10 @@ class App : Application() {
     }
     override fun startActivity(intent: Intent) = startActivity(intent, null)
     override fun startActivity(intent: Intent, options: Bundle?) {
+        if (HomeActivity.current?.photosForWidget(intent) == true) return
+        // Lo que un widget abre para elegir algo suele ser un cuadro pequeño sobre el escritorio. Nuestra ventana crecía hasta
+        // taparlo y se recogía al segundo, al no haber app debajo: parecía que se cerraba solo.
+        if (intent.action == android.appwidget.AppWidgetManager.ACTION_APPWIDGET_CONFIGURE) { super.startActivity(intent, options); return }
         // A lo que se abre con un Intent propio, EMUI sí le hace caso cuando se le pide que no lo anime.
         if (fromWidget(intent.component?.packageName ?: intent.`package`, options, false) { super.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION), it) }) return
         super.startActivity(intent, options)
@@ -188,6 +201,11 @@ class SafeWidgetView(context: Context) : AppWidgetHostView(context) {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, corner / contentScale)
         }
+    }
+
+    override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
+        if (WidgetPhotos.isGallery(info?.provider)) WidgetPhotos.hosting = true
+        super.setAppWidget(appWidgetId, info)
     }
 
     /** Escala a la que lo dibuja el escritorio; la esquina se compensa para que mida lo mismo. */

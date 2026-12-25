@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.13
+
+**English**
+
+Fixes
+- Huawei's Gallery widget can show your photos. It looks for them from inside Hwalux, so adding that widget now asks for access to photos, all of them or, on Android 14 and later, only some. You can say no, and nobody else is asked.
+- When you tap that widget to choose an album or a photo, Hwalux no longer covers its picker with a blank window that seemed to close it.
+
+**Español**
+
+Correcciones
+- El widget de Galería de Huawei puede enseñar tus fotos. Las busca desde dentro de Hwalux, así que al añadir ese widget ahora se pide acceso a las fotos: a todas o, desde Android 14, solo a algunas. Puedes negarte, y a nadie más se le pregunta.
+- Al tocar ese widget para elegir un álbum o una foto, Hwalux ya no tapa su selector con una ventana en blanco que parecía cerrarlo.
+
 ## 1.1.12
 
 **English**

@@ -29,6 +29,7 @@ Las notas que escribes en Hwalux se guardan solo en tu teléfono y no se envían
 
 # Widgets de otras aplicaciones
 Los widgets que añadas pertenecen a sus aplicaciones y siguen sus propias políticas de privacidad.
+El de la Galería de Huawei funciona dentro de Hwalux y busca tus fotos con el permiso de Hwalux. Solo se pide si añades ese widget, y puedes negarte. Hwalux no mira, guarda ni envía esas fotos.
 
 # Borrar tus datos
 Al desinstalar la app se borra todo lo que guarda, salvo las copias de seguridad que hayas creado, que puedes borrar como cualquier otro archivo. Los permisos se pueden retirar cuando quieras en los ajustes del teléfono.
