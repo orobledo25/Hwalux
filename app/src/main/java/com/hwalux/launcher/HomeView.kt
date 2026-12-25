@@ -883,8 +883,13 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var fromCorner = 0f
     private var flingX = 0f
     private var flingY = 0f
+    /** Lo que ha subido el dedo con la ventana cogida, y a qué velocidad iban al soltarla su centro y su tamaño (en partes de la pantalla). */
+    private var heldUp = 0f
+    private var heldX = 0f
+    private var heldY = 0f
+    private var heldGrow = 0f
     private fun fromFull() {
-        fromRect.set(0f, 0f, width.toFloat(), height.toFloat()); flingX = 0f; flingY = 0f
+        fromRect.set(0f, 0f, width.toFloat(), height.toFloat()); flingX = 0f; flingY = 0f; heldX = 0f; heldY = 0f; heldGrow = 0f
         fromCorner = (if (screenRadius > 0) screenRadius.toFloat() else 40f * d) / max(width, 1)
     }
 
@@ -961,7 +966,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     fun dragHeld(dx: Float, up: Float) {
         val w = width.toFloat(); val h = height.toFloat()
         if (!held || w <= 0f || h <= 0f) return
-        val y = max(up, 0f)
+        val y = max(up, 0f); heldUp = y
         // Encoge rápido al principio y cada vez menos, sin llegar a un tope seco.
         val s = HELD_MIN + (1f - HELD_MIN) * exp(-1.57f * y / h)
         val cx = w / 2f + dx * 0.7f
@@ -977,6 +982,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (!held) return
         fromRect.set(closeRect)
         flingX = vx.coerceIn(-6000f, 6000f); flingY = vy.coerceIn(-6000f, 6000f)
+        // Lo que de verdad llevaba la ventana, que con el dedo se mueve bastante menos que él y va encogiendo: ver [dragHeld].
+        val h = max(height, 1).toFloat()
+        heldGrow = (1f - HELD_MIN) * 1.57f / h * exp(-1.57f * heldUp / h) * flingY
+        heldX = flingX * 0.7f; heldY = -flingY * 0.22f + h * heldGrow / 2f
         opening = false; closing = true
         runReturn()
     }
@@ -1227,7 +1236,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         stepReturn(0f)
         onWindowFrame?.invoke()
         closeAnim = a
-        a.start(if (held) 0.9f else 0.8f, speed)
+        a.start(if (held) 0.9f else 0.8f, speed, if (held) (1f / (display?.refreshRate ?: 60f)).coerceIn(0.004f, 0.017f) else 0f)
     }
 
     private fun endReturn() {
@@ -1257,7 +1266,13 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         }
         poseWindow(p, Motion.spring(t, 0.2f, 1f))
         // El impulso del dedo se suma y se agota enseguida.
-        if (flingX != 0f || flingY != 0f) { val k = t * exp(-13f * t); closeRect.offset(flingX * k, flingY * k) }
+        if (flingX != 0f || flingY != 0f) {
+            val k = t * exp(-13f * t)
+            // Sale con la velocidad que llevaba y enseguida toma la del dedo. Con la del dedo desde el primer cuadro daba un tirón al soltar.
+            val u = 1f - exp(-t / 0.03f)
+            closeRect.offset((heldX + (flingX - heldX) * u) * k, (heldY + (flingY - heldY) * u) * k)
+            closeRect.inset(-w * heldGrow * k / 2f, -h * heldGrow * k / 2f)
+        }
         launchProgress = (1f - p).coerceIn(0f, 1f)
         followStack(p)
         // Con la lista en marcha, en cuanto llega se queda el icono de la lista: nada va por encima mientras el muelle se asienta.

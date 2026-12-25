@@ -164,6 +164,8 @@ class RecentsGesture : AccessibilityService() {
         if (camBar != null && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) camGone()
         val pkg = e.packageName?.toString() ?: return
         val cls = e.className?.toString() ?: return
+        // El teclado también avisa al salir. Solo se mira que es él: ni qué app escribe ni qué.
+        if (cls.startsWith("android.inputmethodservice.")) { typing = true; return }
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
@@ -185,7 +187,7 @@ class RecentsGesture : AccessibilityService() {
         }
         if (pkg == packageName && cls == HomeActivity::class.java.name) { Relay.away(); stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
         if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
-        front = pkg; Relay.screen(pkg, cls)
+        front = pkg; typing = false; Relay.screen(pkg, cls)
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)
@@ -421,6 +423,8 @@ class RecentsGesture : AccessibilityService() {
         var by: ComponentName? = null
     }
     private val lasts = LinkedHashMap<String, Last>()
+    /** Ha salido el teclado desde que se ve esta pantalla. */
+    private var typing = false
     private val forget = Runnable { forgetOld() }
     private fun forgetOld(all: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
@@ -1577,7 +1581,8 @@ class RecentsGesture : AccessibilityService() {
 
     /** Al inicio desde una app, y si el sistema no llega a llevarnos (la cámara a medio cerrar), otra vez. */
     private fun goHomeSurely() {
-        lasts[front]?.let { it.asLeft = true; it.by = Relay.of(front) }
+        // Con el teclado fuera, la imagen lo lleva dentro y la app vuelve sin él: al fundirse se veían las dos cosas a la vez.
+        lasts[front]?.let { it.asLeft = !typing; it.by = Relay.of(front) }
         if (!goHomeStill()) goHome()
         val from = front; val since = SystemClock.uptimeMillis()
         strip?.postDelayed({
