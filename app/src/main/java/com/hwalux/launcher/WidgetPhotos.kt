@@ -3,9 +3,15 @@ package com.hwalux.launcher
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
 
 /**
@@ -35,4 +41,65 @@ internal object WidgetPhotos {
         if (i.component?.packageName?.endsWith(".photos") != true && i.component?.packageName != "com.hwalux.launcher") null
         else i.getParcelableExtra(WANTED, Intent::class.java)
     } catch (_: Throwable) { null }
+
+    // ---------------- Su consulta ----------------
+
+    /** Hay uno puesto: hasta entonces no se mira quién pide el ContentResolver. */
+    @Volatile var hosting = false
+
+    /** El método del widget que busca las fotos de un álbum, o la elegida. */
+    fun isQuery(cls: String, method: String) = method == "queryPhotoInfo" && cls == "com.android.gallery3d.gadget.WidgetPhotoManager"
+
+    @Volatile private var through: ContentResolver? = null
+    /**
+     * Busca con condiciones que llevan otra consulta dentro (ráfagas y álbumes ocultos). Android solo se las admite a apps
+     * antiguas, como el launcher de Huawei; a Hwalux le rechaza la consulta entera y el widget se queda sin fotos.
+     * Este pasa la misma consulta sin esas condiciones. Solo se usa para esa búsqueda.
+     */
+    fun resolver(ctx: Context, real: ContentResolver): ContentResolver = through ?: synchronized(this) {
+        through ?: ContentResolver.wrap(Plain(real).apply { attachInfo(ctx, ProviderInfo()) }).also { through = it }
+    }
+
+    private class Plain(private val real: ContentResolver) : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor? {
+            val (sel, a) = plain(selection, args) { !SELECT.containsMatchIn(unquoted(it)) }
+            return try { real.query(uri, projection, sel, a, sort) } catch (e: IllegalArgumentException) {
+                // Alguna otra condición propia de Huawei: queda lo que identifica el álbum y la foto.
+                android.util.Log.w("Hwalux", "La búsqueda de Galería, simplificada", e)
+                val (s2, a2) = plain(selection, args) { BASIC.matches(it.trim()) }
+                real.query(uri, projection, s2, a2, sort)
+            }
+        }
+        override fun getType(uri: Uri): String? = real.getType(uri)
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+    }
+
+    private val SELECT = Regex("\\bselect\\b", RegexOption.IGNORE_CASE)
+    private val BASIC = Regex("(bucket_id|_display_name|_id)\\s*=\\s*(\\?|'[^']*'|-?\\d+)", RegexOption.IGNORE_CASE)
+    private val QUOTED = Regex("'[^']*'")
+    /** Lo que va entre comillas, borrado sin cambiar las posiciones. */
+    private fun unquoted(s: String) = QUOTED.replace(s) { "_".repeat(it.value.length) }
+
+    /** Las condiciones unidas por AND que pasan [keep], con los valores que les tocan. */
+    internal fun plain(selection: String?, args: Array<out String>?, keep: (String) -> Boolean): Pair<String?, Array<String>?> {
+        if (selection == null) return null to args?.let { arrayOf(*it) }
+        val bare = unquoted(selection); val parts = ArrayList<IntRange>(); var depth = 0; var from = 0; var i = 0
+        while (i < bare.length) {
+            when (bare[i]) { '(' -> depth++; ')' -> depth-- }
+            if (depth == 0 && bare.startsWith("and", i, true) && (i == 0 || !bare[i - 1].isLetterOrDigit() && bare[i - 1] != '_') && (i + 3 == bare.length || !bare[i + 3].isLetterOrDigit() && bare[i + 3] != '_')) {
+                parts.add(from until i); i += 3; from = i
+            } else i++
+        }
+        parts.add(from until bare.length)
+        var n = 0; val out = ArrayList<String>(); val vals = ArrayList<String>()
+        for (p in parts) {
+            val marks = bare.substring(p).count { it == '?' }; val text = selection.substring(p).trim()
+            if (text.isNotEmpty() && keep(text)) { out.add(text); for (k in n until n + marks) args?.getOrNull(k)?.let { vals.add(it) } }
+            n += marks
+        }
+        return (if (out.isEmpty()) null else out.joinToString(" AND ")) to (if (args == null) null else vals.toTypedArray())
+    }
 }

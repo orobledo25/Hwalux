@@ -125,6 +125,15 @@ class App : Application() {
         }
     }
 
+    /** El widget de Galería busca sus fotos por aquí: ver [WidgetPhotos.resolver]. */
+    override fun getContentResolver(): android.content.ContentResolver {
+        val real = super.getContentResolver()
+        if (!WidgetPhotos.hosting) return real
+        val its = if (Build.VERSION.SDK_INT >= 34) WALKER.walk { f -> f.limit(8L).anyMatch { WidgetPhotos.isQuery(it.className, it.methodName) } }
+            else Throwable().stackTrace.take(8).any { WidgetPhotos.isQuery(it.className, it.methodName) }
+        return if (its) WidgetPhotos.resolver(this, real) else real
+    }
+
     /** Quién pregunta: 1 = WallpaperManager, 2 = el cargador de vistas de Huawei, 0 = otro. */
     private fun asker(): Int {
         if (Build.VERSION.SDK_INT >= 34) return WALKER.walk { frames ->
@@ -189,6 +198,11 @@ class SafeWidgetView(context: Context) : AppWidgetHostView(context) {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, corner / contentScale)
         }
+    }
+
+    override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
+        if (WidgetPhotos.isGallery(info?.provider)) WidgetPhotos.hosting = true
+        super.setAppWidget(appWidgetId, info)
     }
 
     /** Escala a la que lo dibuja el escritorio; la esquina se compensa para que mida lo mismo. */
