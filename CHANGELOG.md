@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.12
+
+**English**
+
+Changes
+- The Slim clock is redrawn, on the lock screen and the home screen: tall digits with straight sides and flat ends, now with a colon. It starts smaller if you had not picked a size.
+- The 2 × 2 analog and digital clocks use the phone's own font, like the calendar.
+
+Fixes
+- Opening an app no longer shows its content cropped while the window grows: the window keeps the app's color and the content appears near the end.
+- When you lifted your finger to close an app, the window stopped for a frame and then jumped. It now keeps the speed it had.
+- Reopening Gemini grows from its last picture, like other apps. If you left an app with the keyboard open, two keyboards no longer show at once when you open it again.
+- MeeTime opens from Hwalux. Huawei only lets its own launcher open some apps, such as Celia (AI Voice): those still do not open, and the message now says why.
+
+**Español**
+
+Cambios
+- El reloj Esbelto está redibujado, en el bloqueo y en el escritorio: cifras altas, de lados rectos y puntas cortadas, y ahora con dos puntos. Sale más pequeño si no habías elegido un tamaño.
+- Los relojes analógico y digital de 2 × 2 usan la letra del teléfono, como el calendario.
+
+Correcciones
+- Al abrir una app ya no se ve su contenido recortado mientras crece la ventana: esta mantiene el color de la app y el contenido aparece casi al final.
+- Al soltar el dedo para cerrar una app, la ventana se paraba un cuadro y luego daba un salto. Ahora sigue con la velocidad que llevaba.
+- Al reabrir Gemini, la ventana crece con su última imagen, como en las demás apps. Si dejaste una app con el teclado abierto, al volver a abrirla ya no se ven dos teclados a la vez.
+- MeeTime se abre desde Hwalux. Huawei solo deja que su propio launcher abra algunas apps, como Celia (AI Voice): esas siguen sin abrirse, y el aviso ahora explica por qué.
+
 ## 1.1.11
 
 **English**
