@@ -135,7 +135,7 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val bc = Canvas(b)
         if (own != null) {
-            if (own.block) ck.style = Paint.Style.FILL else { ck.style = Paint.Style.STROKE; ck.strokeWidth = own.stem }
+            if (own.block || own.sleek) ck.style = Paint.Style.FILL else { ck.style = Paint.Style.STROKE; ck.strokeWidth = own.stem }
             bc.drawPath(Numerals.path(lines, own, -Numerals.width(lines[0], own) / 2f - left, rise - above - own.h), ck)
         } else if (s.stem <= 0f) for (i in lines.indices) bc.drawText(lines[i], -ck.measureText(lines[i]) / 2f - left, rise - (lines.size - 1 - i) * s.lead * s.clockSize, ck)
         else {
@@ -163,16 +163,18 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
         val px = IntArray(w * h)
         b.getPixels(px, 0, w, 0, 0, w, h)
         var cov = FloatArray(px.size) { (px[it] ushr 24) / 255f }
-        if (own?.block == true) {
+        val sleek = own?.sleek == true
+        if (own != null && (own.block || sleek)) {
             // Las esquinas de las macizas se redondean a la vez, por dentro y por fuera: desenfocar un poco y volver a cortar.
-            val soft = blur(cov, w, 0, h, CORNER * d); val k = CORNER * d * 2.5066f
+            val corner = if (sleek) min(CORNER * d, own.stem * 0.07f) else CORNER * d
+            val soft = blur(cov, w, 0, h, corner); val k = corner * 2.5066f
             for (i in soft.indices) soft[i] = ((soft[i] - 0.5f) * k + 0.5f).coerceIn(0f, 1f)
             cov = soft
         }
 
         // Cúpula: el desenfoque de la letra hace de altura, y su pendiente, de normal.
         // Las macizas son una lámina: cara lisa y bisel estrecho.
-        val round = if (own?.block == true) 6.5f * d else if (s.stem > 0f) s.stem * 0.32f else s.clockSize * 0.032f
+        val round = if (own?.block == true) 6.5f * d else if (sleek) s.stem * 0.28f else if (s.stem > 0f) s.stem * 0.32f else s.clockSize * 0.032f
         // El filo, a la vez en otro hilo: es la otra mitad del trabajo.
         var rim = cov
         val side = Thread { rim = blur(cov, w, 0, h, 1.1f * d) }.also { it.start() }

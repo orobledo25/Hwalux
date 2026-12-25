@@ -12,8 +12,8 @@ android {
         applicationId = "com.hwalux.launcher"
         minSdk = 33 // RuntimeShader / AGSL
         targetSdk = 36
-        versionCode = 229
-        versionName = "1.1.11"
+        versionCode = 230
+        versionName = "1.1.12"
     }
 
     compileOptions {

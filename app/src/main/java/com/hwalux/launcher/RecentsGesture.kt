@@ -164,6 +164,8 @@ class RecentsGesture : AccessibilityService() {
         if (camBar != null && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) camGone()
         val pkg = e.packageName?.toString() ?: return
         val cls = e.className?.toString() ?: return
+        // El teclado también avisa al salir. Solo se mira que es él: ni qué app escribe ni qué.
+        if (cls.startsWith("android.inputmethodservice.")) { typing = true; return }
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
         island?.front = pkg
@@ -185,7 +187,7 @@ class RecentsGesture : AccessibilityService() {
         }
         if (pkg == packageName && cls == HomeActivity::class.java.name) { Relay.away(); stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
         if (front != pkg) { frontAt = SystemClock.uptimeMillis(); stayed = null }
-        front = pkg; Relay.screen(pkg, cls)
+        front = pkg; typing = false; Relay.screen(pkg, cls)
         // La cámara sobre el bloqueo y el propio reloj no son apps de las que se vuelva al escritorio.
         if (cls != LockActivity::class.java.name && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) frontSeen = SystemClock.uptimeMillis()
         visit(pkg, cls); slideArrived(pkg)
@@ -417,8 +419,12 @@ class RecentsGesture : AccessibilityService() {
     private class Last(val image: Bitmap, val at: Long, val dark: Boolean) {
         /** Así se dejó la app al volver al inicio con el gesto, y desde entonces no se ha vuelto a ella. */
         var asLeft = false
+        /** El icono del que salió, si no es suyo: Gemini enseña una pantalla de la app de Google. */
+        var by: ComponentName? = null
     }
     private val lasts = LinkedHashMap<String, Last>()
+    /** Ha salido el teclado desde que se ve esta pantalla. */
+    private var typing = false
     private val forget = Runnable { forgetOld() }
     private fun forgetOld(all: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
@@ -432,10 +438,12 @@ class RecentsGesture : AccessibilityService() {
      * recientes, donde pudo cerrarse: si no, se vería una pantalla y al llegar otra.
      */
     private fun leftAs(door: ComponentName): Bitmap? {
-        val l = lasts[door.packageName] ?: return null
+        // La pantalla puede ser de otra app: buscándola solo por el nombre de la del icono, Gemini no la encontraba nunca. Y al revés: lo que
+        // se dejó abierto con el icono de Gemini no es lo que enseñará el de Google.
+        val l = lasts.values.lastOrNull { it.by == door } ?: lasts[door.packageName]?.takeIf { it.by == null } ?: return null
         val b = l.image; val m = resources.displayMetrics
         if (!l.asLeft || l.dark != Prefs.isDark(this) || SystemClock.elapsedRealtime() - l.at > GROW_MS) return null
-        if (doors[door.packageName].let { it != null && it != door }) return null
+        if (l.by == null && doors[door.packageName].let { it != null && it != door }) return null
         return b.takeIf { !it.isRecycled && it.width < it.height && m.widthPixels < m.heightPixels }
     }
     private val GROW_MS = 10 * 60_000L
@@ -452,7 +460,7 @@ class RecentsGesture : AccessibilityService() {
             if (lasts[pkg] === one) Thread {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val small = try { shrink(b) } catch (_: Throwable) { null }
-                main.post { if (lasts[pkg] === one) { if (small == null) lasts.remove(pkg) else lasts[pkg] = Last(small, one.at, one.dark).also { it.asLeft = one.asLeft } } }
+                main.post { if (lasts[pkg] === one) { if (small == null) lasts.remove(pkg) else lasts[pkg] = Last(small, one.at, one.dark).also { it.asLeft = one.asLeft; it.by = one.by } } }
             }.start()
         }, 1200L)
     }
@@ -544,7 +552,7 @@ class RecentsGesture : AccessibilityService() {
         try {
             // Sin la animación del sistema cuando la lleva Hwalux; la app de verdad se abre debajo.
             val quiet = if (w != null) android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle() else null
-            startActivity(launcher().setComponent(doors[pkg]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (w != null) Intent.FLAG_ACTIVITY_NO_ANIMATION else 0), quiet)
+            SideDoor.start(this, launcher().setComponent(doors[pkg]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or if (w != null) Intent.FLAG_ACTIVITY_NO_ANIMATION else 0), quiet)
             at = to; movedAt = SystemClock.uptimeMillis()
         } catch (_: Throwable) { trail.remove(pkg); settleTrail(); abort(); return }
         if (w == null) { gesture++; closeStage(); return }
@@ -1573,7 +1581,8 @@ class RecentsGesture : AccessibilityService() {
 
     /** Al inicio desde una app, y si el sistema no llega a llevarnos (la cámara a medio cerrar), otra vez. */
     private fun goHomeSurely() {
-        lasts[front]?.asLeft = true
+        // Con el teclado fuera, la imagen lo lleva dentro y la app vuelve sin él: al fundirse se veían las dos cosas a la vez.
+        lasts[front]?.let { it.asLeft = !typing; it.by = Relay.of(front) }
         if (!goHomeStill()) goHome()
         val from = front; val since = SystemClock.uptimeMillis()
         strip?.postDelayed({

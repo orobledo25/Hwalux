@@ -129,10 +129,13 @@ class Timeline(private val onFrame: (Float, Boolean) -> Unit) : Choreographer.Fr
     var gentle = false
     private var late = false
 
-    /** [scale]: cuánto se alarga la animación (1 = velocidad normal). */
-    fun start(seconds: Float, scale: Float) {
+    /**
+     * [scale]: cuánto se alarga la animación (1 = velocidad normal). [ahead]: segundos que ya lleva en su primer cuadro. Siguiendo algo que
+     * se estaba moviendo, empezar en cero repetía la última posición: un cuadro parado que se notaba como un tropiezo.
+     */
+    fun start(seconds: Float, scale: Float, ahead: Float = 0f) {
         cancel()
-        total = seconds; speed = scale; t = 0f; last = 0L; late = false
+        total = seconds; speed = scale; t = ahead / scale; last = 0L; late = false
         if (!ValueAnimator.areAnimatorsEnabled()) { onFrame(total, true); return }
         isRunning = true; clock.reset()
         Choreographer.getInstance().postFrameCallback(this)

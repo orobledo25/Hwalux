@@ -15,8 +15,9 @@ object Numerals {
         /** Cuánto se llenan los hombros y qué alto tienen las curvas: con más de lo primero y menos de lo segundo, más cuadradas. */
         val bend: Float = K, val tall: Float = TALL,
         /** Como en un texto: el 1 va sin base y ocupa solo lo suyo. */
-        val slim: Boolean = false)
-    private fun adv(ch: Char, s: Cells) = if (ch == ':') s.stem else if (s.slim && ch == '1') s.stem + (s.w - s.stem) * 0.5f else s.w
+        val slim: Boolean = false,
+        /** Esbeltas: altas y estrechas, de lados rectos y puntas cortadas. Son figuras para rellenar, como las macizas ([block]). */ val sleek: Boolean = false)
+    private fun adv(ch: Char, s: Cells) = if (ch == ':') s.stem * (if (s.sleek) DOT else 1f) else if (s.slim && ch == '1') s.stem + (s.w - s.stem) * 0.5f else s.w
 
     /** Lo que mide un renglón por fuera. Los dos puntos ocupan solo su grosor. */
     fun width(row: String, s: Cells): Float {
@@ -25,6 +26,8 @@ object Numerals {
         return w
     }
 
+    /** Los dos puntos de las esbeltas, algo más anchos que el trazo. */
+    const val DOT = 1.15f
     /** Altura de las curvas respecto al ancho. */
     private const val TALL = 0.55f
     /** Cuánto se abomban las curvas: 0,5523 es una elipse; con más, los hombros se llenan y la cifra es más cuadrada. */
@@ -33,6 +36,23 @@ object Numerals {
     /** [rows]: los renglones de la hora, con cifras o dos puntos. La esquina de arriba a la izquierda es ([x], [y]). */
     fun path(rows: List<String>, s: Cells, x: Float, y: Float): Path {
         val all = Path(); val one = Path(); val box = RectF()
+        if (s.sleek) {
+            all.fillType = Path.FillType.EVEN_ODD
+            for (r in rows.indices) {
+                var at = x; val top = y + r * (s.h + s.gapY)
+                for (ch in rows[r]) {
+                    val wide = adv(ch, s)
+                    if (ch == ':') for (k in floatArrayOf(0.285f, 0.717f)) all.addCircle(at + wide / 2f, top + s.h * k, wide / 2f, Path.Direction.CW)
+                    else {
+                        // Con todas las columnas iguales, el 1 va en medio de la suya.
+                        val own = if (ch == '1') s.stem + (s.w - s.stem) * 0.5f else s.w
+                        all.addPath(sleek(ch, own, s.h, s.stem), at + (wide - own) / 2f, top)
+                    }
+                    at += wide + s.gapX
+                }
+            }
+            return all
+        }
         if (s.block) {
             // Los huecos de dentro son contornos sueltos: se ven por cruzarse con el de fuera.
             all.fillType = Path.FillType.EVEN_ODD
@@ -64,20 +84,6 @@ object Numerals {
         }
         return all
     }
-
-    /**
-     * Las cifras de los widgets, algo más cuadradas que las del reloj de cristal. Se escriben como un texto: [x] y la línea de
-     * base [y], a un tamaño de letra [size]; [weight], el grosor respecto a la altura. Devuelve lo que ocupa.
-     */
-    fun write(c: android.graphics.Canvas, p: android.graphics.Paint, text: String, x: Float, y: Float, size: Float, weight: Float = 0.105f, align: Int = 0): Float {
-        val h = size * 0.715f; val stem = h * weight
-        val s = Cells(h * 0.60f, h, h * 0.135f, 0f, stem, bend = SQUARE, tall = SQUARE_TALL, slim = true)
-        val w = width(text, s)
-        p.style = android.graphics.Paint.Style.STROKE; p.strokeCap = android.graphics.Paint.Cap.ROUND; p.strokeJoin = android.graphics.Paint.Join.ROUND; p.strokeWidth = stem
-        c.drawPath(path(listOf(text), s, x - w * align / 2f, y - h), p)
-        return w
-    }
-    const val SQUARE = 0.84f; const val SQUARE_TALL = 0.43f
 
     /** Una caja de lados rectos y cabeza y pie curvos; [k]: cuánto se abomba la curva. */
     private fun pill(x: Float, y: Float, r: Float, b: Float, rx: Float, ry: Float, k: Float = 0.72f) = Path().apply {
@@ -148,6 +154,71 @@ object Numerals {
         }
         return p
     }
+
+    /**
+     * Cifras esbeltas: el trazo ([s]) es el mismo en todo el recorrido, los lados son rectos, las curvas casi redondas y las puntas van
+     * cortadas. Aguantan estirarse mucho a lo alto: las curvas no se estiran con ellas. Miden [w]×[h]; al 1 le llega ya su ancho.
+     */
+    private fun sleek(c: Char, w: Float, h: Float, s: Float): Path {
+        val a = w - 2f * s; val t = 0.9f * s; val rx = w / 2f; val ry = min(w * 0.53f, h * 0.25f); val p = Path()
+        fun Path.add(o: Path) = op(o, Path.Op.UNION)
+        fun Path.cut(o: Path) = op(o, Path.Op.DIFFERENCE)
+        /** Un aro alargado entre dos alturas. */
+        fun ring(l: Float, top: Float, r: Float, b: Float): Path {
+            val q = min(ry, (b - top) / 2f); val rs = (r - l) / 2f - s
+            return pill(l, top, r, b, (r - l) / 2f, q, ROUND).apply { cut(pill(l + s, top + t, r - s, b - t, rs, min(max(q - t, a * 0.34f), (b - top) / 2f - t), ROUND)) }
+        }
+        val half = s + a * 0.3f // hasta dónde se abre un aro para dejar un gancho
+        when (c) {
+            '0' -> p.set(ring(0f, 0f, w, h))
+            '1' -> {
+                val l = w - s; val f = l * 0.75f
+                p.moveTo(l, 0f); p.lineTo(w, 0f); p.lineTo(w, h); p.lineTo(l, h); p.lineTo(l, t * 1.12f); p.lineTo(0f, t * 1.12f + f); p.lineTo(0f, f); p.close()
+            }
+            '2' -> {
+                val r = w - s; val e = 0.272f * h; val q = max(ry - t, a * 0.34f); val n = 1f - ROUND; val v = a / 2f
+                p.moveTo(0f, e); p.lineTo(0f, ry); p.cubicTo(0f, ry * n, rx * n, 0f, rx, 0f); p.cubicTo(w - rx * n, 0f, w, ry * n, w, ry)
+                p.lineTo(w, 0.27f * h); p.cubicTo(w, 0.36f * h, 0.95f * w, 0.42f * h, 0.87f * w, 0.485f * h)
+                p.lineTo(s * 1.12f, h - t); p.lineTo(w, h - t); p.lineTo(w, h); p.lineTo(0f, h); p.lineTo(0f, h - t * 1.05f)
+                p.lineTo(r - 0.10f * w, 0.445f * h); p.cubicTo(r - 0.03f * w, 0.395f * h, r, 0.345f * h, r, 0.27f * h); p.lineTo(r, t + q)
+                p.cubicTo(r, t + q * n, r - v * n, t, rx, t); p.cubicTo(s + v * n, t, s, t + q * n, s, t + q); p.lineTo(s, e); p.close()
+            }
+            '3', '8' -> {
+                val m = 0.478f * h; val i = (if (c == '8') 0.03f else 0.015f) * w
+                val up = ring(i, 0f, w - i, m + t / 2f); val low = ring(0f, m - t / 2f, w, h)
+                if (c == '3') {
+                    val x = 0.36f * w; val mid = slab(-1f, m - t, x, m + t)
+                    up.cut(slab(-1f, 0.255f * h, half, m - t / 2f)); up.cut(mid)
+                    low.cut(slab(-1f, m + t / 2f, half, 0.735f * h)); low.cut(mid)
+                    p.add(slab(x, m - t / 2f, rx, m + t / 2f))
+                }
+                p.add(up); p.add(low)
+            }
+            '4' -> {
+                val r = 0.86f * w; val l = r - s; val y0 = 0.725f * h; val y1 = y0 + t; val k = 0.475f * w / y0
+                p.moveTo(0.475f * w, 0f); p.lineTo(r, 0f); p.lineTo(r, y0); p.lineTo(w, y0); p.lineTo(w, y1); p.lineTo(r, y1); p.lineTo(r, h)
+                p.lineTo(l, h); p.lineTo(l, y1); p.lineTo(0f, y1); p.lineTo(0f, y0); p.close()
+                // El hueco, en paralelo a la diagonal, para que esta sea igual de gruesa.
+                val x = s * kotlin.math.sqrt(1f + k * k)
+                if (x < l) p.cut(Path().apply { moveTo(l, y0 - (l - x) / k); lineTo(l, y0); lineTo(x, y0); close() })
+            }
+            '5' -> {
+                val m = 0.365f * h; val e = 0.48f * h; val x = 0.015f * w
+                p.set(ring(0f, m, w, h)); p.cut(slab(-1f, e, half, 0.728f * h))
+                p.add(slab(x, 0f, 0.95f * w, t)); p.add(slab(x, 0f, x + s * 0.97f, e))
+            }
+            '6', '9' -> {
+                p.set(ring(0f, 0f, w, h)); p.cut(slab(-1f, -1f, w - s * 0.98f, 0.725f * h)); p.add(ring(0f, 0f, w, 0.645f * h))
+                if (c == '6') p.transform(android.graphics.Matrix().apply { setRotate(180f, w / 2f, h / 2f) })
+            }
+            '7' -> {
+                val x = 0.17f * w
+                p.moveTo(0f, 0f); p.lineTo(w, 0f); p.lineTo(w, t * 1.05f); p.lineTo(x + s * 1.03f, h); p.lineTo(x, h); p.lineTo(w - s * 1.09f, t); p.lineTo(0f, t); p.close()
+            }
+        }
+        return p
+    }
+    private const val ROUND = 0.62f
 
     /** Un punto: un trazo sin largo, que al engordarlo con puntas redondas queda en círculo. */
     private fun Path.dot(x: Float, y: Float) { moveTo(x, y); lineTo(x + 0.01f, y) }

@@ -47,7 +47,7 @@ abstract class TimeCard(ctx: Context) : LiveView(ctx) {
     protected val bold = text(600); protected val num = text(400)
     protected val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     protected val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    protected val digits = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val box = android.graphics.Rect()
     internal val paper = Paper(d)
     private val page = RenderNode("hg-time")
     /** Para la muestra del selector: una hora fija, que queda mejor. */
@@ -113,6 +113,11 @@ abstract class TimeCard(ctx: Context) : LiveView(ctx) {
         if (room > 0f) { val need = p.measureText(s); if (need > room) p.textSize = size * room / need }
         c.drawText(s, x, y - (p.ascent() + p.descent()) / 2f, p)
     }
+    /** Una cifra en ([x], [y]), centrada por lo que se ve: la letra reserva sitio para lo que baja de la línea, y las cifras no bajan. */
+    protected fun figure(c: Canvas, p: TextPaint, s: String, x: Float, y: Float, size: Float, color: Int) {
+        p.textSize = size; p.color = color; p.textAlign = Paint.Align.LEFT; p.getTextBounds(s, 0, s.length, box)
+        c.drawText(s, x - box.exactCenterX(), y - box.exactCenterY(), p); p.textAlign = Paint.Align.CENTER
+    }
     protected fun name(pattern: String, at: ZonedDateTime): String = SimpleDateFormat(pattern, Locale.getDefault()).format(Date.from(at.toInstant())).trimEnd('.').uppercase(Locale.getDefault())
 
     companion object {
@@ -155,9 +160,7 @@ class DialView(ctx: Context) : TimeCard(ctx) {
         }
         for (n in 1..12) {
             val a = n * PI / 6.0; val at = reach(a, r) - 18f * u; val main = n % 3 == 0
-            val size = (if (main) 16.5f else 12.5f) * u
-            digits.color = if (main) paper.ink else paper.sub
-            Numerals.write(c, digits, n.toString(), m + sin(a).toFloat() * at, m - cos(a).toFloat() * at + size * 0.3575f, size, if (main) 0.165f else 0.13f, 1)
+            figure(c, if (main) bold else num, n.toString(), m + sin(a).toFloat() * at, m - cos(a).toFloat() * at, (if (main) 17f else 13f) * u, if (main) paper.ink else paper.sub)
         }
         val min = t.minute * 6f; val hr = (t.hour % 12) * 30f + t.minute * 0.5f
         // La fecha, donde no la tapen las agujas: debajo del centro o, si alguna pasa por ahí, encima.
@@ -188,22 +191,20 @@ class DialView(ctx: Context) : TimeCard(ctx) {
     private companion object { const val BEND = 5.0; const val SHADE = 0x22000A28 }
 }
 
-/** Digital: las cifras de Hwalux en dos renglones y, al lado, el día y la próxima alarma. */
+/** Digital: la hora en dos renglones, con la letra del teléfono, como el calendario, y al lado, el día y la próxima alarma. */
 class DigitsView(ctx: Context) : TimeCard(ctx) {
     private val bell = Path()
+    private val big = text(500)
 
     override fun face(c: Canvas, s: Float, u: Float) {
         val t = now; val full = DateFormat.is24HourFormat(context)
         val h = if (full) t.hour else (t.hour + 11) % 12 + 1
-        val cell = Numerals.Cells(35f * u, 55f * u, 9f * u, 10f * u, 9.4f * u, bend = Numerals.SQUARE, tall = Numerals.SQUARE_TALL)
-        val top = 15f * u; val left = 17f * u
-        line.strokeWidth = cell.stem
-        line.color = paper.ink
-        c.drawPath(Numerals.path(listOf("%02d".format(Locale.ROOT, h)), cell, left, top), line)
-        val y = top + cell.h + cell.gapY
-        line.color = -1; line.shader = brand(left, y, left + 79f * u, y + cell.h)
-        c.drawPath(Numerals.path(listOf("%02d".format(Locale.ROOT, t.minute)), cell, left, y), line)
-        line.shader = null
+        // Todas las cifras de la letra miden lo mismo: horas y minutos quedan en columna.
+        val mid = 57f * u; val low = 133.5f * u
+        big.textSize = 72f * u
+        big.color = paper.ink; c.drawText("%02d".format(Locale.ROOT, h), mid, 69f * u, big)
+        big.color = -1; big.shader = brand(16f * u, low - 53f * u, 98f * u, low)
+        c.drawText("%02d".format(Locale.ROOT, t.minute), mid, low, big); big.shader = null
 
         val x = 121f * u; val room = 38f * u
         val next = if (fixed != null) null else try { context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime } catch (_: Throwable) { null }
@@ -212,7 +213,7 @@ class DigitsView(ctx: Context) : TimeCard(ctx) {
         // Sin alarma, lo que hay queda centrado junto a la hora.
         c.save(); if (!rings) c.translate(0f, (if (full) 34f else 21f) * u)
         put(c, bold, name("EEE", t), x, 21f * u, 13f * u, paper.accent, room)
-        digits.color = paper.ink; Numerals.write(c, digits, t.dayOfMonth.toString(), x, 52.4f * u, 29f * u, 0.115f, 1)
+        figure(c, num, t.dayOfMonth.toString(), x, 42f * u, 28f * u, paper.ink)
         put(c, bold, name("LLL", t), x, 62f * u, 11f * u, paper.sub, room)
         if (!full) put(c, bold, name("a", t).replace(".", "").replace("\u00A0", "").replace(" ", ""), x, 88f * u, 12f * u, paper.sub, room)
         c.restore()

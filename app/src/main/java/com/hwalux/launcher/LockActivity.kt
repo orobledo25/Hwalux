@@ -1085,7 +1085,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         if (ms / 60000L != minute) {
             minute = ms / 60000L
             clockFormat.applyPattern(Lang.hours(context) + " mm"); clockFormat.timeZone = TimeZone.getDefault(); dateFormat.timeZone = TimeZone.getDefault()
-            time = clockFormat.format(Date(ms)).replace(" ", if (LockLook.tall(look.style)) "" else "\n")
+            time = clockFormat.format(Date(ms)).replace(" ", if (LockLook.tall(look.style)) ":" else "\n")
             date = dateFormat.format(Date(ms)).replaceFirstChar { it.uppercaseChar() }
             dayFormat.timeZone = TimeZone.getDefault()
             day = dayFormat.format(Date(ms)).replace(".", "").split(' ').joinToString(" ") { p -> p.replaceFirstChar { it.uppercaseChar() } }
@@ -1102,10 +1102,10 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         val full = h * (0.45f + 0.225f * k)
         return when (look.style) {
             LockLook.TALL -> {
-                // Esbeltas: muy estiradas, de trazo fino, casi pegadas y sin dos puntos, de lado a lado de la pantalla.
-                val near = 0.08f; val stem = 0.16f
-                val cw = (w - 2f * 24f * d) / (4f + 3f * near)
-                Numerals.Cells(cw, h * LockLook.high(k), cw * near, 0f, cw * stem * g)
+                // Esbeltas: altas, estrechas y con dos puntos. La hora más ancha llega de lado a lado de la pantalla.
+                val near = LockLook.SLIM_GAP; val stem = LockLook.SLIM * g
+                val cw = (w - 2f * 24f * d) / (4f + 4f * near + Numerals.DOT * stem)
+                Numerals.Cells(cw, h * LockLook.high(k), cw * near, 0f, cw * stem, slim = true, sleek = true)
             }
             LockLook.BLOCK -> {
                 // Las medidas de [LockLook.blockArea]: macizas, juntas y con aire a los lados.
