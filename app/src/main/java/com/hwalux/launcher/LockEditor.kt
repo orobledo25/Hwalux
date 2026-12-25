@@ -31,6 +31,8 @@ data class LockLook(val style: Int, val solid: Int, val color: Int, val size: In
         val SHOWN = intArrayOf(COLUMNS, TALL, DROPS, BLOCK)
         /** La de un solo renglón: la hora entera, de lado a lado. */
         fun tall(style: Int) = style == TALL
+        /** Las cifras esbeltas: grosor del trazo y separación, en anchos de cifra. */
+        const val SLIM = 0.255f; const val SLIM_GAP = 0.12f
         /** Alto de las cifras de un renglón, en altos de pantalla, para un tamaño [k] de 0 a 1. */
         fun high(k: Float) = 0.18f + 0.30f * k
         /** «Bloque»: lo que mide cada cifra, en anchos y en altos de pantalla, y sus separaciones en dp. Crece en las dos direcciones. */
@@ -79,7 +81,7 @@ data class LockLook(val style: Int, val solid: Int, val color: Int, val size: In
 
         /** Cada forma recuerda su tamaño. */
         fun size(ctx: Context, style: Int) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
-            .getInt("lock_size_$style", if (style == TALL || style == BLOCK) 14 else STEPS).coerceIn(0, STEPS)
+            .getInt("lock_size_$style", if (style == TALL) 8 else if (style == BLOCK) 14 else STEPS).coerceIn(0, STEPS)
 
         fun load(ctx: Context): LockLook {
             val p = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)

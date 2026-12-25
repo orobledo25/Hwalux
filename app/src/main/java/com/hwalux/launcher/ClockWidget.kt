@@ -123,18 +123,18 @@ class ClockFace(private val ctx: Context, private val d: Float, onReady: () -> U
             val dots = look.style == ClockLook.DOTS
             val slim = look.style == ClockLook.TALL
             val digits = if (lines == 2) 2 else 4
-            val stemK = if (dots) 0.88f / 4.88f else if (slim) 0.16f * g else 0.27f * g
-            // Las esbeltas, como en el bloqueo: casi pegadas y sin dos puntos.
-            val gapK = if (dots) 0.22f else if (slim) 0.08f else 0.12f
-            val colon = if (lines == 2 || slim) 0f else stemK + gapK
+            val stemK = if (dots) 0.88f / 4.88f else if (slim) LockLook.SLIM * g else 0.27f * g
+            // Las esbeltas, con las proporciones del bloqueo.
+            val gapK = if (dots) 0.22f else if (slim) LockLook.SLIM_GAP else 0.12f
+            val colon = if (lines == 2) 0f else stemK * (if (slim) Numerals.DOT else 1f) + gapK
             var cw = w * 0.88f / (digits + colon + (digits - 1) * gapK)
             val rowH = (free - (lines - 1) * cw * gapK) / lines
-            var ch = if (dots) cw * 8.88f / 4.88f else min(cw * (if (slim) 5f else 2.3f), rowH)
+            var ch = if (dots) cw * 8.88f / 4.88f else min(cw * (if (slim) 3.9f else 2.3f), rowH)
             if (ch > rowH) { cw *= rowH / ch; ch = rowH }
             // Las esbeltas no se ensanchan: en un hueco bajo, más estrechas en vez de más gruesas.
-            if (slim && ch < cw * 3.2f) cw = ch / 3.2f
+            if (slim && ch < cw * 2.9f) cw = ch / 2.9f
             else if (!dots && ch < cw * 1.35f) cw = ch / 1.35f
-            if (cw > 0f && ch > 0f) cells = Numerals.Cells(cw, ch, cw * gapK, cw * gapK, cw * stemK, dots)
+            if (cw > 0f && ch > 0f) cells = Numerals.Cells(cw, ch, cw * gapK, cw * gapK, cw * stemK, dots, slim = slim && lines == 1, sleek = slim)
             glassSize = if (cells != null) ch else 0f
             return
         }
@@ -158,7 +158,7 @@ class ClockFace(private val ctx: Context, private val d: Float, onReady: () -> U
         datePaint.color = if (ink) 0xCC141A2E.toInt() else 0xF2FFFFFF.toInt()
         aim()
         fit(r.width(), r.height())
-        val text = if (lines == 2) time.replace(':', '\n') else if (look.style == ClockLook.TALL) time.replace(":", "") else time
+        val text = if (lines == 2) time.replace(':', '\n') else time
 
         // Fecha | icono del clima y temperatura. Si no caben, primero se encogen y después se quita el clima.
         datePaint.textSize = baseDate
