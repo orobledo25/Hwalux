@@ -141,6 +141,7 @@ class App : Application() {
     }
     override fun startActivity(intent: Intent) = startActivity(intent, null)
     override fun startActivity(intent: Intent, options: Bundle?) {
+        if (HomeActivity.current?.photosForWidget(intent) == true) return
         // A lo que se abre con un Intent propio, EMUI sí le hace caso cuando se le pide que no lo anime.
         if (fromWidget(intent.component?.packageName ?: intent.`package`, options, false) { super.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION), it) }) return
         super.startActivity(intent, options)

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+**English**
+
+Fixes
+- Huawei's Gallery widget can show your photos. It looks for them from inside Hwalux, so adding that widget now asks for access to photos, all of them or, on Android 14 and later, only some. You can say no, and nobody else is asked.
+
+**Español**
+
+Correcciones
+- El widget de Galería de Huawei puede enseñar tus fotos. Las busca desde dentro de Hwalux, así que al añadir ese widget ahora se pide acceso a las fotos: a todas o, desde Android 14, solo a algunas. Puedes negarte, y a nadie más se le pregunta.
+
 ## 1.1.12
 
 **English**

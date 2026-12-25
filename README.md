@@ -128,6 +128,7 @@ They are all optional, and you grant them yourself.
 | Notification access | Badges on the icons, notifications and music on the lock screen, and the music widget |
 | Approximate location | Weather and the map widget for your area. You can also pick a city by hand |
 | Calendar | Optional: shows your events in the calendar widget. They are only read on the phone and never leave it |
+| Photos | Optional: only for Huawei's Gallery widget, which looks for them from inside Hwalux. Hwalux does not look at them, save them or send them |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.
 
