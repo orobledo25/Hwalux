@@ -151,6 +151,9 @@ class App : Application() {
     override fun startActivity(intent: Intent) = startActivity(intent, null)
     override fun startActivity(intent: Intent, options: Bundle?) {
         if (HomeActivity.current?.photosForWidget(intent) == true) return
+        // Lo que un widget abre para elegir algo suele ser un cuadro pequeño sobre el escritorio. Nuestra ventana crecía hasta
+        // taparlo y se recogía al segundo, al no haber app debajo: parecía que se cerraba solo.
+        if (intent.action == android.appwidget.AppWidgetManager.ACTION_APPWIDGET_CONFIGURE) { super.startActivity(intent, options); return }
         // A lo que se abre con un Intent propio, EMUI sí le hace caso cuando se le pide que no lo anime.
         if (fromWidget(intent.component?.packageName ?: intent.`package`, options, false) { super.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION), it) }) return
         super.startActivity(intent, options)
