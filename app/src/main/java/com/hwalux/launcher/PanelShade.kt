@@ -235,7 +235,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
                     Log.i(TAG, "fondo listo en ${SystemClock.uptimeMillis() - t0} ms: ${soft != null}, hora de la barra: ${clock?.let { "${it.left.toInt()},${it.base.toInt()} ancho ${it.wide.toInt()}" }}")
                     main.post { if (me == turn) clock?.let { c -> shade?.perch(c) }; if (me == turn && soft != null) shade?.behind(soft) }
                     // Después, sin retrasar lo anterior: solo hace falta si se mueven las barras.
-                    val near = try { shot?.let { Blurred.near(it, resources.displayMetrics.density, dark) } } catch (_: Throwable) { null }
+                    val near = try { shot?.let { Blurred.near(it, resources.displayMetrics.density, dark, HomeSettings.load(this@Shade).blurDp * 0.6f) } } catch (_: Throwable) { null }
                     main.post { if (me == turn && near != null) shade?.near = near }
                 }
                 override fun onFailure(code: Int) { Log.i(TAG, "sin imagen del fondo: $code") }
@@ -351,10 +351,10 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
 /** Lo de detrás, desenfocado una sola vez: EMUI tiene apagado el desenfoque entre ventanas. */
 internal object Blurred {
     fun of(b: Bitmap, d: Float, dark: Boolean): Shader = SoftBackdrop().photo(b, RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), 30f * d, dark)
-    /** El centro de la pantalla casi nítido, para el cristal de las barras: con lo de detrás destapado, se ve a través de ellas. */
-    fun near(b: Bitmap, d: Float, dark: Boolean): Shader {
+    /** El centro de la pantalla menos borroso, como tras una carpeta abierta, para el cristal de las barras: con lo de detrás destapado, se ve a través de ellas. */
+    fun near(b: Bitmap, d: Float, dark: Boolean, blur: Float): Shader {
         val x = b.width / 2f; val y = b.height / 2f; val r = RectF(maxOf(0f, x - 110f * d), maxOf(0f, y - 140f * d), minOf(b.width.toFloat(), x + 110f * d), minOf(b.height.toFloat(), y + 140f * d))
-        return SoftBackdrop().photo(Bitmap.createBitmap(b, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()), r, 2.6f * d, dark)
+        return SoftBackdrop().photo(Bitmap.createBitmap(b, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()), r, blur * d, dark)
     }
 }
 

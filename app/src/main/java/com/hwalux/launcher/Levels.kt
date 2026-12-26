@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -55,13 +54,16 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private val steps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     private val main = Handler(Looper.getMainLooper())
 
-    /** Más transparente que las tarjetas: aquí no hay texto que leer encima. Sin colores en el borde. */
-    private val glass = GlassMaterial(GlassMaterial.ONE).apply { tint = if (dark) 0.05f else 0.09f; dim = if (dark) 0.20f else 0f; refractPx = 36f * d; bezelPx = 24f * d; chroma = 0.02f; shadow = 0.55f }
+    /** El mismo cristal que las carpetas y el dock, con los ajustes de la persona: liso, con el borde que coge la luz. */
+    private val mine = HomeSettings.load(ctx)
+    private val glass = GlassMaterial(GlassMaterial.ONE).also { it.dark = dark; it.tint = mine.tintPct / 100f * 0.6f; it.refractPx = (mine.refractDp + 6f) * d; it.bezelPx = 16f * d; it.chroma = 0.05f; it.shadow = 0.7f; it.glowRadius = 46f * d }
     private val pane = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Lo de detrás casi nítido, y cuánto se ha destapado la pantalla. */
     private var sharp: Shader? = null
     private var bared = 0f
-    private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float) {
+    private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float, k: Float, at: Float) {
+        // La luz bajo el dedo, como al tocar el escritorio.
+        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = 0.75f * k.coerceIn(0f, 1f)
         glass.clear(); glass.add(r, round)
         pane.shader = glass.paintShader(back, 0f, 0f); pane.alpha = (255 * alpha).toInt(); val m = CardGlass.ROOM * d
         c.drawRect(r.left - m, r.top - m, r.right + m, r.bottom + m, pane)
@@ -193,16 +195,21 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (b.over > 0f) r.top -= b.over else r.bottom -= b.over
         r.inset(abs(b.over) * 0.12f, 0f)
         val round = r.width() / 2f
-        val s = sharp
-        if (s == null || bared < 0.999f) crystal(c, round, soft, alpha)
-        if (s != null) crystal(c, round, s, alpha * bared)
         val y = r.bottom - r.height() * b.shown
+        val s = sharp
+        if (s == null || bared < 0.999f) crystal(c, round, soft, alpha, k, y)
+        if (s != null) crystal(c, round, s, alpha * bared, k, y)
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
         // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
-        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.14f else 0.10f) * 255 * alpha).toInt(); c.drawRect(r, fill)
-        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.24f else 0.40f) + 0.08f * k) * 255 * alpha).toInt()
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.10f else 0.06f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.22f else 0.38f) + 0.08f * k) * 255 * alpha).toInt()
         // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
-        if (b.shown > 0.002f) c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, fill)
+        if (b.shown > 0.002f) {
+            val foot = maxOf(r.bottom, y + r.width())
+            c.drawRoundRect(r.left, y, r.right, foot, round, round, fill)
+            // Y su borde coge la luz como el del cristal.
+            brim.alpha = ((if (dark) 120 else 190) * alpha).toInt(); c.drawRoundRect(r.left + 0.5f * d, y + 0.5f * d, r.right - 0.5f * d, foot, round, round, brim)
+        }
         // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
         c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
         if (b.dust.draw(c, lying, r.bottom - y, alpha)) redraw()
@@ -213,7 +220,6 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val near = if (b === light) ((abs(mid - (r.top + 26f * d)) / d - 13f) / 8f).coerceIn(0f, 1f) else 1f
         fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha * near).toInt()
         if (b.shown > 0.34f) c.drawRoundRect(r.centerX() - wide, mid - 1.5f * d, r.centerX() + wide, mid + 1.5f * d, 1.5f * d, 1.5f * d, fill)
-        puffy(c, k, alpha)
         c.restore()
         ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha).toInt()
         val x = r.centerX(); val low = r.bottom - 30f * d
@@ -223,17 +229,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (b === light) letter(c, x, r.top + 26f * d, alpha)
     }
     private val lying = RectF()
-    /** El volumen: luz por la izquierda, sombra por la derecha y un brillo en lo alto, como un globo de cristal. Medidas de 0 a 1 que estira el lienzo: no se crea nada por cuadro. */
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(0x52FFFFFF, 0x0AFFFFFF, 0x00000000, 0x1E000820), floatArrayOf(0f, 0.20f, 0.72f, 1f), Shader.TileMode.CLAMP) }
-    private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x00000000, 0x00000000, 0x1A000820), floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP) }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, 0x6EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP) }
-    private fun puffy(c: Canvas, k: Float, alpha: Float) {
-        val a = (255 * alpha * (0.85f + 0.15f * k)).toInt(); body.alpha = a; base.alpha = a; shine.alpha = a
-        c.save(); c.translate(r.left, r.top); c.scale(r.width(), r.height()); c.drawRect(0f, 0f, 1f, 1f, body); c.drawRect(0f, 0f, 1f, 1f, base); c.restore()
-        // Redondo por arriba, como la barra, y se apaga antes de acabar: sin borde.
-        val wide = r.width() - 8f * d; val high = wide * 0.62f
-        c.save(); c.translate(r.left + 4f * d, r.top + 3.5f * d); c.scale(high, high); val p = wide / high; c.drawRoundRect(0f, 0f, p, p * 1.4f, p / 2f, p / 2f, shine); c.restore()
-    }
+    private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d; color = Color.WHITE }
     /** La «A» del brillo automático: llena si está activo. */
     private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
     private fun letter(c: Canvas, x: Float, y: Float, alpha: Float) {
