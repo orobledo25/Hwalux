@@ -595,7 +595,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         // Salen de donde está el botón y suben hasta el medio de la pantalla.
         val y = cy + (h * 0.5f - cy) * bare
         c.save(); val z = 0.36f + 0.64f * bare; c.scale(z, z, w / 2f, y)
-        levels.draw(c, w, y + Levels.HIGH / 2f * d, soft, seen * ((out - 0.25f) / 0.6f).coerceIn(0f, 1f)); c.restore()
+        levels.draw(c, w, y + Levels.HIGH / 2f * d, soft, seen * ((out - 0.25f) / 0.6f).coerceIn(0f, 1f), peek); c.restore()
         c.restoreToCount(layer)
         c.restore()
         // En la muestra la barra de estado sigue a la vista y no hace falta otra hora.

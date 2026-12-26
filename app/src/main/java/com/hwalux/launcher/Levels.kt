@@ -127,7 +127,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     fun grab(x: Float, y: Float): Boolean {
         val b = if (light.box.contains(x, y)) light else if (sound.box.contains(x, y)) sound else return false
         if (b === light && live && !Settings.System.canWrite(ctx)) { blocked = true; return true }
-        b.slide.cancel(); b.back.cancel(); held = b; from = b.shown; end = false; at = y; moved = false; lastLight = -1; lastSound = -1
+        b.slide.cancel(); b.back.cancel(); held = b; chosen = b; from = b.shown; end = false; at = y; moved = false; lastLight = -1; lastSound = -1
         b.puff.start(b.swell, 1f, 0f, 0.26f, 0.7f, 0.004f)
         return true
     }
@@ -162,13 +162,20 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
 
     // ---------------- Dibujo ----------------
 
-    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float) {
-        val gap = 18f * d; val each = WIDE * d; val side = (w - gap - 2 * each) / 2f
-        light.box.set(side, bottom - HIGH * d, side + each, bottom)
-        sound.box.set(side + each + gap, bottom - HIGH * d, w - side, bottom)
-        if (alpha <= 0f) return
-        bar(c, light, soft, alpha); bar(c, sound, soft, alpha)
+    /** La última que se tocó: al moverla se queda sola. */
+    private var chosen = light
+    /** [solo], de 0 a 1: la elegida va al centro y se ensancha; la otra se aparta y desaparece. */
+    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float) {
+        val s = solo.coerceIn(0f, 1f); val other = if (chosen === light) sound else light
+        val apart = (WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
+        seat(chosen, w / 2f + apart * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
+        val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = w / 2f - apart * (1f + 0.5f * s)
+        seat(other, far, WIDE * d * (0.8f + 0.2f * left), bottom)
+        if (alpha > 0f) { if (left > 0f) bar(c, other, soft, alpha * left); bar(c, chosen, soft, alpha) }
+        // Escondida no se puede tocar.
+        if (left < 1f) other.box.setEmpty()
     }
+    private fun seat(b: Bar, x: Float, wide: Float, bottom: Float) = b.box.set(x - wide / 2f, bottom - HIGH * d, x + wide / 2f, bottom)
     private fun bar(c: Canvas, b: Bar, soft: Shader, alpha: Float) {
         r.set(b.box); val k = b.swell
         r.inset(-4f * d * k, -5f * d * k)
@@ -249,6 +256,8 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         const val HIGH = 176f
         /** Ancho de cada una, en dp. */
         private const val WIDE = 64f
+        /** Y de la que se está moviendo, sola en el centro. */
+        private const val ALONE = 84f
         private const val PAUSED = "bright_auto_paused"
         private fun prefs(c: Context) = c.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
         private fun mode(c: Context, auto: Boolean) { try { Settings.System.putInt(c.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 1 else 0) } catch (_: Throwable) { } }
