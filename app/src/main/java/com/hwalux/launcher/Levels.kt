@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Brillo y volumen: dos barras de cristal al pie del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
+ * Brillo y volumen: dos barras de cristal en medio del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
  * hincha un poco y, al pasarse del final, se estira como una gota. En la muestra ([live] = false) no cambian nada del teléfono.
  */
 internal class Levels(private val ctx: Context, private val d: Float, private val dark: Boolean, private val live: Boolean, private val ask: () -> Unit, private val redraw: () -> Unit) {
@@ -146,15 +146,18 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val edge = b.value == 0f || b.value == 1f
         return (edge && !end).also { end = edge }
     }
-    fun release(done: Boolean) {
+    /** Devuelve si se cambió el brillo automático. */
+    fun release(done: Boolean): Boolean {
         if (blocked) { blocked = false; if (done) ask() }
-        val b = held ?: return
+        val b = held ?: return false
         held = null; b.touched = SystemClock.uptimeMillis()
-        if (b === light && live && done && !moved && at > b.box.right - 42f * d) { val to = !auto; auto = to; work.execute { choose(ctx, to) } }
+        val chose = b === light && live && done && !moved && at > b.box.right - 42f * d
+        if (chose) { val to = !auto; auto = to; work.execute { choose(ctx, to) } }
         // El volumen va por pasos: al soltar, la barra se posa en el suyo.
         if (b === sound) b.set((b.value * steps).roundToInt() / steps.toFloat(), true)
         b.puff.start(b.swell, 0f, 0f, 0.34f, 0.62f, 0.004f)
         if (b.over != 0f) b.back.start(b.over, 0f, 0f, 0.34f, 0.5f, 0.2f)
+        return chose
     }
 
     // ---------------- Dibujo ----------------
