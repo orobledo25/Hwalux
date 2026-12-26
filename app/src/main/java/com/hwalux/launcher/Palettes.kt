@@ -65,11 +65,12 @@ object Palettes {
             f(0.74f, 0.44f, 0.88f, 0.50f, 0.09f, 0.66f), f(0.14f, 0.30f, 0.88f, 0.03f, 0.16f, 0.84f),
             f(0.72f, 0.82f, 1.00f, 0.46f, 0.60f, 0.98f), f(0.22f, 0.24f, 0.74f, 0.08f, 0.07f, 0.46f),
             f(0.18f, 0.42f, 0.94f, 0.02f, 0.24f, 0.92f)),
-        // Solar: el dorado blanquecino, luz de sol. En oscuro el blanco baja a champán, para que las letras claras se lean encima.
-        p("Solar", "Solar", f(0.995f, 0.975f, 0.93f, 0.06f, 0.045f, 0.02f),
-            f(1.00f, 0.90f, 0.62f, 0.64f, 0.47f, 0.16f), f(1.00f, 0.98f, 0.90f, 0.60f, 0.53f, 0.38f),
-            f(1.00f, 0.84f, 0.56f, 0.62f, 0.36f, 0.08f), f(1.00f, 0.96f, 0.80f, 0.52f, 0.43f, 0.24f),
-            f(1.00f, 0.91f, 0.81f, 0.46f, 0.30f, 0.14f)),
+        // Solar: el dorado blanquecino. En claro, arena y marfil con los nombres en tinta oscura; en oscuro, un sol pálido sobre la noche,
+        // que con más oro no se distinguía de Dorado.
+        p("Solar", "Solar", f(0.94f, 0.89f, 0.80f, 0.03f, 0.035f, 0.055f),
+            f(1.00f, 0.84f, 0.54f, 0.82f, 0.70f, 0.44f), f(1.00f, 0.95f, 0.84f, 0.62f, 0.55f, 0.42f),
+            f(0.95f, 0.77f, 0.50f, 0.10f, 0.11f, 0.16f), f(0.98f, 0.90f, 0.72f, 0.34f, 0.24f, 0.12f),
+            f(0.92f, 0.80f, 0.68f, 0.08f, 0.09f, 0.13f)),
     )
 
     /**

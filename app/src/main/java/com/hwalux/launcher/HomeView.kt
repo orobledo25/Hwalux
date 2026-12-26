@@ -227,6 +227,25 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         color = Color.WHITE; textSize = 12f * d; textAlign = Paint.Align.CENTER
         setShadowLayer(3f * d, 0f, 0.5f * d, 0x80000000.toInt())
     }
+    /**
+     * Los nombres: blancos con su sombra o, sobre un fondo casi blanco, en tinta oscura. Ahí la sombra no basta: para que el blanco se
+     * lea tendría que ser tan fuerte que ensucia la letra.
+     */
+    private var labelsDark = false
+    private var labelsOf = 0L
+    private fun inkLabels() {
+        val now = ((palette * 1000L + (Palettes.level * 100).toInt()) * 4L + (if (dark) 2L else 0L) + (if (made) 1L else 0L)) * 1000L + (if (photo == null) 999L else (photoLight * 900).toLong())
+        if (now == labelsOf) return
+        labelsOf = now
+        val on = darkInk; if (on == labelsDark) return
+        labelsDark = on
+        val ink = if (on) 0xFF1B1F2E.toInt() else Color.WHITE
+        // La luz de alrededor de la letra oscura es apenas un halo, para cuando cae sobre una mancha más viva.
+        if (on) { labelPaint.setShadowLayer(3f * d, 0f, 0f, 0x73FFFFFF); titlePaint.setShadowLayer(4f * d, 0f, 0f, 0x73FFFFFF); morePaint.setShadowLayer(3f * d, 0f, 0f, 0x50FFFFFF) }
+        else { labelPaint.setShadowLayer(3f * d, 0f, 0.5f * d, 0x80000000.toInt()); titlePaint.setShadowLayer(4f * d, 0f, 1f * d, 0x80000000.toInt()); morePaint.setShadowLayer(3f * d, 0f, 0.5f * d, 0x50000000) }
+        labelPaint.color = ink; titlePaint.color = ink; morePaint.color = ink
+        sceneRev++
+    }
     private val clockFace = ClockFace(context, d) { sceneRev++; invalidate() }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -2946,6 +2965,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     override fun onDraw(canvas: Canvas) {
         val w = width; val h = height
         if (w == 0 || h == 0) return
+        inkLabels()
         computeGeometry()
         val now = SystemClock.elapsedRealtime()
         val frameMs = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
