@@ -50,8 +50,10 @@ internal object Pause {
 
     /** Las que parecen de un banco o de pagos, para no tener que buscarlas. Android no tiene esa categoría: se mira el nombre. */
     private val HINTS = listOf("bank", "banco", "bbva", "santander", "banamex", "citi", "banorte", "hsbc", "scotia", "inbursa", "azteca", "coppel", "nu.production", "paypal", "mercadopago",
-        "mercadolibre.wallet", "cashi", "clip", "revolut", "wise", "caixa", "sabadell", "kutxa", "unicaja", "openbank", "bizum", "nequi", "daviplata", "bancolombia", "yape", "plin", "uala", "itau", "bradesco", "stori", "klar", "hey", "spin")
+        "mercadolibre.wallet", "cashi", "clip", "revolut", "wise", "caixa", "sabadell", "kutxa", "unicaja", "openbank", "bizum", "nequi", "daviplata", "bancolombia", "yape", "plin", "uala", "itau", "bradesco", "sivale", "stori", "klar", "hey", "spin")
     fun looksLikeBank(app: AppInfo): Boolean {
+        // «Clip de Petal» es el editor de video de Huawei, no la app de cobros.
+        if (app.component.packageName.startsWith("com.huawei.")) return false
         val words = (app.component.packageName + " " + app.label).lowercase()
         // Los cortos solo cuentan como palabra entera: «clip» está en «clipboard» y «hey» en cualquier parte.
         val whole = words.split('.', ' ', '_', '-').toSet()
