@@ -126,6 +126,7 @@ class RecentsGesture : AccessibilityService() {
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Safety.HOME_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_SHUTDOWN) }, Context.RECEIVER_NOT_EXPORTED)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_EXPORTED)
         try { audio.addOnModeChangedListener(mainExecutor, calls) } catch (_: Throwable) { }
+        shadeSet(Shade.wanted(this))
         if (islandOn(this)) island = MusicIsland(this).also { it.start() }
         if (HomeActivity.current?.inFront == true) show(false)
         HomeActivity.current?.serviceChanged()
@@ -133,6 +134,17 @@ class RecentsGesture : AccessibilityService() {
 
     /** La cápsula de música sobre la cámara, si está encendida. */
     private var island: MusicIsland? = null
+    /** El panel de avisos de cristal, si está encendido. */
+    private var shade: Shade? = null
+    private fun shadeSet(on: Boolean) {
+        if (on == (shade != null)) return
+        if (on) {
+            // Guardado antes de empezar: al arrancar revisa el acceso a los avisos, y eso vuelve a pasar por aquí.
+            val s = Shade(this); shade = s; s.start()
+            // La franja del panel queda debajo de la cápsula: donde se cruzan, el toque es de la cápsula.
+            if (island != null) { islandSet(false); islandSet(true) }
+        } else { shade?.stop(); shade = null }
+    }
     private fun islandSet(on: Boolean) {
         if (on && island == null) island = MusicIsland(this).also { it.start() }
         else if (!on) { island?.stop(); island = null }
@@ -141,7 +153,7 @@ class RecentsGesture : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         // Lo apagó la persona (o él mismo, al dejar de hacer falta): no hay que avisar de nada.
         if (!closing) getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).edit().putBoolean(EXPECTED, false).apply()
-        abort(); dropIdle.run(); hide(); lockEdge(null); islandSet(false); forgetOld(true)
+        abort(); dropIdle.run(); hide(); lockEdge(null); islandSet(false); shadeSet(false); forgetOld(true)
         if (instance === this) instance = null
         HomeActivity.current?.serviceChanged()
         main.removeCallbacks(hungUp); try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
@@ -161,6 +173,7 @@ class RecentsGesture : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        shade?.event(e)
         if (camBar != null && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) camGone()
         val pkg = e.packageName?.toString() ?: return
         val cls = e.className?.toString() ?: return
@@ -1824,11 +1837,12 @@ class RecentsGesture : AccessibilityService() {
         fun tapLock(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("tap_lock", false)
 
         /** Algo más que el gesto necesita el servicio. */
-        private fun others(ctx: Context) = tapLock(ctx) || LockActivity.wanted(ctx) || islandOn(ctx)
+        private fun others(ctx: Context) = tapLock(ctx) || LockActivity.wanted(ctx) || islandOn(ctx) || Shade.wanted(ctx)
 
         /** La cápsula de música está pedida. */
         fun islandOn(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("music_island", false)
         /** Se encendió o apagó en los ajustes: con el servicio en marcha, se pone o se quita ya. */
+        fun shadeChanged(ctx: Context) { instance?.shadeSet(Shade.wanted(ctx)) }
         fun islandChanged(ctx: Context) { instance?.islandSet(islandOn(ctx)) }
         /** Cambió su forma: se quita y se vuelve a poner con la nueva. */
         fun islandRestyle(ctx: Context) { instance?.let { it.islandSet(false); it.islandSet(islandOn(ctx)) } }

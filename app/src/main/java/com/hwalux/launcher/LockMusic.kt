@@ -59,13 +59,15 @@ internal object LockMusic {
     var listener: Runnable? = null
     /** La cápsula de música: escucha aunque el reloj del bloqueo no esté, y mientras ella esté no se deja de escuchar. */
     var island: Runnable? = null
+    /** El panel de avisos, mientras está abierto. */
+    var shade: Runnable? = null
     /** Los widgets del escritorio que están a la vista: mientras haya alguno, se escucha. */
     private val desks = LinkedHashSet<Runnable>()
     fun desk(ctx: Context, r: Runnable, on: Boolean) {
         if (on) { desks.add(r); if (sessions == null) start(ctx) }
         else { desks.remove(r); if (listener == null) stop() }
     }
-    private fun tell() { listener?.run(); island?.run(); for (r in desks.toList()) r.run() }
+    private fun tell() { listener?.run(); island?.run(); shade?.run(); for (r in desks.toList()) r.run() }
     /** Lo último que sonó, para enseñarlo cuando ya no suena nada. Solo en memoria. */
     var last: LockTrack? = null
         private set
@@ -135,7 +137,7 @@ internal object LockMusic {
 
     fun start(ctx: Context) {
         halt()
-        if (!(wanted(ctx) || island != null || desks.isNotEmpty()) || !Badges.hasAccess(ctx)) { forget(); return }
+        if (!(wanted(ctx) || island != null || shade != null || desks.isNotEmpty()) || !Badges.hasAccess(ctx)) { forget(); return }
         val c = ctx.applicationContext; app = c
         val me = ComponentName(c, BadgeService::class.java)
         try {
@@ -152,7 +154,7 @@ internal object LockMusic {
     fun retry(ctx: Context) { if (sessions == null && (island != null || desks.isNotEmpty() || listener != null) && Badges.hasAccess(ctx)) { start(ctx); tell() } }
 
     /** Deja de escuchar, salvo que la cápsula o un widget sigan a la vista. */
-    fun stop() { if (island == null && desks.isEmpty()) halt() }
+    fun stop() { if (island == null && shade == null && desks.isEmpty()) halt() }
 
     private fun halt() {
         main.removeCallbacks(again)

@@ -27,9 +27,17 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
 
+/**
+ * Lo que un aviso trae además de su renglón, para desplegarlo en el panel: sus mensajes (quién y qué; quién vacío si habla la otra
+ * persona de un chat de dos), sus botones y, si se puede contestar desde aquí, con cuál. [face]: la foto de quien escribe.
+ */
+class More(val lines: List<Pair<String, String>>, val acts: List<Notification.Action>, val reply: Notification.Action?, val face: Drawable?, val canReply: Boolean = reply != null) {
+    internal var sheet: android.text.StaticLayout? = null
+}
+
 /** Los avisos de una app en el bloqueo: se enseña el último. [items]: cada uno por separado, si se pueden leer. */
 class LockAlert(val key: String, val pkg: String, val app: String, val icon: Drawable?, val title: String, val text: String, val time: Long, val count: Int,
-             val open: PendingIntent?, val openKey: String?, val clear: List<String>, val items: List<LockAlert> = emptyList()) {
+             val open: PendingIntent?, val openKey: String?, val clear: List<String>, val items: List<LockAlert> = emptyList(), val more: More? = null) {
     /** Lo ya medido para dibujarla: los textos recortados y «hace cuánto», que solo cambia cada minuto. */
     internal val fit = TextFit(3)
     private var agoMin = -1L
@@ -48,7 +56,7 @@ class LockAlert(val key: String, val pkg: String, val app: String, val icon: Dra
     /** El mismo grupo sin [gone], mientras el sistema manda la lista nueva. */
     fun without(gone: LockAlert): LockAlert? {
         val left = items.filter { it.key != gone.key }; val n = left.firstOrNull() ?: return null
-        return LockAlert(key, pkg, app, icon, n.title, n.text, n.time, left.size, n.open, n.openKey, left.flatMap { it.clear }, if (left.size > 1) left else emptyList())
+        return LockAlert(key, pkg, app, icon, n.title, n.text, n.time, left.size, n.open, n.openKey, left.flatMap { it.clear }, if (left.size > 1) left else emptyList(), if (left.size > 1) null else n.more)
     }
 }
 
@@ -61,6 +69,16 @@ object LockNotices {
         private set
     var listener: Runnable? = null
     var service: BadgeService? = null
+    /**
+     * Lo que enseña el panel de avisos: con su contenido y también los fijos. Va aparte de [list], que respeta lo que el teléfono oculte en
+     * el bloqueo, para que nunca se mezclen. Solo existe mientras el panel está abierto: [open] y [shut].
+     */
+    @Volatile var shade: List<LockAlert> = emptyList()
+        private set
+    var shadeListener: Runnable? = null
+    @Volatile private var shading = false
+    fun open() { if (!shading) { shading = true; refresh() } }
+    fun shut() { shading = false; shade = emptyList(); shadeSeen = null; shadeListener = null }
     private val work = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val icons = HashMap<String, Drawable?>()
@@ -120,15 +138,21 @@ object LockNotices {
             if (!wanted(s)) { if (list.isNotEmpty()) publish(emptyList()) }
             else if (now != null) {
                 val ranks = try { s.currentRanking } catch (_: Throwable) { null }
-                publish(try { build(s, now, ranks) } catch (_: Throwable) { emptyList() })
+                publish(try { build(s, now, ranks, false) } catch (_: Throwable) { emptyList() })
+            }
+            if (shading && now != null) {
+                val ranks = try { s.currentRanking } catch (_: Throwable) { null }
+                val l = try { build(s, now, ranks, true) } catch (_: Throwable) { emptyList() }; val seen = look(l)
+                main.post { if (shading) { shade = l; if (seen != shadeSeen) { shadeSeen = seen; shadeListener?.run() } } }
             }
         }
     }
 
     /** Lo que se ve de la última lista avisada: si la nueva se ve igual, se cambia en silencio y el reloj no se despierta. */
     private var shown: Any? = null
+    private var shadeSeen: Any? = null
     private fun look(l: List<LockAlert>): Any = l.map { a ->
-        listOf(a.key, a.app, a.title, a.text, a.time, a.count, a.icon != null, a.items.map { listOf(it.key, it.title, it.text, it.time) })
+        listOf(a.key, a.app, a.title, a.text, a.time, a.count, a.icon != null, a.items.map { listOf(it.key, it.title, it.text, it.time, it.more?.lines, it.more?.canReply) }, a.more?.lines, a.more?.canReply)
     }
     private fun publish(l: List<LockAlert>) {
         val seen = look(l)
@@ -136,23 +160,28 @@ object LockNotices {
         main.post { list = l; if (seen != shown) { shown = seen; listener?.run() } }
     }
 
-    private fun build(ctx: Context, all: Array<StatusBarNotification>, ranks: NotificationListenerService.RankingMap?): List<LockAlert> {
-        if (setting(ctx, "lock_screen_show_notifications", 1) == 0) return emptyList()
-        val open = setting(ctx, "lock_screen_allow_private_notifications", 0) == 1
+    private fun build(ctx: Context, all: Array<StatusBarNotification>, ranks: NotificationListenerService.RankingMap?, panel: Boolean): List<LockAlert> {
+        if (!panel && setting(ctx, "lock_screen_show_notifications", 1) == 0) return emptyList()
+        val open = panel || setting(ctx, "lock_screen_allow_private_notifications", 0) == 1
         val rank = NotificationListenerService.Ranking()
         val groups = LinkedHashMap<String, ArrayList<Pair<StatusBarNotification, Boolean>>>()
-        for (n in all.sortedByDescending { it.postTime }) {
+        val whole = if (panel) all.filter { it.notification?.let { x -> x.flags and Notification.FLAG_GROUP_SUMMARY == 0 } == true }.mapTo(HashSet()) { it.groupKey } else emptySet<String>()
+        // En el panel, los fijos (USB, descargas, apps en marcha) van detrás de los que se pueden quitar.
+        for (n in if (panel) all.sortedWith(compareByDescending<StatusBarNotification> { it.isClearable }.thenByDescending { it.postTime }) else all.sortedByDescending { it.postTime }) {
             val x = n.notification ?: continue
-            if (n.isOngoing || x.flags and Notification.FLAG_GROUP_SUMMARY != 0 || n.packageName == ctx.packageName) continue
-            // La música tiene su propia tarjeta.
+            // El resumen de un grupo sobra si sus avisos están; algunas apps solo mandan el resumen, y entonces es lo que hay que enseñar.
+            if (x.flags and Notification.FLAG_GROUP_SUMMARY != 0 && !(panel && n.groupKey !in whole)) continue
+            if (!panel && n.isOngoing || n.packageName == ctx.packageName) continue
+            // La música tiene su propia tarjeta. EMUI pone además un aviso suyo con lo mismo que suena, sin decir que es de música.
+            if (n.packageName == "com.huawei.mediacontroller") continue
             if (x.category == Notification.CATEGORY_TRANSPORT || x.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) continue
             var sees = x.visibility
             if (ranks != null && ranks.getRanking(n.key, rank)) {
-                if (rank.importance <= NotificationManager.IMPORTANCE_MIN || rank.isSuspended) continue
+                if (rank.importance <= (if (panel) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_MIN) || rank.isSuspended) continue
                 val channel = rank.channel?.lockscreenVisibility ?: NO_OVERRIDE
                 if (channel != NO_OVERRIDE) sees = minOf(sees, channel)
             }
-            if (sees == Notification.VISIBILITY_SECRET) continue
+            if (!panel && sees == Notification.VISIBILITY_SECRET) continue
             groups.getOrPut(n.packageName) { ArrayList() }.add(n to (open || sees == Notification.VISIBILITY_PUBLIC))
         }
         val pm = ctx.packageManager
@@ -167,7 +196,7 @@ object LockNotices {
                 val title = if (reads) x.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty() else ""
                 val text = if (reads) x.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty() else ""
                 return LockAlert(key, pkg, name, icon, title.ifEmpty { name }, text.ifEmpty { if (count == l.size) many else L("1 aviso nuevo", "1 new notification") }, n.postTime, count, x.contentIntent,
-                    n.key.takeIf { x.flags and Notification.FLAG_AUTO_CANCEL != 0 }, clear, items)
+                    n.key.takeIf { x.flags and Notification.FLAG_AUTO_CANCEL != 0 }, clear, items, if (panel && reads && items.isEmpty()) more(ctx, n) else null)
             }
             // Con el contenido oculto, desplegarlos solo repetiría el nombre de la app.
             val items = if (l.size > 1 && l.any { it.second }) l.map { one(it, it.first.key, 1, if (it.first.isClearable) listOf(it.first.key) else emptyList(), emptyList()) } else emptyList()
@@ -175,12 +204,55 @@ object LockNotices {
         }
     }
 
+    private val faces = object : LinkedHashMap<String, Drawable?>(16, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Drawable?>?) = size > 40 }
+
+    /** Lo que hay para desplegar en ese aviso. */
+    private fun more(ctx: Context, n: StatusBarNotification): More? {
+        val x = n.notification; val e = x.extras ?: return null
+        fun tidy(t: CharSequence?) = t?.toString()?.trim().orEmpty()
+        val lines = ArrayList<Pair<String, String>>()
+        @Suppress("DEPRECATION") val said = try { e.getParcelableArray(Notification.EXTRA_MESSAGES)?.let { Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) } } catch (_: Throwable) { null }.orEmpty()
+        val many = e.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+        for (m in said.takeLast(8)) {
+            val who = m.senderPerson?.name?.toString()
+            val t = tidy(m.text).ifEmpty { if (m.dataMimeType?.startsWith("image/") == true) L("Imagen", "Image") else "" }
+            if (t.isNotEmpty()) lines.add((if (who == null) L("Tú", "You") else if (many) who else "") to t)
+        }
+        if (lines.isEmpty()) e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.takeLast(8)?.forEach { t -> tidy(t).takeIf { it.isNotEmpty() }?.let { lines.add("" to it) } }
+        if (lines.isEmpty()) tidy(e.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: e.getCharSequence(Notification.EXTRA_TEXT)).takeIf { it.isNotEmpty() }?.let { lines.add("" to it.take(1200)) }
+        val acts = x.actions.orEmpty().filter { it.actionIntent != null && !it.title.isNullOrBlank() && !it.isContextual }
+        val reply = acts.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
+        val face = if (said.isEmpty()) null else faces.getOrPut(n.key + n.postTime) { try { x.getLargeIcon()?.loadDrawable(ctx) } catch (_: Throwable) { null } }
+        return if (lines.isEmpty() && acts.isEmpty()) null else More(lines, acts.filter { it !== reply && it.remoteInputs.isNullOrEmpty() }.take(if (reply != null) 2 else 3), reply, face)
+    }
+
+    /** Manda [text] como respuesta a [n]. Devuelve si la app la recibió. */
+    fun answer(ctx: Context, n: LockAlert, text: String): Boolean {
+        val a = n.more?.reply ?: return false; val inputs = a.remoteInputs ?: return false
+        return try {
+            val into = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            val said = android.os.Bundle().apply { for (r in inputs) if (r.allowFreeFormInput) putCharSequence(r.resultKey, text) }
+            android.app.RemoteInput.addResultsToIntent(inputs, into, said)
+            android.app.RemoteInput.setResultsSource(into, android.app.RemoteInput.SOURCE_FREE_FORM_INPUT)
+            a.actionIntent.send(ctx, 0, into); true
+        } catch (_: Throwable) { false }
+    }
+    /** La misma lista con lo que se acaba de contestar, mientras la app manda su aviso al día. */
+    fun echoed(all: List<LockAlert>, key: String, text: String): List<LockAlert> = all.map { g ->
+        fun plus(a: LockAlert) = LockAlert(a.key, a.pkg, a.app, a.icon, a.title, L("Tú: ", "You: ") + text, a.time, a.count, a.open, a.openKey, a.clear, a.items,
+            a.more?.let { More((it.lines + (L("Tú", "You") to text)).takeLast(8), it.acts, it.reply, it.face, it.canReply) })
+        if (g.items.isEmpty()) { if (g.key == key) plus(g) else g }
+        else if (g.items.none { it.key == key }) g
+        else LockAlert(g.key, g.pkg, g.app, g.icon, g.title, g.text, g.time, g.count, g.open, g.openKey, g.clear, g.items.map { if (it.key == key) plus(it) else it })
+    }
+    fun echo(key: String, text: String) { shade = echoed(shade, key, text) }
+
     /** Para la muestra del editor: nada de nadie. */
-    fun sample(ctx: Context): List<LockAlert> {
+    fun sample(ctx: Context, chat: Boolean = false): List<LockAlert> {
         val now = System.currentTimeMillis(); val icon = try { ctx.packageManager.getApplicationIcon(ctx.packageName) } catch (_: Throwable) { null }
         fun one(title: String, text: String, ago: Int, vararg more: String): LockAlert {
-            val parts = if (more.isEmpty()) emptyList() else (listOf(text) + more).mapIndexed { i, t -> LockAlert("$title/$i", "", title, icon, "$title ${i + 1}", t, now - (ago + 7 * i) * 60000L, 1, null, null, listOf("$i")) }
-            return LockAlert(title, "", title, icon, title, text, now - ago * 60000L, 1 + more.size, null, null, listOf(title), parts)
+            val parts = if (more.isEmpty()) emptyList() else (listOf(text) + more).mapIndexed { i, t -> LockAlert("$title/$i", "", title, icon, "$title ${i + 1}", t, now - (ago + 7 * i) * 60000L, 1, null, null, listOf("$i"), more = if (chat) More(listOf("" to t, "" to L("¿Nos vemos a las seis en el sitio de siempre?", "Shall we meet at six in the usual place?")), emptyList(), null, null, true) else null) }
+            return LockAlert(title, "", title, icon, title, text, now - ago * 60000L, 1 + more.size, null, null, listOf(title), parts, if (chat && more.isEmpty()) More(listOf("" to text, "" to L("Un segundo mensaje, para ver cómo se despliega", "A second message, to see how it unfolds"), L("Tú", "You") to L("Una respuesta tuya", "A reply of yours")), emptyList(), null, null, true) else null)
         }
         return listOf(one(L("Mensaje de ejemplo", "Sample message"), L("Así se ven los avisos debajo del reloj", "This is how notifications look under the clock"), 0), one(L("Correo", "Mail"), L("Desliza hacia abajo para verlos todos", "Swipe down to see them all"), 12, L("Toca el grupo para desplegarlo", "Tap the group to expand it"), L("Y otra vez para recogerlo", "And again to collapse it")),
             one(L("Recordatorio", "Reminder"), L("Toca un aviso para desbloquear y abrirlo", "Tap a notification to unlock and open it"), 95, L("Deslízalo a un lado para quitarlo", "Swipe it aside to dismiss it")), one(L("Calendario", "Calendar"), L("Un evento de ejemplo", "A sample event"), 130), one(L("Descargas", "Downloads"), L("Archivo de ejemplo listo", "Sample file ready"), 180), one(L("Notas", "Notes"), L("Una nota de ejemplo", "A sample note"), 260, L("Otra nota de ejemplo", "Another sample note")))
@@ -191,7 +263,7 @@ object LockNotices {
         if (gone.any { it.key == g.key }) null else gone.filter { n -> g.items.any { it.key == n.key } }.fold(g as LockAlert?) { a, n -> a?.without(n) } }
 
     fun dismiss(gone: List<LockAlert>) {
-        list = without(list, gone)
+        list = without(list, gone); shade = without(shade, gone)
         for (n in gone) for (k in n.clear) try { service?.cancelNotification(k) } catch (_: Throwable) { }
     }
     /** Al abrirlo desde aquí, como hace el sistema, se retira el que lo pide. */
@@ -223,7 +295,22 @@ internal class TextFit(n: Int) {
     }
 }
 
-internal class NoticeCards(private val d: Float, private val dark: Boolean, private val drop: (List<LockAlert>) -> Unit, private val redraw: () -> Unit) {
+internal class NoticeCards(private val d: Float, private val dark: Boolean, private val drop: (List<LockAlert>) -> Unit, private val panel: Boolean = false, private val redraw: () -> Unit) {
+    // ---- Solo en el panel de avisos: los botones que asoman al deslizar un poco, y el remolino de «Borrar todo» ----
+    /** La tarjeta que enseña sus botones, y cuánto se ha apartado. */
+    private var bareKey: String? = null
+    private var bare = 0f
+    private val baring = Spring { v -> bare = v; redraw() }
+    private var grip = 0f
+    private val gear = RectF(); private val bin = RectF()
+    private val lines = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.7f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private var whirl: Whirl? = null
+    private var loose = false
+    private var paper: Shader? = null
+    /** Terminó «Borrar todo». */
+    var swept: (() -> Unit)? = null
+    private fun room(n: LockAlert) = (if (n.clear.isEmpty()) 58f else 112f) * d
+
     private val ink = if (dark) Color.WHITE else 0xFF141A2E.toInt()
     private val pane = CardGlass(d, dark)
     private fun text(size: Float, weight: Int, alpha: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * d; color = ink; this.alpha = alpha; typeface = Typeface.create(Typeface.DEFAULT, weight, false) }
@@ -232,6 +319,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     private val small = text(12f, 400, 150)
     private val rest = text(12.5f, 400, 190).apply { color = Color.WHITE; alpha = 190; textAlign = Paint.Align.CENTER }
     private val head = text(14f, 600, 255).apply { color = Color.WHITE; setShadowLayer(4f * d, 0f, 0.5f * d, 0x2E000000) }
+    private val thick = head.typeface; private val thin = Typeface.create(Typeface.DEFAULT, 400, false)
     private val pill = text(13f, 600, 235)
     private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) 0x2EFFFFFF else 0x59FFFFFF }
     private val arrow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; alpha = 150; style = Paint.Style.STROKE; strokeWidth = 1.6f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -239,7 +327,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     private val round = android.graphics.Path()
 
     /** Un sitio de la columna: una tarjeta o el nombre de un grupo desplegado. [y] va hacia [goal] y [a] hacia 1, o hacia 0 si ya no está. */
-    private class Slot(val key: String, var n: LockAlert, val isHead: Boolean) { var y = 0f; var a = 0f; var goal = 0f; var here = false; var order = 0 }
+    private class Slot(val key: String, var n: LockAlert, val isHead: Boolean) { var y = 0f; var a = 0f; var goal = 0f; var here = false; var order = 0; var h = 0f; var tall = 0f }
     private val slots = LinkedHashMap<String, Slot>()
     private val spots = ArrayList<Pair<RectF, Slot>>()
     private val unfolded = HashSet<String>()
@@ -284,13 +372,79 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     var moving = false
         private set
 
-    fun reset() { slots.clear(); unfolded.clear(); held = null; slide = 0f; back.cancel(); sweeping.cancel(); sweep = -1f; last = 0L; leaving = emptyList(); trails.clear(); for (t in thrown) t.go?.cancel(); thrown.clear(); ghosts.clear(); wiping = false; turns.clear(); wipeGo = emptyList(); later.removeCallbacksAndMessages(null) }
+    fun reset() { wide.clear(); taps.clear(); slots.clear(); bareKey = null; bare = 0f; baring.cancel(); whirl = null; later.removeCallbacks(freed); unfolded.clear(); held = null; slide = 0f; back.cancel(); sweeping.cancel(); sweep = -1f; last = 0L; leaving = emptyList(); trails.clear(); for (t in thrown) t.go?.cancel(); thrown.clear(); ghosts.clear(); wiping = false; turns.clear(); wipeGo = emptyList(); later.removeCallbacksAndMessages(null) }
     fun fold() { unfolded.clear() }
+
+    /** Ajustes y quitar, en redondo, detrás de la tarjeta que se aparta. Los fijos solo tienen ajustes. */
+    private fun buttons(c: Canvas, n: LockAlert, w: Int, dx: Float, soft: Shader, a: Float) {
+        val cy = box.centerY(); val size = 44f * d; var right = w - 14f * d - 2f * d
+        val all = if (n.clear.isEmpty()) listOf(gear) else listOf(bin, gear)
+        all.forEachIndexed { i, b ->
+            // Cada uno aparece cuando la tarjeta ya le ha hecho sitio.
+            val q = ((-dx - (8f + 54f * i) * d) / (44f * d)).coerceIn(0f, 1f); val k = q * q * (3f - 2f * q)
+            val cx = right - size / 2f; right -= size + 10f * d
+            if (k <= 0f) return@forEachIndexed
+            val h = size / 2f * (0.55f + 0.45f * k)
+            b.set(cx - h, cy - h, cx + h, cy + h)
+            pane.draw(c, b, h, soft, a * k, 0f, 0f)
+            lines.color = if (b === bin) (if (dark) 0xFFFF8A80.toInt() else 0xFFD93025.toInt()) else ink
+            lines.alpha = (235 * a * k).toInt()
+            c.save(); c.translate(cx, cy); c.scale(h / (size / 2f), h / (size / 2f))
+            if (b === bin) {
+                c.drawLine(-7f * d, -5.5f * d, 7f * d, -5.5f * d, lines); c.drawLine(-2.4f * d, -8f * d, 2.4f * d, -8f * d, lines)
+                round.reset(); round.moveTo(-5.4f * d, -5.5f * d); round.lineTo(-4.4f * d, 7.6f * d); round.lineTo(4.4f * d, 7.6f * d); round.lineTo(5.4f * d, -5.5f * d); c.drawPath(round, lines)
+                c.drawLine(-1.8f * d, -1.8f * d, -1.5f * d, 4f * d, lines); c.drawLine(1.8f * d, -1.8f * d, 1.5f * d, 4f * d, lines)
+            } else {
+                c.drawCircle(0f, 0f, 5.9f * d, lines); c.drawCircle(0f, 0f, 2.3f * d, lines); lines.strokeWidth = 3.1f * d; lines.strokeCap = Paint.Cap.BUTT
+                for (t in 0 until 8) { c.drawLine(0f, -6.3f * d, 0f, -8.5f * d, lines); c.rotate(45f) }
+                lines.strokeWidth = 1.7f * d; lines.strokeCap = Paint.Cap.ROUND
+            }
+            c.restore()
+        }
+    }
+    /** El botón de ese punto: 1 ajustes, 2 quitar, 0 ninguno. */
+    fun button(x: Float, y: Float) = if (bareKey == null || held != null) 0 else if (!gear.isEmpty && gear.contains(x, y)) 1 else if (!bin.isEmpty && bin.contains(x, y)) 2 else 0
+    /** La tarjeta con los botones a la vista. */
+    val bared: LockAlert? get() = bareKey?.let { k -> slots.values.firstOrNull { !it.isHead && it.n.key == k }?.n }
+    fun shut() { if (bareKey != null) baring.start(bare, 0f, 0f, 0.34f, 0.9f, 0.5f) { bareKey = null; bare = 0f } }
+    /** El botón de quitar: sale lanzada desde donde está. */
+    fun toss(w: Int) { val n = bared ?: return; baring.cancel(); held = n; slide = bare; bareKey = null; bare = 0f; release(w, -1500f * d) }
+
+    /** Las tarjetas que se ven, pasadas a una imagen de una vez, se hacen polvo. */
+    private fun whirlAway(seen: List<Pair<RectF, Slot>>, go: List<LockAlert>): Boolean {
+        // Android 13 no tiene mallas en la gráfica: ahí las tarjetas salen lanzadas, como en el bloqueo.
+        if (android.os.Build.VERSION.SDK_INT < 34) return false
+        val soft = paper ?: return false
+        val margin = 4f * d
+        val area = RectF(0f, seen.minOf { it.first.top } - margin, seenW, min(seen.maxOf { it.first.bottom } + (LIP + 4f) * d, seenH))
+        if (area.height() < 20f * d) return false
+        val image = try {
+            val p = android.graphics.Picture(); val c = p.beginRecording((area.width() * SHOT).toInt(), (area.height() * SHOT).toInt())
+            c.scale(SHOT, SHOT); c.translate(-area.left, -area.top)
+            for ((r, s) in seen) { box.set(r); if (s.isHead) heading(c, s.n) else { pane.draw(c, box, 22f * d, soft, 1f, 0f, 0f); card(c, s.n, s.n.items.size > 1 && !s.key.startsWith("i/"), s) } }
+            p.endRecording()
+            android.graphics.Bitmap.createBitmap(p, p.width, p.height, android.graphics.Bitmap.Config.HARDWARE)
+        } catch (_: Throwable) { return false }
+        try { whirl = Whirl(image, area, seen.map { RectF(it.first).apply { bottom = min(bottom, seenH) } }.filter { it.height() > 0f }, seenW, d) } catch (t: Throwable) { android.util.Log.w("HwaluxPanel", "Sin remolino", t); return false }
+        for (s in seen) ghosts.add(s.second.n.key)
+        wipeGo = go; wiping = true; loose = false; frame.reset(); last = 0L
+        later.postDelayed(freed, 1900L); redraw()
+        return true
+    }
+    private val freed: Runnable = Runnable { free() }
+    private fun free() {
+        if (!wiping || turns.isNotEmpty()) return
+        later.removeCallbacks(freed); wiping = false
+        val go = wipeGo; wipeGo = emptyList()
+        for (n in go) { ghosts.remove(n.key); for (i in n.items) ghosts.remove(i.key) }
+        slots.values.removeAll { it.n.clear.isNotEmpty() }
+        drop(go); swept?.invoke(); redraw()
+    }
 
     private fun place(key: String, n: LockAlert, y: Float, born: Float, isHead: Boolean, order: Int) {
         val fresh = slots.isEmpty() || settled.not()
         val s = slots.getOrPut(key) { Slot(key, n, isHead).also { it.y = if (fresh) y else born; it.a = if (fresh) 1f else 0f } }
-        s.n = n; s.goal = y; s.here = true; s.order = order
+        s.n = n; s.goal = y; s.here = true; s.order = order; s.tall = high(key, n); if (s.h == 0f) s.h = s.tall
     }
     /** Ya se dibujó algo antes: lo que llegue desde ahora entra con su animación. */
     private var settled = false
@@ -305,12 +459,12 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
             val at = slots[g.key]?.y ?: y
             if (list && g.key in unfolded && g.items.size > 1) {
                 place("h/" + g.key, g, y, at, true, i++); y += HEAD * d
-                for (n in g.items) { place("i/" + n.key, n, y, at, false, i++); y += (HIGH + GAP) * d }
+                for (n in g.items) { place("i/" + n.key, n, y, at, false, i++); y += high("i/" + n.key, n) + GAP * d }
                 y += 4f * d
             } else {
                 // Al plegarse vuelve a donde estaba su nombre.
                 place(g.key, g, y, slots["h/" + g.key]?.y ?: (y + 22f * d), false, i++)
-                y += (HIGH + GAP + if (g.count > 1) LIP else 0f) * d
+                y += high(g.key, g) + (GAP + if (g.count > 1) LIP else 0f) * d
             }
         }
         tall = y
@@ -323,7 +477,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
      * [edge]: por encima de ahí cada tarjeta se desvanece, para no cruzar el reloj.
      */
     fun draw(c: Canvas, all: List<LockAlert>, w: Int, from: Float, to: Float, bottom: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, list: Boolean, full: Float, edge: Float) {
-        spots.clear(); moving = false; seenW = w.toFloat(); seenH = bottom
+        spots.clear(); taps.clear(); moving = false; paper = soft; gear.setEmpty(); bin.setEmpty(); seenW = w.toFloat(); seenH = bottom
         // Sin avisos la lista se desvanece enseguida, pero el destello de los últimos termina de apagarse.
         val clock = frame.at(android.view.animation.AnimationUtils.currentAnimationTimeMillis() * 1_000_000L) / 1_000_000L
         if (seen <= 0f) { last = 0L; drawTrails(c, clock); return }
@@ -338,6 +492,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
             val s = it.next(); val to1 = if (s.here) 1f else 0f
             s.y += (s.goal - s.y) * k; s.a += (to1 - s.a) * min(1f, k * 1.25f)
             if (abs(s.goal - s.y) < 0.4f) s.y = s.goal else moving = true
+            s.h += (s.tall - s.h) * k; if (abs(s.tall - s.h) < 0.4f) s.h = s.tall else moving = true
             if (abs(to1 - s.a) < 0.01f) { s.a = to1; if (!s.here) it.remove() } else moving = true
         }
         val many = min(slots.size, 6)
@@ -347,10 +502,10 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
             val n = s.n
             // Cada una llega un poco después que la de arriba.
             val come = ((seen * (1f + 0.18f * many)) - 0.18f * min(s.order, 5)).coerceIn(0f, 1f)
-            val y = from + s.y + (1f - come) * 26f * d; val end = y + if (s.isHead) HEAD * d else high
+            val y = from + s.y + (1f - come) * 26f * d; val end = y + if (s.isHead) HEAD * d else s.h
             if (come <= 0f || s.a <= 0f || end < -20f * d || y > bottom + 20f * d) continue
             if (if (s.isHead) wiping && n.clear.isNotEmpty() else n.key in ghosts) continue
-            var dx = if (n.key == held?.key && !s.isHead) slide else 0f
+            var dx = if (s.isHead) 0f else if (n.key == held?.key) slide else if (n.key == bareKey) bare else 0f
             if (sweep >= 0f && n.clear.isNotEmpty()) { val q = ((sweep - 0.035f * min(s.order, 9)) / 0.30f).coerceIn(0f, 1f); dx = w * 1.05f * q * q * (3f - 2f * q) }
             var trail: Glitter? = null
             val flight = if (s.isHead) null else thrown.firstOrNull { it.n.key == n.key }
@@ -376,6 +531,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
             val far = (abs(dx) / w).coerceIn(0f, 1f)
             val a = come * s.a * (1f - 0.45f * far * far) * under(y, edge, if (s.isHead) d * 0.35f else d)
             if (a <= 0f) continue
+            if (panel && dx < 0f && flight == null && turn == null) buttons(c, n, w, dx, soft, a)
             val room = CardGlass.ROOM * d
             val layer = if (a < 0.999f) c.saveLayerAlpha(0f, y - room, w.toFloat(), end + room, (255 * a).toInt()) else c.save()
             c.translate(dx, 0f)
@@ -383,11 +539,12 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
                 if (n.count > 1) { c.save(); c.clipRect(0f, box.bottom - 2f * d, w.toFloat(), box.bottom + LIP * d + d)
                     c.drawRoundRect(box.left + 16f * d, box.bottom - 30f * d, box.right - 16f * d, box.bottom + LIP * d, 18f * d, 18f * d, lip); c.restore() }
                 pane.draw(c, box, 22f * d, soft, 1f, tiltX, tiltY)
-                card(c, n, list && n.items.size > 1)
+                card(c, n, list && n.items.size > 1, s)
             }
             c.restoreToCount(layer)
         }
         drawTrails(c, clock)
+        whirl?.let { if (it.draw(c, clock)) moving = true else whirl = null; if (!loose && it.age >= Whirl.LOOSE) { loose = true; later.post(freed) } }
         if (more > 0 && full < 1f) {
             rest.alpha = (190 * seen.coerceIn(0f, 1f) * (1f - full)).toInt()
             c.drawText((if (more == 1) L("y 1 app más", "and 1 more app") else L("y $more apps más", "and $more more apps")) + L(" · desliza hacia abajo", " · swipe down"), w / 2f, from + tall + 12f * d, rest)
@@ -404,12 +561,19 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     fun under(y: Float, edge: Float, d: Float) = (1f - (edge - y) / (52f * d)).coerceIn(0f, 1f)
 
     /** Sobre la lista: cuántos hay y «Borrar todo». [y]: el centro del renglón. */
-    fun top(c: Canvas, all: List<LockAlert>, w: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float) {
+    fun top(c: Canvas, all: List<LockAlert>, w: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, date: String = "", brief: String = "") {
         val alpha = seen.coerceIn(0f, 1f)
         wipe.setEmpty()
         if (alpha <= 0f || all.isEmpty()) return
         val n = all.sumOf { it.count }
-        head.alpha = (235 * alpha).toInt(); c.drawText(if (n == 1) L("1 aviso", "1 notification") else L("$n avisos", "$n notifications"), 22f * d, y + 5f * d, head)
+        head.alpha = (235 * alpha).toInt(); val count = if (n == 1) L("1 aviso", "1 notification") else L("$n avisos", "$n notifications")
+        c.drawText(count, 22f * d, y + 5f * d, head)
+        // En el panel, la fecha al lado; abreviada si no cabe antes de «Borrar todo».
+        if (date.isNotEmpty()) {
+            val x = 22f * d + head.measureText(count) + 9f * d; val room = w - 14f * d - pill.measureText(L("Borrar todo", "Clear all")) - 28f * d - 8f * d - x
+            head.typeface = thin; head.alpha = (190 * alpha).toInt()
+            c.drawText(if (head.measureText(date) <= room) date else brief, x, y + 5f * d, head); head.typeface = thick
+        }
         if (all.none { it.clear.isNotEmpty() } || sweep >= 0f || wiping) return
         val wide = pill.measureText(L("Borrar todo", "Clear all")) + 28f * d
         wipe.set(w - 14f * d - wide, y - 16f * d, w - 14f * d, y + 16f * d)
@@ -426,25 +590,88 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
         small.color = ink; small.alpha = 150
     }
 
-    private fun card(c: Canvas, n: LockAlert, opens: Boolean) {
-        val pad = 13f * d; val icon = 38f * d
-        n.icon?.let { val x = (box.left + pad).toInt(); val y = (box.centerY() - icon / 2f).toInt(); it.setBounds(x, y, x + icon.toInt(), y + icon.toInt())
-            round.reset(); round.addRoundRect(x.toFloat(), y.toFloat(), x + icon, y + icon, 10f * d, 10f * d, android.graphics.Path.Direction.CW)
+    // ---- Desplegar un aviso ----
+    private val wide = HashSet<String>()
+    /** Lo que se puede tocar en las tarjetas desplegadas: -2 su flecha, -1 responder, y desde 0 sus botones. */
+    private class Tap(val box: RectF, val slot: Slot, val what: Int)
+    private val taps = ArrayList<Tap>()
+    private val long = text(13.5f, 400, 215)
+    private val key = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun textWide() = seenW - 28f * d - (13f + 38f + 12f + 15f) * d
+    private fun sheet(m: More): android.text.StaticLayout = m.sheet ?: run {
+        val t = android.text.SpannableStringBuilder()
+        m.lines.forEachIndexed { i, (who, what) ->
+            if (i > 0) t.append("\n")
+            val at = t.length
+            if (who.isNotEmpty()) { t.append(who).append("  "); t.setSpan(android.text.style.StyleSpan(Typeface.BOLD), at, at + who.length, 0) }
+            t.append(what)
+        }
+        android.text.StaticLayout.Builder.obtain(t, 0, t.length, long, textWide().toInt().coerceAtLeast(1)).setMaxLines(14).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(2.5f * d, 1f).build().also { m.sheet = it }
+    }
+    /** Hay más que su renglón: varios mensajes, un texto que no cabe o botones. */
+    private fun folds(n: LockAlert): Boolean { val m = n.more ?: return false; return panel && seenW > 0f && n.items.size < 2 && (m.canReply || m.acts.isNotEmpty() || m.lines.size > 1 || sheet(m).lineCount > 1) }
+    private fun buttons(m: More) = m.canReply || m.acts.isNotEmpty()
+    private fun high(k: String, n: LockAlert): Float {
+        if (k !in wide || !folds(n)) return HIGH * d
+        val m = n.more!!
+        return maxOf(HIGH * d, (HIGH / 2f + 3f + 13f) * d + sheet(m).height + if (buttons(m)) 44f * d else 0f)
+    }
+    /** Un toque en una tarjeta desplegable. Devuelve el aviso y el botón, o nada; la flecha la resuelve aquí. */
+    fun press(x: Float, y: Float): Pair<LockAlert, Int>? {
+        val t = taps.firstOrNull { it.box.contains(x, y) } ?: return null
+        if (t.what == -2) { if (!wide.remove(t.slot.key)) wide.add(t.slot.key); redraw() }
+        return t.slot.n to t.what
+    }
+
+    private fun card(c: Canvas, n: LockAlert, opens: Boolean, s: Slot) {
+        val pad = 13f * d; val icon = 38f * d; val cy = box.top + HIGH * d / 2f
+        val folds = !opens && folds(n)
+        // Cuánto se ha desplegado, de 0 a 1.
+        val p = if (!folds || s.h <= HIGH * d + 0.5f) 0f else { val full = if (s.tall > HIGH * d) s.tall else (HIGH / 2f + 16f) * d + sheet(n.more!!).height + if (buttons(n.more)) 44f * d else 0f; ((s.h - HIGH * d) / (full - HIGH * d).coerceAtLeast(1f)).coerceIn(0f, 1f) }
+        val face = n.more?.face
+        (face ?: n.icon)?.let { val x = (box.left + pad).toInt(); val y = (cy - icon / 2f).toInt(); it.setBounds(x, y, x + icon.toInt(), y + icon.toInt())
+            val r = if (face != null) icon / 2f else 10f * d
+            round.reset(); round.addRoundRect(x.toFloat(), y.toFloat(), x + icon, y + icon, r, r, android.graphics.Path.Direction.CW)
+            c.save(); c.clipPath(round); it.draw(c); c.restore() }
+        // Con la foto de quien escribe, la app va en pequeño en su esquina.
+        if (face != null) n.icon?.let { val z = 17f * d; val x = box.left + pad + icon - z + 3f * d; val y = cy + icon / 2f - z + 3f * d
+            it.setBounds(x.toInt(), y.toInt(), (x + z).toInt(), (y + z).toInt()); round.reset(); round.addRoundRect(x, y, x + z, y + z, 5f * d, 5f * d, android.graphics.Path.Direction.CW)
             c.save(); c.clipPath(round); it.draw(c); c.restore() }
         val x = box.left + pad + icon + 12f * d; val end = box.right - pad - 2f * d
         val ago = n.ago(small); val wAgo = n.agoWide
-        c.drawText(ago, end - wAgo, box.centerY() - 5f * d, small)
-        c.drawText(n.fit.get(n.title, title, end - wAgo - 10f * d - x), x, box.centerY() - 5f * d, title)
-        val badge = if (opens) "${n.count}" else if (n.count > 1 && !n.text.startsWith("${n.count} ")) "+${n.count - 1}" else ""
-        val turn = if (opens) 14f * d else 0f
-        val wBadge = if (badge.isEmpty()) 0f else small.measureText(badge) + 8f * d + turn
-        if (badge.isNotEmpty()) c.drawText(badge, end - wBadge + 8f * d, box.centerY() + 15f * d, small)
-        if (opens) { val ax = end - 4f * d; val ay = box.centerY() + 11f * d; round.reset(); round.moveTo(ax - 4f * d, ay - 2f * d); round.lineTo(ax, ay + 2f * d); round.lineTo(ax + 4f * d, ay - 2f * d); c.drawPath(round, arrow) }
-        c.drawText(n.fit.get(n.text, body, end - wBadge - x), x, box.centerY() + 15f * d, body)
+        c.drawText(ago, end - wAgo, cy - 5f * d, small)
+        c.drawText(n.fit.get(n.title, title, end - wAgo - 10f * d - x), x, cy - 5f * d, title)
+        val badge = if (opens) "${n.count}" else if (n.count > 1 && !n.text.startsWith("${n.count} ")) "+${n.count - 1}" else if (folds && n.more!!.lines.size > 1) "${n.more.lines.size}" else ""
+        val turn = if (opens || folds) 14f * d else 0f
+        val wBadge = if (badge.isEmpty() && turn == 0f) 0f else small.measureText(badge) + 8f * d + turn
+        if (badge.isNotEmpty()) c.drawText(badge, end - wBadge + 8f * d, cy + 15f * d, small)
+        if (turn > 0f) { val ax = end - 4f * d; val ay = cy + 11f * d; val q = 2f * d * (1f - 2f * p); round.reset(); round.moveTo(ax - 4f * d, ay - q); round.lineTo(ax, ay + q); round.lineTo(ax + 4f * d, ay - q); c.drawPath(round, arrow) }
+        if (folds) taps.add(Tap(RectF(end - 62f * d, box.top, box.right, box.top + HIGH * d), s, -2))
+        if (p < 1f) { val was = body.alpha; body.alpha = (was * (1f - p)).toInt(); c.drawText(n.fit.get(n.text, body, end - wBadge - x), x, cy + 15f * d, body); body.alpha = was }
+        if (p <= 0f) return
+        val m = n.more ?: return; val lay = sheet(m)
+        c.save(); round.reset(); round.addRoundRect(box, 22f * d, 22f * d, android.graphics.Path.Direction.CW); c.clipPath(round)
+        long.alpha = (215 * p).toInt(); c.translate(x, cy + 3f * d); lay.draw(c); c.restore()
+        if (!buttons(m)) return
+        var bx = x; val top = box.bottom - 44f * d
+        fun pill(t: String, what: Int, main: Boolean) {
+            val room = end - bx; if (room < 60f * d) return
+            val s1 = TextUtils.ellipsize(t, pill, room - 26f * d, TextUtils.TruncateAt.END).toString(); val wdt = pill.measureText(s1) + 26f * d
+            val r = RectF(bx, top, bx + wdt, top + 32f * d)
+            key.color = if (main) 0xF2FFFFFF.toInt() else if (dark) 0x2EFFFFFF else 0x80FFFFFF.toInt(); key.alpha = (key.alpha * p).toInt()
+            c.drawRoundRect(r, 16f * d, 16f * d, key)
+            pill.color = if (main) 0xFF3F49D8.toInt() else ink; pill.alpha = (240 * p).toInt(); c.drawText(s1, r.left + 13f * d, r.centerY() + 4.6f * d, pill); pill.color = ink
+            if (p > 0.6f) taps.add(0, Tap(r, s, what)); bx = r.right + 8f * d
+        }
+        if (m.canReply) pill(L("Responder", "Reply"), -1, true)
+        m.acts.forEachIndexed { i, a -> pill(a.title.toString(), i, false) }
     }
 
     /** La tarjeta de ese punto; el nombre de un grupo no cuenta. */
     fun at(x: Float, y: Float): LockAlert? = if (sweep >= 0f || wiping) null else spots.firstOrNull { !it.second.isHead && it.first.contains(x, y) && thrown.none { t -> t.n.key == it.second.n.key } }?.second?.n
+    /** Dónde está ahora esa tarjeta, para que crezca desde ahí. */
+    fun rectOf(n: LockAlert): RectF? = spots.firstOrNull { !it.second.isHead && it.second.n === n }?.let { RectF(it.first).apply { if (n.key == bareKey) offset(bare, 0f) } }
     fun wipes(x: Float, y: Float) = !wipe.isEmpty && wipe.contains(x, y)
 
     /** Un toque en la lista: abre o recoge un grupo. Devuelve si lo hizo. */
@@ -459,6 +686,8 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
         if (go.isEmpty() || sweep >= 0f || wiping) return
         // Las que se ven hacen, una tras otra y de arriba abajo, lo mismo que al quitar una sola; las demás se van al final.
         val seen = spots.filter { !it.second.isHead && it.second.n.clear.isNotEmpty() && thrown.none { t -> t.n.key == it.second.n.key } }.sortedBy { it.first.top }
+        if (panel) { bareKey = null; bare = 0f; baring.cancel() }
+        if (panel && lively && seen.isNotEmpty() && whirlAway(spots.filter { it.second.n.clear.isNotEmpty() }.map { RectF(it.first) to it.second }.sortedBy { it.first.top }, go)) return
         if (lively && seen.isNotEmpty()) {
             val t0 = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
             frame.reset(); turns.clear(); seen.forEachIndexed { i, s -> turns.add(Turn(s.second.n.key, t0 + TURN_MS * i)) }
@@ -484,10 +713,28 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
         }, 140L)
     }
 
-    fun drag(dx: Float) { val n = held ?: return; back.cancel(); slide = if (n.clear.isEmpty()) dx * 0.15f else dx; redraw() }
+    fun drag(dx: Float) {
+        val n = held ?: return
+        back.cancel()
+        // Se vuelve a coger la que ya enseñaba sus botones: sigue desde donde estaba.
+        if (bareKey == n.key) { grip = bare; baring.cancel(); bareKey = null; bare = 0f }
+        val x = grip + dx
+        slide = if (n.clear.isNotEmpty()) x else if (panel && x < 0f) { val o = room(n); if (x > -o) x else -o + (x + o) * 0.15f } else x * 0.15f
+        redraw()
+    }
     /** Al soltar: se va si iba lejos o deprisa; si no, vuelve. */
     fun release(w: Int, v: Float) {
         val n = held ?: return
+        grip = 0f
+        val flung = v < -900f * d || slide < -w * 0.55f
+        if (panel && slide < 0f && !(flung && n.clear.isNotEmpty())) {
+            val o = room(n)
+            if (slide < -o * 0.45f && v < 300f * d) {
+                bareKey = n.key; bare = slide; held = null; slide = 0f
+                baring.start(bare, -o, v.coerceIn(-900f * d, 0f), 0.36f, 0.78f, 0.5f) { bare = -o }
+            } else back.start(slide, 0f, v, 0.38f, 0.58f, 0.5f) { held = null; slide = 0f }
+            return
+        }
         val go = n.clear.isNotEmpty() && (abs(slide) > w * 0.35f || abs(v) > 900f * d && v * slide > 0f)
         if (go) {
             back.cancel()
@@ -509,7 +756,7 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
         later.postDelayed({ val k = t.n.key; ghosts.remove(k); slots.remove(k); slots.remove("i/" + k); drop(listOf(t.n)); redraw() }, if (lively) 110L else 0L)
     }
 
-    companion object { const val TURN_MS = 120L; const val SLIDE_MS = 340f; const val HIGH = 64f; const val GAP = 8f; const val HEAD = 30f; const val LIP = 5f }
+    companion object { const val TURN_MS = 120L; const val SLIDE_MS = 340f; const val HIGH = 64f; const val GAP = 8f; const val HEAD = 30f; const val LIP = 5f; private const val SHOT = 0.6f }
 }
 
 /**
