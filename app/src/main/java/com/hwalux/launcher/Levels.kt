@@ -188,7 +188,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         c.restore()
         // La raya del frente: por ahí se ve hasta dónde llega, y crece bajo el dedo.
         val wide = (9f + 4f * k) * d; val mid = y + 9f * d
-        fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha).toInt()
+        // Junto a la «A» se esconde: una encima de otra no se entienden.
+        val near = if (b === light) ((abs(mid - (r.top + 26f * d)) / d - 13f) / 8f).coerceIn(0f, 1f) else 1f
+        fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha * near).toInt()
         if (b.shown > 0.34f) c.drawRoundRect(r.centerX() - wide, mid - 1.5f * d, r.centerX() + wide, mid + 1.5f * d, 1.5f * d, 1.5f * d, fill)
         puffy(c, k, alpha)
         c.restore()
