@@ -66,7 +66,7 @@ object PalettePicker {
         val row = LinearLayout(ctx)
         row.orientation = LinearLayout.HORIZONTAL
         val swatches = ArrayList<PaletteSwatch>()
-        for (i in Palettes.all.indices) {
+        for (i in Palettes.shown) {
             val col = LinearLayout(ctx)
             col.orientation = LinearLayout.VERTICAL
             col.gravity = Gravity.CENTER_HORIZONTAL
@@ -87,6 +87,9 @@ object PalettePicker {
             row.addView(col)
         }
         hs.addView(row)
+        // La elegida, a la vista desde el principio aunque esté al final de la fila.
+        val seat = Palettes.shown.indexOf(current)
+        if (seat > 1) hs.post { row.getChildAt(seat)?.let { hs.scrollTo((it.left + it.width / 2 - hs.width / 2).coerceAtLeast(0), 0) } }
         return hs
     }
 
