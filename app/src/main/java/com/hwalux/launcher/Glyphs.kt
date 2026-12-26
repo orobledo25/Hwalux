@@ -10,7 +10,7 @@ const val G_INFO = 1; const val G_DOCK = 2; const val G_FOLDER = 3; const val G_
 const val G_IMAGE = 6; const val G_SETTINGS = 7; const val G_THEME = 8; const val G_EDIT = 9; const val G_RESIZE = 10
 const val G_REMOVE = 11; const val G_OUT = 12; const val G_HOME = 13; const val G_BACK = 14; const val G_PHONE = 15; const val G_CONFIG = 16
 const val G_FLOAT = 17; const val G_SPLIT = 18; const val G_CHECK = 19; const val G_PAGES = 20; const val G_MUSIC = 21; const val G_SUN = 22
-const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25
+const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25; const val G_HEART = 26
 
 
 /** Iconos de línea compartidos por los menús del escritorio y los Ajustes. */
@@ -36,6 +36,12 @@ object Glyphs {
             G_BARS -> {
                 r.set(cx - h * 0.72f, cy - h, cx + h * 0.72f, cy + h); c.drawRoundRect(r, h * 0.35f, h * 0.35f, gp)
                 c.drawLine(cx - h * 0.38f, cy - h * 0.6f, cx + h * 0.38f, cy - h * 0.6f, gp); c.drawLine(cx - h * 0.22f, cy + h * 0.64f, cx + h * 0.22f, cy + h * 0.64f, gp)
+            }
+            G_HEART -> {
+                val p = android.graphics.Path(); p.moveTo(cx, cy + h * 0.88f)
+                p.cubicTo(cx - h * 1.35f, cy - h * 0.05f, cx - h * 0.78f, cy - h * 1.12f, cx, cy - h * 0.38f)
+                p.cubicTo(cx + h * 0.78f, cy - h * 1.12f, cx + h * 1.35f, cy - h * 0.05f, cx, cy + h * 0.88f); p.close()
+                gp.strokeJoin = Paint.Join.ROUND; c.drawPath(p, gp)
             }
             G_KEY -> {
                 c.drawCircle(cx - h * 0.45f, cy, h * 0.45f, gp)

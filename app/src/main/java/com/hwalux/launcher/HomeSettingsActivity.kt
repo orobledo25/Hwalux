@@ -91,6 +91,17 @@ class HomeSettingsActivity : Activity() {
             }
             card(*rows.toTypedArray())
         }
+        // Al final y sin insistir: nada depende de aportar. La copia de tienda no lo lleva, que las tiendas ponen sus reglas a los donativos.
+        if (packageName != "com.hwalux.home") {
+            section(L("Proyecto", "Project"))
+            val r = ui.row(L("Apoyar a Hwalux", "Support Hwalux"), L("Es gratis y sin anuncios. Si quieres aportar, se abre GitHub Sponsors", "It is free and has no ads. If you want to chip in, this opens GitHub Sponsors"), null, { support() })
+            r.addView(ui.iconBadge(G_HEART, 0xFFE0559A.toInt()), 0)
+            card(r)
+        }
+    }
+    private fun support() {
+        val page = "https://github.com/sponsors/orobledo25"
+        try { open(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page))) } catch (_: Throwable) { Notice.show(this, page.removePrefix("https://")) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -178,7 +189,7 @@ class HomeSettingsActivity : Activity() {
             askedRecents = false; recreate()
         }
         // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
-        else if (::ui.isInitialized && accessNext) { accessNext = false; if (page == "musica" && recentsGesture) askAccess() }
+        else if (::ui.isInitialized && accessNext) { accessNext = false; if (page == "musica" && recentsGesture) askAccess() else if (page == "globos" && recentsGesture) askAccess(L("Para leer los avisos,", "To read your notifications,")) }
         else if (::ui.isInitialized && (backFromPhone || page == "permisos" || page == "barra")) { backFromPhone = false; goPage(page) }
         else if (::ui.isInitialized) Notice.next?.let { t -> Notice.next = null; Notice.show(this, t) }
     }
@@ -439,6 +450,25 @@ class HomeSettingsActivity : Activity() {
             },
         )
 
+        }
+        if (page == "globos" && Edition.hasGesture(this)) {
+        recentsGesture = RecentsGesture.isOn(this)
+        section(L("Panel de avisos (experimental)", "Notification panel (experimental)"))
+        card(
+            ui.row(L("Usar el panel de Hwalux", "Use Hwalux’s panel"),
+                L("Desliza hacia abajo desde la izquierda de la cámara: tus avisos en cristal, con respuesta, música, brillo y volumen. La derecha sigue abriendo los controles del teléfono. Aún está en pruebas: puede fallar, y el panel del sistema sigue a un toque",
+                  "Swipe down from the left of the camera: your notifications on glass, with replies, music, brightness and volume. The right side still opens the phone’s controls. It’s still being tested and may fail; the system panel is one tap away"),
+                ui.switchView(recentsGesture && Badges.hasAccess(this) && Shade.wanted(this)) { on ->
+                    HomeSettings.putBool(this, Shade.ON, on)
+                    if (on && !RecentsGesture.isOn(this)) askService(L("Panel de avisos", "Notification panel"),
+                        L("Android solo deja poner un panel encima de todas las apps a un servicio de accesibilidad. Al abrirlo toma una imagen de la pantalla para desenfocarla detrás; se queda en memoria y se descarta.",
+                          "Android only lets an accessibility service put a panel on top of every app. When it opens it takes an image of the screen to blur behind it; that stays in memory and is discarded."),
+                        onCancel = { HomeSettings.putBool(this, Shade.ON, false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false); accessNext = true })
+                    else { RecentsGesture.shadeChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess(L("Para leer los avisos,", "To read your notifications,")) }
+                }),
+            ui.row(L("Cambiar el brillo desde el panel", "Change brightness from the panel"), L("Android pide un permiso aparte: modificar ajustes del sistema. Solo se usa para el brillo", "Android asks for a separate permission: modify system settings. It’s only used for brightness"),
+                ui.valueText(if (Settings.System.canWrite(this)) L("Activo", "On") else L("Activar", "Turn on")), { backFromPhone = true; open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }),
+        )
         }
         if (page == "globos") {
         // Globos de notificación
@@ -1052,7 +1082,7 @@ class HomeSettingsActivity : Activity() {
     private fun lacking(): List<String> {
         val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val out = ArrayList<String>()
         if (!Edition.hasGesture(this)) return out
-        val island = RecentsGesture.islandOn(this); val clock = LockActivity.wanted(this)
+        val island = RecentsGesture.islandOn(this) || sp.getBoolean(Shade.ON, false); val clock = LockActivity.wanted(this)
         if (!service && (island || clock || RecentsGesture.tapLock(this) || sp.getBoolean(RecentsGesture.EXPECTED, false))) out.add(L("Accesibilidad", "Accessibility"))
         if (!Badges.hasAccess(this) && (island || clock && (sp.getBoolean("lock_notices", true) || sp.getBoolean("lock_music", true)))) out.add(L("Acceso a notificaciones", "Notification access"))
         return out

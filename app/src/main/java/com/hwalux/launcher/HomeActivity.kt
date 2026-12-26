@@ -1751,7 +1751,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     /** El selector: con todos los widgets, o solo los de la app [from]. */
     private fun pickWidget(stack: WidgetItem? = null, from: AppInfo? = null, toSide: Boolean = false) {
-        stackTarget = stack?.widgetId ?: -1; forSide = toSide
+        stackTarget = stack?.widgetId ?: -1; forSide = toSide; bud = null
         // Puede haber más de mil: la lista se pide y se prepara en segundo plano.
         val cells = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)
         // Con la hoja encima, el escritorio deja de animarse.
@@ -1838,7 +1838,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         // Los nuestros se pueden elegir en varios tamaños.
         val (sx, sy) = pickedSpan?.takeIf { LiveView.alsoIn(info.provider.className).isNotEmpty() } ?: spansFor(info)
         pickedSpan = null
-        val w = m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
+        val b = bud; bud = null
+        val w = b?.let { home.sprouted(it.key, it.col, it.row, it.sx, it.sy, id, info.provider) } ?: m.addWidget(id, info.provider, sx, sy, home.currentPageIndex)
         pendingWidgetId = -1; pendingProvider = null
         if (w == null) {
             try { widgetHost.deleteAppWidgetId(id) } catch (_: Throwable) { }
@@ -1847,6 +1848,35 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         createWidgetView(w)
         home.refresh()
         if (w.page != home.currentPageIndex) home.goToPage(w.page)
+        // Con la página llena, el icono del que salió no cabe a su lado: se dice dónde queda.
+        if (b != null) (m.items.firstOrNull { it is AppItem && it.app.key == b.key } as? AppItem)?.let {
+            if (it.page != w.page) toast(L("${it.app.label} pasó a la página ${it.page + 1}", "${it.app.label} moved to page ${it.page + 1}"))
+        }
+    }
+
+    /** Lo que mide cada widget de la app: a esos tamaños se puede estirar su icono. */
+    override fun widgetSizes(app: AppInfo): List<HomeView.Sprout> {
+        if (app.shortcut != null) return emptyList()
+        val out = ArrayList<HomeView.Sprout>()
+        try {
+            for (p in widgetsOf(app)) {
+                val name = p.loadLabel(packageManager) ?: app.label
+                for ((x, y) in listOf(spansFor(p)) + LiveView.alsoIn(p.provider.className))
+                    if ((x > 1 || y > 1) && out.none { it.sx == x && it.sy == y }) out.add(HomeView.Sprout(x, y, name, p.provider))
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+    override fun noRoom() = toast(L("No hay espacio para el widget", "No room for the widget"))
+
+    /** Dónde va el widget que sale de estirar un icono; se guarda por si el sistema pregunta antes de ponerlo. */
+    private class Bud(val key: String, val col: Int, val row: Int, val sx: Int, val sy: Int)
+    private var bud: Bud? = null
+    override fun sprout(item: AppItem, to: HomeView.Sprout) {
+        val p = try { widgetsOf(item.app).firstOrNull { it.provider == to.provider } } catch (_: Throwable) { null } ?: return
+        stackTarget = -1; forSide = false; pickedSpan = Pair(to.sx, to.sy)
+        bud = Bud(item.app.key, item.col, item.row, to.sx, to.sy)
+        beginAddWidget(p)
     }
 
     private var stackTarget = -1
@@ -1856,7 +1886,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private var pickedSpan: Pair<Int, Int>? = null
 
     private fun cancelPendingWidget() {
-        stackTarget = -1; forSide = false
+        stackTarget = -1; forSide = false; bud = null
         if (pendingWidgetId >= 0) try { widgetHost.deleteAppWidgetId(pendingWidgetId) } catch (_: Throwable) { }
         pendingWidgetId = -1; pendingProvider = null
     }

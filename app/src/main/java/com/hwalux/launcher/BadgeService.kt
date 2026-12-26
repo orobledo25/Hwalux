@@ -190,8 +190,9 @@ object Badges {
     fun ensureConnected(ctx: Context) {
         LockNotices.service?.flush()
         LockMusic.retry(ctx)
+        RecentsGesture.shadeChanged(ctx)
         val now = SystemClock.elapsedRealtime()
-        if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) || !hasAccess(ctx)) return
+        if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) && !Shade.wanted(ctx) || !hasAccess(ctx)) return
         askedAt = now
         val app = ctx.applicationContext
         Handler(Looper.getMainLooper()).postDelayed({

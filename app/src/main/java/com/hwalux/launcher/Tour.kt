@@ -122,7 +122,7 @@ class TourActivity : Activity() {
         part(L("Cristal", "Glass"), ui.segmented(listOf(L("Luminoso", "Luminous"), L("Espacial", "Space")), if (GlassMaterial.space) 1 else 0) { i -> HomeSettings.putInt(this, "glass_style", i); GlassMaterial.space = i == 1; view.changed() })
         val photo = Wallpaper.mode(this) != Wallpaper.MODE_LIGHT
         val row = LinearLayout(this)
-        for (i in Palettes.all.indices) {
+        for (i in Palettes.shown) {
             val sw = PaletteSwatch(this, i, true, Color.WHITE)
             sw.contentDescription = Palettes.all[i].name; sw.chosen = !photo && i == Palettes.index(this)
             sw.setOnClickListener {
