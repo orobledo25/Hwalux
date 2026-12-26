@@ -68,6 +68,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     private val watch = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             // Con el bloqueo delante los avisos los enseña el reloj, con sus reglas de privacidad.
+            if (i.action == Intent.ACTION_SCREEN_OFF) Levels.giveBack(this@Shade)
             if (i.action != Intent.ACTION_USER_PRESENT && i.action != Intent.ACTION_SCREEN_ON) drop()
             place()
         }
@@ -79,11 +80,30 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         try { wm.addView(v, stripParams()) } catch (t: Throwable) { Log.w(TAG, "Sin franja", t); strip = null; return }
         val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS) }
         registerReceiver(watch, f, Context.RECEIVER_EXPORTED)
+        BarIcons.liveListener = Runnable { place() }
+        try { audio.addOnModeChangedListener(mainExecutor, calls) } catch (_: Throwable) { }
+        calls.onModeChanged(audio.mode)
         Log.i(TAG, "franja puesta, desenfoque entre ventanas=${wm.isCrossWindowBlurEnabled}, sdk=${Build.VERSION.SDK_INT}")
     }
 
+    /**
+     * Con una llamada, el teléfono pone su píldora en la barra de estado y hay que poder tocarla: la franja se aparta mientras dura. Una
+     * ventana no puede dejar pasar un toque a la de debajo sin pedir permiso para hacer gestos, y Hwalux no lo pide.
+     */
+    private val audio by lazy { getSystemService(android.media.AudioManager::class.java) }
+    private var talking = false
+    private val calls = android.media.AudioManager.OnModeChangedListener { m ->
+        val t = m == android.media.AudioManager.MODE_RINGTONE || m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+        if (t != talking) { talking = t; place() }
+    }
+    /** Un toque sin bajar el dedo no era para el panel: la franja se aparta un momento, por si debajo hay algo que tocar. */
+    private var aside = false
+    private val again = Runnable { aside = false; place() }
+    private fun stepAside() { aside = true; place(); main.removeCallbacks(again); main.postDelayed(again, ASIDE_MS) }
+
     fun stop() {
-        drop()
+        drop(); main.removeCallbacks(again); BarIcons.liveListener = null; Levels.giveBack(this)
+        try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
         strip?.let { try { wm.removeViewImmediate(it) } catch (_: Throwable) { } }; strip = null
         try { unregisterReceiver(watch) } catch (_: Throwable) { }
     }
@@ -115,7 +135,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     } catch (_: Throwable) { false }
 
     private fun params(w: Int, h: Int, flags: Int, name: String) = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
+        flags or WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.START; fitInsetsTypes = 0
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         setTitle(name)
@@ -136,7 +156,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         val mid = m.bounds.width() * 0.45f
         val w = if (cut != null && cut.left > m.bounds.width() * 0.3f) minOf(mid, cut.left - 6f * d) else mid
         val h = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top.coerceAtLeast((24f * d).toInt())
-        val on = !km.isKeyguardLocked && !full && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val on = !km.isKeyguardLocked && !full && !talking && !aside && !BarIcons.live && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         return params(w.toInt(), h, (if (held && on) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             (if (on) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE), "Hwalux avisos franja")
     }
@@ -178,7 +198,9 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
                     if (on) { if (taken && v > -60f * d) shade?.open(v.coerceAtLeast(0f)) else shade?.letGo(v) }
                     if (on) Log.i(TAG, "suelta ${if (taken) "el sistema" else "el dedo"} a los ${e.eventTime - e.downTime} ms, v=${v.toInt()}")
                     speed?.recycle(); speed = null
-                    if (!on) { hold(false); if (shade == null) LockNotices.shut() }
+                    // Si el panel no llegó a salir, el foco se devuelve igual: quedárselo cambia los colores de las barras del sistema.
+                    if (!on || shade == null) { hold(false); if (shade == null) LockNotices.shut() }
+                    if (!on && !taken && e.eventTime - e.downTime < 600L) stepAside()
                     on = false
                 }
             }
@@ -315,6 +337,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
 
     companion object {
         const val TAG = "HwaluxPanel"
+        private const val ASIDE_MS = 3000L
         private val work = Executors.newSingleThreadExecutor()
         /** Encendido por la persona en Ajustes → Avisos. */
         const val ON = "own_shade"
