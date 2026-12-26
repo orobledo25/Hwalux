@@ -72,6 +72,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         fun drawerRelease(open: Boolean, velocity: Float)
         fun recreateWidget(id: Int)
         fun widgetResized(widgetId: Int, wPx: Int, hPx: Int)
+        /** Los tamaños (en celdas) de los widgets de [app], con el nombre de cada uno; vacío si no tiene. */
+        fun widgetSizes(app: AppInfo): List<Sprout>
+        /** El icono se estiró hasta [to] y se soltó: su widget va en ese hueco. */
+        fun sprout(item: AppItem, to: Sprout)
+        fun noRoom()
         fun stackRotated()
         fun openDrawer()
         /** Hacia la derecha en la primera página: [dx] px recorridos con el dedo. */
@@ -80,6 +85,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         fun sideRelease(open: Boolean, velocity: Float)
         fun openSide()
     }
+
+    /** Un tamaño al que se puede estirar un icono. */
+    class Sprout(val sx: Int, val sy: Int, val name: String, val provider: android.content.ComponentName)
 
     init {
         setWillNotDraw(false)
@@ -2007,6 +2015,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     fun stopResize() {
         if (resizing == null) return
+        (resizing as? AppItem)?.let { quickResize = false; resizing = null; resizeEdge = -1; foldSprout(it); return }
         resizing = null; resizeEdge = -1; resizeBase = null
         model?.compactPages()
         model?.save()
@@ -2094,7 +2103,15 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val across = pullEdge == 0 || pullEdge == 2
         pullGoal[0] = t.left; pullGoal[1] = t.top; pullGoal[2] = t.right; pullGoal[3] = t.bottom
         val home = pullGoal[pullEdge]
-        if (held) {
+        val bud = w is AppItem; val ex = if (quickRight) 2 else 0; val ey = if (quickBottom) 3 else 1
+        if (held && bud) {
+            // Un icono: los dos lados de la esquina van con el dedo, con algo de imán hacia el tamaño que se quedaría.
+            val least = iconPx * 0.92f
+            pullGoal[ex] = lerp(budX, t.let { if (quickRight) it.right else it.left }, 0.3f)
+            pullGoal[ey] = lerp(budY, t.let { if (quickBottom) it.bottom else it.top }, 0.3f)
+            pullGoal[ex] = if (quickRight) max(pullGoal[ex], t.left + least) else min(pullGoal[ex], t.right - least)
+            pullGoal[ey] = if (quickBottom) max(pullGoal[ey], t.top + least) else min(pullGoal[ey], t.bottom - least)
+        } else if (held) {
             // Hasta el siguiente tamaño el borde va pegado al dedo; más allá cede cada vez menos.
             val dir = if (pullEdge < 2) -1f else 1f
             val out = (pullFinger - home) * dir
@@ -2109,12 +2126,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val len0 = if (across) t.width() else t.height()
         val thin = ((len / max(len0, 1f) - 1f) * 0.2f).coerceIn(-0.05f, 0.05f) * (if (across) t.height() else t.width()) * 0.5f
         val a = if (across) 1 else 0
-        pullGoal[a] += thin; pullGoal[a + 2] -= thin
+        if (!bud) { pullGoal[a] += thin; pullGoal[a + 2] -= thin }
 
         val steps = 4; val dt = frames60 / 60f / steps
         var moving = held
         for (i in 0..3) {
-            val mine = held && i == pullEdge
+            val mine = held && (i == pullEdge || bud && i == ey)
             val om = 6.2832f / if (mine) 0.10f else 0.40f
             val z = if (mine) 1f else if (pullLanding) 0.55f else 0.42f
             for (s in 0 until steps) {
@@ -2492,10 +2509,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Lado de lo que ocupa 2×2, sea carpeta o widget. */
     private val squareSide: Float get() = min(cellW * 1.7f, cellH * 2f - labelH - 14f * d)
-    private fun isSquare(w: WidgetItem) = w.spanX == 2 && w.spanY == 2
+    private fun isSquare(w: HomeItem) = w.spanX == 2 && w.spanY == 2
 
     /** Un widget de 2×2 es un cuadrado igual que una carpeta de 2×2 y a su misma altura; los demás llenan su hueco. */
-    private fun widgetIn(w: WidgetItem, area: RectF, out: RectF): RectF {
+    private fun widgetIn(w: HomeItem, area: RectF, out: RectF): RectF {
         if (!isSquare(w)) { out.set(area); out.inset(6f * d, 6f * d); return out }
         val s = squareSide
         val left = area.centerX() - s / 2f
@@ -2516,7 +2533,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         return when (item) {
             is WidgetItem -> widgetIn(item, area, out)
             is FolderItem -> if (item.big) bigFolderIn(item, area, out) else iconInCell(area, out)
-            is AppItem -> iconInCell(area, out)
+            is AppItem -> if (item.stretched) widgetIn(item, area, out) else iconInCell(area, out)
         }
     }
 
@@ -2529,7 +2546,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun radiusOf(item: HomeItem, r: RectF): Float = when (item) {
         is WidgetItem -> if (isSquare(item)) squareSide * 0.2f else 22f * d
         is FolderItem -> folderRadius(item, r)
-        is AppItem -> iconPx * 0.28f
+        is AppItem -> if (!item.stretched) iconPx * 0.28f else if (isSquare(item)) squareSide * 0.2f else 22f * d
     }
 
     private fun dockIcon(i: Int, n: Int, out: RectF): RectF {
@@ -3109,7 +3126,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (dockGlass) { glassRects.add(RectF(dockRect)); glassRadii.add(30f * d); glassPages.add(LOOSE) }
         if (m != null) {
             for (it in m.items) {
-                if (it is AppItem || merges.containsKey(it) || it === openFolder && folderTakes) continue
+                if (it is AppItem && !budding(it) || merges.containsKey(it) || it === openFolder && folderTakes) continue
                 val r = RectF(rects[it]!!); r.offset(-scrollX0, 0f)
                 if (it is WidgetItem && !ownGlass(it, r)) continue
                 if (r.right < 0 || r.left > w) continue
@@ -3718,7 +3735,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             // Una app se encoge dentro de la carpeta que se forma a su alrededor.
             if (near > 0f && item is AppItem) { val cut = ir.width() * 0.07f * near; ir.inset(cut, cut) }
             val label: String = when (item) {
-                is AppItem -> { if (item.app !== hiddenApp) c.drawBitmap(item.app.icon, null, ir, bmpPaint); item.app.label }
+                is AppItem -> {
+                    if (budding(item)) { drawBud(c, item, ir); continue }
+                    if (item.app !== hiddenApp) c.drawBitmap(item.app.icon, null, ir, bmpPaint); item.app.label
+                }
                 is FolderItem -> {
                     // Con la carpeta abierta sus miniaturas "viajan" al panel: se ocultan aquí.
                     val a = if (item === openFolder) 0f else 1f
@@ -3802,7 +3822,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private val handles = arrayOf(RectF(), RectF(), RectF(), RectF())
 
     private fun drawResizeFrame(c: Canvas) {
-        val w = resizing ?: return
+        val w = resizing ?: run { drawGrip(c); return }
         val r = RectF(anim[w] ?: targetRect(w, RectF())); r.offset(-scrollX0, 0f)
         r.inset(-3f * d, -3f * d)
         val rad = (if (w === pulled) pullRadius else radiusOf(w, r)) + 3f * d
@@ -3835,6 +3855,18 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             cornerPaint.strokeWidth = 9f * d; cornerPaint.alpha = 46; c.drawArc(quickArc, from, 66f, false, cornerPaint)
             cornerPaint.strokeWidth = 3f * d; cornerPaint.alpha = 225; c.drawArc(quickArc, from, 66f, false, cornerPaint)
         }
+    }
+    /** Con el menú de un icono abierto, el arco de su esquina: tirando de él sale su widget. */
+    private fun drawGrip(c: Canvas) {
+        val it = budItem ?: return
+        if (menuEntries == null || menuP <= 0.01f) return
+        val r = targetRect(it, quickAt); r.offset(-scrollX0, 0f); r.inset(-5f * d, -5f * d)
+        val q = iconPx * 0.28f + 5f * d
+        val x0 = if (quickRight) r.right - 2f * q else r.left; val y0 = if (quickBottom) r.bottom - 2f * q else r.top
+        quickArc.set(x0, y0, x0 + 2f * q, y0 + 2f * q)
+        val from = when { quickRight && quickBottom -> 0f; quickBottom -> 90f; !quickRight -> 180f; else -> 270f } + 10f
+        cornerPaint.strokeWidth = 9f * d; cornerPaint.alpha = (46 * menuP).toInt(); c.drawArc(quickArc, from, 70f, false, cornerPaint)
+        cornerPaint.strokeWidth = 3.2f * d; cornerPaint.alpha = (235 * menuP).toInt(); c.drawArc(quickArc, from, 70f, false, cornerPaint)
     }
     private val quickAt = RectF()
     private val quickArc = RectF()
@@ -4159,7 +4191,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val margin = 14f * d
         var left = (x - mw / 2f).coerceIn(margin, width - margin - mw)
         var top = y + 28f * d
-        if (top + mh > height - insetBottom - margin) top = y - 28f * d - mh
+        var above = y - 28f * d
+        // El arco de la esquina del icono queda libre, fuera del menú.
+        budItem?.let { val r = targetRect(it, RectF()); top = max(top, r.bottom + 14f * d); above = min(above, r.top - 10f * d) }
+        if (top + mh > height - insetBottom - margin) top = above - mh
         top = top.coerceIn(insetTop + margin, max(insetTop + margin, height - insetBottom - margin - mh))
         if (left < margin) left = margin
         menuRect.set(left, top, left + mw, top + mh)
@@ -4219,6 +4254,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun handleMenuTouch(e: MotionEvent) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (grabGrip(e)) return
                 touching = true; menuTouch = true
                 if (!menuRect.contains(e.x, e.y)) { menuPressed = -2; dismissMenu() } else menuPressed = menuRowAt(e.x, e.y)
                 invalidate()
@@ -4713,7 +4749,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { spent = false; touching = false; invalidate() }
             return true
         }
-        if (menuTouch || menuEntries != null && !menuGesture) { handleMenuTouch(e); return true }
+        if (resizing !is AppItem && (menuTouch || menuEntries != null && !menuGesture)) { handleMenuTouch(e); return true }
         if (resizing != null) { handleResizeTouch(e); return true }
         val ss = stackSwipe
         if (ss != null && !stackSpring.isRunning) { handleStackSwipe(e, ss); return true }
@@ -4816,8 +4852,128 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         return true
     }
 
+    // ---------------- Estirar un icono hasta su widget ----------------
+
+    /** El icono que se puede estirar (el del menú abierto o el que se está estirando) y a qué tamaños. */
+    private var budItem: AppItem? = null
+    private var budSizes: List<Sprout> = emptyList()
+    private var budCol = 0
+    private var budRow = 0
+    /** Por dónde va la esquina agarrada, en coordenadas de contenido, y de dónde salió. */
+    private var budX = 0f
+    private var budY = 0f
+    private val budFrom = RectF()
+    private var budTo: Sprout? = null
+    private var budFull = false
+    private fun budding(it: HomeItem) = it is AppItem && (it === pulled || it.stretched)
+
+    /** Prepara [it] si tiene widgets; el lado del que se tira es aquel donde hay sitio. */
+    private fun readyBud(it: AppItem): Boolean {
+        budItem = null
+        budSizes = host.widgetSizes(it.app).filter { s -> s.sx <= cols && s.sy <= rows - firstRow(it.page) }
+        if (budSizes.isEmpty()) return false
+        budItem = it; budCol = it.col; budRow = it.row; budTo = null; budFull = false
+        quickRight = it.col < cols - it.col - 1 || it.col == 0; quickBottom = it.row < rows - 1
+        return true
+    }
+
+    /** El dedo cae en el arco de la esquina, con el menú abierto. */
+    private fun grabGrip(e: MotionEvent): Boolean {
+        val it = budItem ?: return false
+        if (menuEntries == null || menuRect.contains(e.x, e.y)) return false
+        val r = targetRect(it, RectF()); r.offset(-scrollX0, 0f)
+        if (hypot(e.x - (if (quickRight) r.right else r.left), e.y - (if (quickBottom) r.bottom else r.top)) > 28f * d) return false
+        downX = e.x; downY = e.y
+        dismissMenu(); startBud(it)
+        return true
+    }
+
+    private fun startBud(it: AppItem) {
+        targetRect(it, budFrom)
+        touching = true; longHit = null; pressHit = null
+        resizeBase = model?.places()
+        startResize(it); quickResize = true
+    }
+
+    private fun handleBud(e: MotionEvent, w: AppItem) {
+        val m = model ?: return
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.x - downX; val dy = e.y - downY
+                budX = (if (quickRight) budFrom.right else budFrom.left) + dx; budY = (if (quickBottom) budFrom.bottom else budFrom.top) + dy
+                if (resizeEdge < 0) {
+                    if (abs(dx) < slop && abs(dy) < slop) return
+                    resizeEdge = if (quickRight) 2 else 0
+                    startPull(w, e.x, e.y); sceneRev++
+                }
+                movePull(e.x, e.y)
+                // El tamaño más parecido a lo estirado; el propio icono cuenta como uno más.
+                val fx = 1f + max(if (quickRight) dx else -dx, 0f) * 1.15f / cellW; val fy = 1f + max(if (quickBottom) dy else -dy, 0f) * 1.15f / cellH
+                var to: Sprout? = null; var best = hypot(fx - 1f, fy - 1f)
+                for (s in budSizes) { val far = hypot(fx - s.sx.toFloat(), fy - s.sy.toFloat()); if (far < best) { best = far; to = s } }
+                if (to !== budTo) {
+                    val sx = to?.sx ?: 1; val sy = to?.sy ?: 1
+                    val c0 = if (quickRight) min(budCol, cols - sx) else max(0, budCol + 1 - sx)
+                    val r0 = if (quickBottom) min(budRow, rows - sy) else max(firstRow(w.page), budRow + 1 - sy)
+                    budFull = !m.reshape(w, c0, r0, sx, sy, resizeBase ?: return)
+                    if (!budFull) { budTo = to; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); pulse(0.6f) }
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                val still = resizeEdge < 0; val to = budTo; val full = budFull && to == null
+                resizeEdge = -1; quickResize = false; resizing = null
+                if (e.actionMasked == MotionEvent.ACTION_UP && to != null) host.sprout(w, to)
+                // Sin widget (no cupo, o el sistema aún tiene que preguntar): vuelve a ser un icono, con su rebote.
+                foldSprout(w)
+                if (still && e.actionMasked == MotionEvent.ACTION_UP) { readyBud(w); host.longPressApp(w.app, downX, downY) }
+                else if (full && e.actionMasked == MotionEvent.ACTION_UP) host.noRoom()
+                invalidate()
+            }
+        }
+    }
+
+    private fun foldSprout(w: AppItem) {
+        val base = resizeBase; resizeBase = null; budItem = null; budTo = null; budFull = false
+        val m = model ?: return
+        if (w.stretched && m.items.contains(w) && base != null) m.reshape(w, budCol, budRow, 1, 1, base)
+        w.setSpan(1, 1)
+        sceneRev++; invalidate()
+    }
+
+    /** El widget [id] ocupa el hueco del icono estirado: el mismo cristal sigue como tarjeta y el icono sale de él hacia su sitio nuevo. */
+    fun sprouted(key: String, col: Int, row: Int, sx: Int, sy: Int, id: Int, provider: android.content.ComponentName): WidgetItem? {
+        val m = model ?: return null
+        val app = m.items.firstOrNull { it is AppItem && it.app.key == key } as? AppItem ?: return null
+        val from = RectF(anim[app] ?: targetRect(app, RectF()))
+        val w = m.sprout(app, id, provider, col, row, sx, sy) ?: return null
+        anim[w] = from
+        val half = iconPx / 2f
+        if (app.page == w.page) anim[app] = RectF(from.centerX() - half, from.centerY() - half, from.centerX() + half, from.centerY() + half) else anim.remove(app)
+        landPull(w); pulse(0.7f)
+        performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        sceneRev++; invalidate()
+        return w
+    }
+
+    /** Mientras se estira: el icono en medio del cristal y, en cuanto hay tamaño, el nombre del widget que saldrá. */
+    private fun drawBud(c: Canvas, item: AppItem, r: RectF) {
+        val to = if (item.stretched) budTo else null
+        val s = min(iconPx.toFloat(), min(r.width(), r.height())) / 2f
+        val room = to != null && r.height() > iconPx * 1.7f
+        val y = r.centerY() - if (room) 10f * d else 0f
+        budBox.set(r.centerX() - s, y - s, r.centerX() + s, y + s)
+        c.drawBitmap(item.app.icon, null, budBox, bmpPaint)
+        if (!room || to == null) return
+        val text = shortLabel(to.name, r.width() - 24f * d)
+        c.drawText(text, 0, text.length, r.centerX(), budBox.bottom + 18f * d, labelPaint)
+    }
+    private val budBox = RectF()
+
     private fun handleResizeTouch(e: MotionEvent) {
         val w = resizing ?: return
+        if (w is AppItem) { handleBud(e, w); return }
         val m = model ?: return
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -4950,6 +5106,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val h = hitTest(downX, downY)
         if (cornerResize(h)) return
+        if ((h as? HitItem)?.item !is AppItem) budItem = null
         longHit = h
         pressHit = null
         menuGesture = true
@@ -4963,8 +5120,18 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var quickBottom = true
     private val quickFrom = RectF()
     private fun cornerResize(h: Hit): Boolean {
-        val f = (h as? HitItem)?.item as? FolderItem ?: return false
+        val own = (h as? HitItem)?.item
         if (openFolder != null || isDragging || resizing != null) return false
+        if (own is AppItem) {
+            // Solo la esquina de fuera: el resto del icono sigue sirviendo para moverlo.
+            if (!readyBud(own)) return false
+            val r = targetRect(own, RectF()); r.offset(-scrollX0, 0f)
+            val inX = if (quickRight) downX - r.right else r.left - downX; val inY = if (quickBottom) downY - r.bottom else r.top - downY
+            if (inX < -9f * d || inY < -9f * d) return false
+            longFired = false; startBud(own)
+            return true
+        }
+        val f = own as? FolderItem ?: return false
         val r = targetRect(f, RectF()); r.offset(-scrollX0, 0f)
         val zone = (min(r.width(), r.height()) * 0.24f).coerceIn(14f * d, 36f * d)
         val dl = abs(downX - r.left); val dr = abs(downX - r.right); val dt = abs(downY - r.top); val db = abs(downY - r.bottom)

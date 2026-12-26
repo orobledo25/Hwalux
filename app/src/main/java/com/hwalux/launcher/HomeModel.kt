@@ -35,8 +35,13 @@ sealed class HomeItem {
 }
 
 class AppItem(val app: AppInfo) : HomeItem() {
-    override val spanX get() = 1
-    override val spanY get() = 1
+    /** Más de una celda solo mientras se estira para sacar su widget: no se guarda. */
+    private var sx = 1
+    private var sy = 1
+    override val spanX get() = sx
+    override val spanY get() = sy
+    override fun setSpan(x: Int, y: Int) { sx = x; sy = y }
+    val stretched: Boolean get() = sx > 1 || sy > 1
 }
 
 /** Carpeta de 1×1 hasta 5×2 celdas (todo el ancho en cualquier cuadrícula). De más de una celda, sus apps se abren sin entrar en ella. */
@@ -355,7 +360,7 @@ class HomeModel(private val context: Context) {
         }
         items.clear(); items.addAll(ok)
         for (it in bad) {
-            if (it !is AppItem) it.setSpan(it.spanX.coerceAtMost(spec.cols), it.spanY.coerceAtMost(spec.rows))
+            if (it is AppItem) it.setSpan(1, 1) else it.setSpan(it.spanX.coerceAtMost(spec.cols), it.spanY.coerceAtMost(spec.rows))
             if (placeFree(it, 0)) items.add(it)
         }
         compactPages()
@@ -535,6 +540,27 @@ class HomeModel(private val context: Context) {
         val w = WidgetItem(id, provider, sx.coerceIn(1, spec.cols), sy.coerceIn(1, spec.rows))
         if (!placeFree(w, page)) return null
         items.add(w); save()
+        return w
+    }
+
+    /**
+     * El widget [id] se queda en el hueco al que se estiró el icono [app], y el icono pasa al sitio libre más cercano (o a la primera
+     * página donde quepa). Null si ya no cabe.
+     */
+    fun sprout(app: AppItem, id: Int, provider: ComponentName, col: Int, row: Int, sx: Int, sy: Int): WidgetItem? {
+        if ((app.col != col || app.row != row || app.spanX != sx || app.spanY != sy) && !reshape(app, col, row, sx, sy, places())) return null
+        val w = WidgetItem(id, provider, sx, sy)
+        w.page = app.page; w.col = col; w.row = row
+        items.remove(app); items.add(w); app.setSpan(1, 1)
+        var best = Int.MAX_VALUE
+        for (r in spec.firstRow(w.page) until spec.rows) for (c in 0 until spec.cols) {
+            // Lo que falta para tocar la tarjeta, no hasta su esquina: el icono queda a su lado.
+            val dx = if (c < col) col - c else maxOf(0, c - (col + sx - 1)); val dy = if (r < row) row - r else maxOf(0, r - (row + sy - 1))
+            val far = dx + dy * 2
+            if (far < best && fits(w.page, c, r, 1, 1, app)) { best = far; app.col = c; app.row = r }
+        }
+        if (best == Int.MAX_VALUE) placeFree(app, w.page)
+        items.add(app); save()
         return w
     }
 
