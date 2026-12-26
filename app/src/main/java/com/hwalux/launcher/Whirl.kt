@@ -23,7 +23,8 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * «Borrar todo»: las tarjetas se deshacen en polvo de sus propios colores, que gira alrededor de la columna y sube hasta apagarse.
+ * «Borrar todo»: las tarjetas se deshacen en polvo de sus propios colores, que gira como una galaxia ladeada (las de
+ * dentro, más deprisa) y se abre mientras se apaga. Antes se juntaba en una columna estrecha que subía recta.
  * El polvo lo mueve entero la tarjeta gráfica ([VERTEX]): así caben decenas de miles de motas finas y redondas, y en cada cuadro solo
  * se le da la hora. Con la malla de siempre, calculada aquí, no cabían tantas y se veían los cuadraditos.
  * [image]: las tarjetas ya dibujadas, que ocupan [area]; [cards]: dónde está cada una; [w]: ancho de la pantalla.
@@ -39,7 +40,7 @@ internal class Whirl(image: Bitmap, area: RectF, cards: List<RectF>, w: Float, p
     // Las pocas que brillan se calculan aquí: motas de luz, y las primeras son estrellas con su estela.
     private val hx = FloatArray(SPARKS); private val hy = FloatArray(SPARKS)
     private val born = FloatArray(SPARKS); private val life = FloatArray(SPARKS)
-    private val turn = FloatArray(SPARKS); private val spin = FloatArray(SPARKS); private val sway = FloatArray(SPARKS); private val rise = FloatArray(SPARKS)
+    private val turn = FloatArray(SPARKS); private val near = FloatArray(SPARKS); private val pull = FloatArray(SPARKS); private val flare = FloatArray(SPARKS); private val sway = FloatArray(SPARKS); private val rise = FloatArray(SPARKS)
     private val spark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeCap = Paint.Cap.ROUND; blendMode = BlendMode.PLUS }
     private val pts = Array(LEVELS) { FloatArray(SPARKS * 2) }
     private val used = IntArray(LEVELS)
@@ -85,8 +86,8 @@ internal class Whirl(image: Bitmap, area: RectF, cards: List<RectF>, w: Float, p
             val k = rnd.nextInt(cards.size); val r = cards[k]; val u = rnd.nextFloat()
             hx[i] = r.left + u * r.width(); hy[i] = r.top + rnd.nextFloat() * r.height()
             born[i] = starts(k, u) + 0.10f * rnd.nextFloat(); life[i] = 0.74f + 0.24f * rnd.nextFloat()
-            turn[i] = asin(((hx[i] - mid) / wide).coerceIn(-1f, 1f)); spin[i] = 4.6f + 2.2f * rnd.nextFloat()
-            sway[i] = rnd.nextFloat() * 2f * PI.toFloat(); rise[i] = (110f + 170f * rnd.nextFloat()) * d
+            turn[i] = asin(((hx[i] - mid) / wide).coerceIn(-1f, 1f)); near[i] = rnd.nextFloat(); pull[i] = 0.66f + 0.24f * rnd.nextFloat(); flare[i] = rnd.nextFloat()
+            sway[i] = rnd.nextFloat() * 2f * PI.toFloat(); rise[i] = (14f + 50f * rnd.nextFloat()) * d
         }
     }
 
@@ -97,12 +98,15 @@ internal class Whirl(image: Bitmap, area: RectF, cards: List<RectF>, w: Float, p
     private var px = 0f; private var py = 0f
     /** Dónde está la mota de luz [i] cuando lleva [q] de su vida, de 0 a 1. El mismo camino que hace el polvo en [VERTEX]. */
     private fun path(i: Int, q: Float) {
-        val e = q * q * (1.7f - 0.7f * q)
-        val angle = turn[i] + spin[i] * e
-        val n = min(q * 1.9f, 1f); val r = wide * (1f - 0.74f * n * n * (3f - 2f * n))
-        px = mid + r * sin(angle) + 12f * d * q * sin(sway[i] + 5f * q)
-        py = hy[i] + (heart - hy[i]) * 0.42f * e - rise[i] * e * e + 20f * d * e * cos(angle)
+        val s = q * q * (3f - 2f * q); val n = ease(q / 0.62f); val f = ease((q - 0.42f) / 0.58f)
+        val angle = turn[i] + (2.9f + 3.3f * near[i]) * s
+        val r = wide * (1f - (0.30f + 0.56f * near[i]) * n + (0.10f + 0.26f * flare[i]) * f) * (1f - 0.16f * flare[i] * n)
+        val x = r * sin(angle)
+        px = mid + x + 12f * d * q * sin(sway[i] + 4f * q) + 14f * d * f
+        py = hy[i] + (heart - hy[i]) * pull[i] * s + (0.44f * r * cos(angle) - 0.24f * x) * s - rise[i] * s + 8f * d * q * cos(sway[i] * 2f + 3f * q)
     }
+
+    private fun ease(x: Float): Float { val k = x.coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
 
     /** Devuelve si aún queda algo. */
     fun draw(c: Canvas, clock: Long): Boolean {
@@ -177,13 +181,15 @@ internal class Whirl(image: Bitmap, area: RectF, cards: List<RectF>, w: Float, p
                 float sway = 6.2832 * rnd(seed, 3.0);
                 float2 p = a.home; float k = 1.0;
                 if (q > 0.0) {
-                    float e = q * q * (1.7 - 0.7 * q);
-                    float ang = asin(clamp((a.home.x - axis.x) / axis.y, -1.0, 1.0)) + (4.6 + 2.2 * rnd(seed, 4.0)) * e;
-                    float n = min(q * 1.9, 1.0);
-                    float r = axis.y * (1.0 - 0.74 * n * n * (3.0 - 2.0 * n));
+                    float s = q * q * (3.0 - 2.0 * q); float n = smoothstep(0.0, 0.62, q); float f = smoothstep(0.42, 1.0, q);
+                    float near = rnd(seed, 4.0); float flare = rnd(seed, 8.0);
+                    float ang = asin(clamp((a.home.x - axis.x) / axis.y, -1.0, 1.0)) + (2.9 + 3.3 * near) * s;
+                    float r = axis.y * (1.0 - (0.30 + 0.56 * near) * n + (0.10 + 0.26 * flare) * f) * (1.0 - 0.16 * flare * n);
+                    float x = r * sin(ang);
                     float off = min(q * 5.0, 1.0) * d * 4.2;
-                    p.x = axis.x + r * sin(ang) + off * sin(sway * 3.0) + 12.0 * d * q * sin(sway + 5.0 * q);
-                    p.y = a.home.y + (axis.z - a.home.y) * 0.42 * e + off * cos(sway * 5.0) - (110.0 + 170.0 * rnd(seed, 5.0)) * d * e * e + 20.0 * d * e * cos(ang);
+                    p.x = axis.x + x + off * sin(sway * 3.0) + 12.0 * d * q * sin(sway + 4.0 * q) + 14.0 * d * f;
+                    p.y = a.home.y + (axis.z - a.home.y) * (0.66 + 0.24 * rnd(seed, 7.0)) * s + (0.44 * r * cos(ang) - 0.24 * x) * s
+                        + off * cos(sway * 5.0) - (14.0 + 50.0 * rnd(seed, 5.0)) * d * s + 8.0 * d * q * cos(sway * 2.0 + 3.0 * q);
                     k = (1.0 - 0.30 * min(q * 6.0, 1.0)) * (1.0 - q * q * q) * (0.86 + 0.22 * cos(ang)) * (0.75 + 0.5 * rnd(seed, 6.0));
                 }
                 float2 edge = a.more.xy * cell * 0.52;
