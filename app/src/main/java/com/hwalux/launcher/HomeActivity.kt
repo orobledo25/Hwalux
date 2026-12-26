@@ -480,7 +480,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     /** De vuelta de una app en pausa: el servicio se enciende cuando el escritorio ya está quieto. */
     private val wakeService = object : Runnable { override fun run() {
         if (!resumedNow || isDestroyed) return
-        if (!home.isIdle || home.isLaunching) { home.postDelayed(this, 200L); return }
+        // Solo se espera a que la ventana acabe de llegar. Una carpeta abierta no cuenta: el banco puede estar dentro de ella.
+        if ((home.isLaunching || home.returning) && SystemClock.uptimeMillis() - shownAt < 3000L) { home.postDelayed(this, 150L); return }
         Pause.wake(this@HomeActivity)
     } }
 
@@ -1146,11 +1147,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             val until = SystemClock.uptimeMillis() + 700L
             val go = object : Runnable { override fun run() {
                 if (isDestroyed) return
-                if (RecentsGesture.isOn(this@HomeActivity) && SystemClock.uptimeMillis() < until) home.postDelayed(this, 16L) else startApp(app, bounds, useSystem)
+                if (!Pause.quiet(this@HomeActivity) && SystemClock.uptimeMillis() < until) home.postDelayed(this, 16L) else startApp(app, bounds, useSystem)
             } }
             if (useSystem) go.run() else home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, false, null, go)
             return
         }
+        // Ya en pausa: sigue así si es otro banco, y se acaba si es cualquier otra app.
+        home.removeCallbacks(wakeService)
+        if (!Pause.wants(this, app.component.packageName)) Pause.wake(this)
 
         if (useSystem) {
             if (fromDrawer) drawer.close(false)

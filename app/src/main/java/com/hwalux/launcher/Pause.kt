@@ -16,6 +16,8 @@ internal object Pause {
     private const val APPS = "pause_apps"
     /** Lo apagó Hwalux y le toca encenderlo. Guardado: vale aunque el escritorio se cierre mientras tanto. */
     private const val RESTING = "pause_resting"
+    /** Los que apagó, para devolver esos y no otros. */
+    private const val WHO = "pause_who"
     private const val TAG = "Hwalux"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
@@ -25,27 +27,36 @@ internal object Pause {
     fun wants(ctx: Context, pkg: String) = pkg in apps(ctx) && ready(ctx)
     fun resting(ctx: Context) = sp(ctx).getBoolean(RESTING, false)
 
-    /** Apaga el servicio. False si no estaba encendido: entonces tampoco hay que encenderlo después. */
+    private fun enabled(ctx: Context) = (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "").split(':').filter { it.isNotBlank() }
+    /** De Hwalux o de una copia de pruebas suya. Los servicios de otras apps no se tocan nunca. */
+    private fun ours(s: String) = s.startsWith("com.hwalux.")
+    /** Android ya no tiene ninguno de los nuestros en marcha. Es la misma lista que puede mirar la app que se abre. */
+    fun quiet(ctx: Context) = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        .getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK).none { ours(it.resolveInfo.serviceInfo.packageName + ".") }
+
+    /** Apaga el servicio. False si no había ninguno encendido: entonces tampoco hay que encenderlo después. */
     fun rest(ctx: Context): Boolean {
-        val s = RecentsGesture.live ?: return false
-        sp(ctx).edit().putBoolean(RESTING, true).commit()
-        s.disableSelf(); Log.i(TAG, "servicio en pausa")
+        val on = enabled(ctx); val mine = on.filter(::ours)
+        if (mine.isEmpty()) return false
+        sp(ctx).edit().putBoolean(RESTING, true).putStringSet(WHO, mine.toSet()).commit()
+        val ok = try { Settings.Secure.putString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (on - mine.toSet()).joinToString(":")) } catch (_: SecurityException) { false }
+        if (!ok) { sp(ctx).edit().remove(RESTING).remove(WHO).apply(); return false }
+        Log.i(TAG, "servicio en pausa (${mine.size})")
         return true
     }
 
-    /** De vuelta en el escritorio: se añade a los servicios encendidos sin tocar los de otras apps. */
+    /** De vuelta en el escritorio: se añaden los que se apagaron, sin tocar los de otras apps. */
     fun wake(ctx: Context) {
         if (!resting(ctx)) return
-        val me = ComponentName(ctx, RecentsGesture::class.java)
-        val ok = RecentsGesture.isOn(ctx) || try {
+        val back = sp(ctx).getStringSet(WHO, null) ?: setOf(ComponentName(ctx, RecentsGesture::class.java).flattenToString())
+        val ok = try {
             val r = ctx.contentResolver
-            val on = (Settings.Secure.getString(r, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "").split(':').filter { it.isNotBlank() }
-            if (on.none { ComponentName.unflattenFromString(it) == me }) Settings.Secure.putString(r, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (on + me.flattenToString()).joinToString(":"))
+            Settings.Secure.putString(r, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (enabled(ctx) + back).distinct().joinToString(":"))
             Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
         } catch (_: SecurityException) { false }
         Log.i(TAG, "servicio encendido de nuevo: $ok")
         // Sin el permiso (se retiró entretanto), que lo diga el aviso de siempre.
-        sp(ctx).edit().remove(RESTING).putBoolean(RecentsGesture.EXPECTED, true).apply { if (!ok) remove("service_warned") }.apply()
+        sp(ctx).edit().remove(RESTING).remove(WHO).putBoolean(RecentsGesture.EXPECTED, true).apply { if (!ok) remove("service_warned") }.apply()
     }
 
     /** Las que parecen de un banco o de pagos, para no tener que buscarlas. Android no tiene esa categoría: se mira el nombre. */

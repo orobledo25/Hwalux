@@ -1600,8 +1600,6 @@ class RecentsGesture : AccessibilityService() {
         /** Estaba encendido y nadie lo apagó: si el teléfono lo apaga, el escritorio avisa. */
         const val EXPECTED = "service_expected"
         /** El gesto de abajo lo recoge Hwalux ahora mismo: la barra no hace falta para nada en el escritorio. */
-        /** El servicio en marcha, para apagarlo un rato: ver [Pause]. */
-        val live: RecentsGesture? get() = instance
         fun leads(ctx: Context) = instance != null && gestureOn(ctx) && !buttons(ctx)
 
         /** La pantalla de EMUI donde se deja a una app seguir en marcha («Inicio de aplicaciones»); si no está, la información de la app. */
