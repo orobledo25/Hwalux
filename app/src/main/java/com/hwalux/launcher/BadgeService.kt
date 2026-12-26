@@ -18,7 +18,7 @@ import android.service.notification.StatusBarNotification
 class BadgeService : NotificationListenerService() {
 
     override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this) }
-    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); Badges.update(HashMap()) }
+    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
     /** Los avisos que cuentan, según la última lectura. */
@@ -136,7 +136,9 @@ object BarIcons {
         val rank = NotificationListenerService.Ranking(); val groups = HashSet<String>(); val keys = HashSet<String>()
         for (n in all) {
             if (!shows(n)) continue
-            if (ranks != null && ranks.getRanking(n.key, rank) && (rank.importance <= (if (quiet) android.app.NotificationManager.IMPORTANCE_LOW else android.app.NotificationManager.IMPORTANCE_MIN) || rank.isSuspended)) continue
+            if (ranks != null && ranks.getRanking(n.key, rank) && (rank.importance <= (if (quiet) android.app.NotificationManager.IMPORTANCE_LOW else android.app.NotificationManager.IMPORTANCE_MIN) || rank.isSuspended ||
+                // «No molestar» puede quitar los iconos de la barra sin quitar los avisos.
+                rank.suppressedVisualEffects and android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR != 0)) continue
             keys.add(n.key); groups.add(n.groupKey)
         }
         return groups.size to keys
