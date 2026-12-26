@@ -865,6 +865,30 @@ class HomeSettingsActivity : Activity() {
         }.start()
     }
 
+    // ---------------- Apps de bancos ----------------
+
+    /** Apps en las que el servicio se apaga solo: ver [Pause]. */
+    private fun pauseCard() {
+        section(L("Apps de bancos", "Banking apps"))
+        val about = ui.row(L("Apagar el servicio al abrirlas", "Turn the service off when they open"),
+            L("Algunas no se abren si hay un servicio de accesibilidad encendido. En las que elijas, Hwalux apaga el suyo y lo enciende al volver al escritorio. Mientras tanto no hay gesto propio, reloj del bloqueo ni cápsula",
+              "Some won’t open while an accessibility service is on. In the ones you choose, Hwalux turns its own off and back on when you return to the home screen. Meanwhile there is no custom gesture, lock clock or capsule"), null)
+        if (!Pause.ready(this)) {
+            card(about, ui.row(L("Falta un permiso para encenderlo solo", "A permission is missing to turn it back on"), L("Es el mismo que oculta iconos de la barra de estado. Se da una vez, con Shizuku o una computadora", "The same one that hides status bar icons. Given once, with Shizuku or a computer"), ui.chevron(), { goPage("barra") }))
+            return
+        }
+        val all = Pause.choices(this); val on = Pause.apps(this)
+        val shown = all.filter { (pkg, name) -> pkg in on || Pause.looksLikeBank(pkg, name) }
+        card(about, *shown.map { (pkg, name) -> ui.row(name, null, ui.switchView(pkg in on) { v -> Pause.set(this, pkg, v) }) }.toTypedArray(),
+            ui.row(L("Elegir otra app", "Choose another app"), null, ui.chevron(), {
+                val rest = all.filter { it !in shown }
+                GlassChoice.show(this, ui.dark, L("Elegir otra app", "Choose another app"), rest.map { it.second }, emptySet()) { i -> Pause.set(this, rest[i].first, true); goPage("permisos") }
+            }),
+            // Hay apps que no abren con Shizuku en el teléfono, aunque esté apagado: la pausa no puede hacer nada ahí.
+            *(if (!Shizu.installed(this)) emptyArray() else arrayOf<View>(ui.row(L("¿Alguna sigue sin abrir?", "Does one still not open?"), L("Puede ser por Shizuku: hay apps que no lo aceptan en el teléfono, ni apagado. Hwalux conserva sus permisos si lo desinstalas",
+                "It may be Shizuku: some apps don’t accept it on the phone, even when it is off. Hwalux keeps its permissions if you uninstall it"), null))))
+    }
+
     // ---------------- Copia de seguridad ----------------
 
     private fun saveBackup() = GlassConfirm.show(this, ui.dark, L("Guardar una copia", "Save a backup"),
@@ -1062,6 +1086,7 @@ class HomeSettingsActivity : Activity() {
                 *(if (!Shizu.offered(this)) emptyArray() else arrayOf<View>(shizukuRow())),
             )
         }
+        if (full && Edition.huawei) pauseCard()
         section(L("Si algo no funciona", "If something doesn’t work"))
         card(
             *(if (!Edition.huawei || !full) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"), L("En Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "In App launch, set Hwalux Launcher to “Manage manually” with everything on"), null, { RecentsGesture.openLaunchManager(this) }))),

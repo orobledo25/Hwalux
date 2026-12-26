@@ -17,6 +17,7 @@ If you turn on the full-screen lock clock, it also shows them there, respecting 
 It is optional. If you have it and allow it, Hwalux uses it once to give itself the permission to hide status bar icons. It runs nothing else with it.
 ## Gestures and accessibility
 The accessibility service is optional and you turn it on yourself. It is used to draw the swipe-up gesture from the bar, to lock with a double tap, for the lock screen clock and for the music capsule. When you swipe, it takes an image of the app you are using to animate it; those of the last 4 apps are kept only in memory, for half an hour at most, and are never saved or sent. It also sees which screen is in front, to know when to act, and notices that the keyboard has come up, so that the image it animates does not include it. It doesn't read text or what you type.
+If you choose banking apps in Settings → Permissions, Hwalux turns that service off when they open and back on when you return to the home screen, using the same permission that hides status bar icons. In that phone setting it only removes and restores its own entry, never other apps’ services. The list of apps you choose stays on the phone.
 
 ## Installed apps
 The app sees which apps can be opened, because that is what it shows on the home screen, and notes how many times you open each one to suggest the ones you use most. That list and that count stay on the phone.

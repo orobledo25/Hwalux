@@ -168,6 +168,8 @@ class RecentsGesture : AccessibilityService() {
         if (cls.startsWith("android.inputmethodservice.")) { typing = true; return }
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
+        // Abierta sin pasar por su icono (las recientes, un aviso): el servicio se aparta igual, en cuanto se ve.
+        if (pkg != packageName && HomeActivity.current?.inFront != true && Pause.wants(this, pkg)) { Pause.rest(this); return }
         island?.front = pkg
         overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis(); seen = overLock
         overLock?.let { if (!showsLocked(it) && !getSystemService(android.os.PowerManager::class.java).isInteractive && getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockActivity.buried(this) }
