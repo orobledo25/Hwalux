@@ -17,6 +17,7 @@ Si enciendes el reloj a pantalla completa del bloqueo, también los enseña ahí
 Es opcional. Si lo tienes y lo autorizas, Hwalux lo usa una vez para darse el permiso de ocultar iconos de la barra de estado. No ejecuta nada más con él.
 ## Gestos y accesibilidad
 El servicio de accesibilidad es opcional y lo enciendes tú. Sirve para dibujar el gesto de subir desde la barra, bloquear con dos toques, el reloj del bloqueo y la cápsula de música. Al deslizar toma una imagen de la app que estás usando para animarla; las de las últimas 4 apps se conservan solo en memoria, media hora como mucho, y nunca se guardan ni se envían. También ve qué pantalla está delante, para saber cuándo actuar, y nota que ha salido el teclado, para no animar una imagen con él. No lee textos ni lo que escribes.
+Si eliges apps de bancos en Ajustes → Permisos, Hwalux apaga ese servicio al abrirlas y lo enciende al volver al escritorio, con el mismo permiso que oculta iconos de la barra. En esos ajustes del teléfono solo quita y repone lo suyo, nunca los servicios de otras apps. La lista de apps que eliges se queda en el teléfono.
 
 ## Aplicaciones instaladas
 La app ve qué aplicaciones se pueden abrir, porque es lo que muestra en el escritorio, y anota cuántas veces abres cada una para sugerirte las que más usas. Esa lista y ese recuento se quedan en el teléfono.

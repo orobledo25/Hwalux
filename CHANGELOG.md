@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.14
+
+**English**
+
+New
+- Banking apps. Some of them close or show a warning while any accessibility service is on. In Settings → Permissions you can now choose in which apps Hwalux turns its own service off: it goes off just before the app opens and comes back when you return to the home screen. Meanwhile there is no custom gesture, lock clock or music capsule. It is off until you choose an app.
+- The same switch is in the menu of a banking app's icon: "Pause Hwalux here".
+- To turn the service back on by itself, Hwalux needs the same permission that hides status bar icons. It is given once, with a computer or with Shizuku. Some banking apps also refuse to open while Shizuku is installed; Hwalux keeps the permission if you uninstall it afterwards.
+
+**Español**
+
+Novedades
+- Apps de bancos. Algunas se cierran o muestran un aviso si hay un servicio de accesibilidad encendido. En Ajustes → Permisos ahora puedes elegir en qué apps Hwalux apaga el suyo: se apaga justo antes de abrirlas y vuelve al regresar al escritorio. Mientras tanto no hay gesto propio, reloj del bloqueo ni cápsula de música. Viene apagado hasta que elijas una app.
+- El mismo interruptor está en el menú del icono de las apps de bancos: «Pausar Hwalux aquí».
+- Para volver a encender el servicio solo, Hwalux necesita el mismo permiso que oculta iconos de la barra de estado. Se da una vez, con una computadora o con Shizuku. Algunas apps de bancos tampoco se abren si Shizuku está instalado; Hwalux conserva el permiso si después lo desinstalas.
+
 ## 1.1.13
 
 **English**

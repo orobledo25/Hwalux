@@ -110,6 +110,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
 | See or turn on a permission | **Settings → Permissions** |
 | Hide status bar icons | **Settings → System bars**, with Shizuku (optional) or a computer |
+| Pause the service in banking apps | **Settings → Permissions**, with the same permission as the one above |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Notifications** |
 | Weather | **Settings → Weather**, with your approximate location or a city you choose |

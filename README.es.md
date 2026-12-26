@@ -110,6 +110,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
 | Ver o activar un permiso | **Ajustes → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Barras del sistema**, con Shizuku (opcional) o una computadora |
+| Pausar el servicio en apps de bancos | **Ajustes → Permisos**, con el mismo permiso que el de arriba |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Avisos** |
 | Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
