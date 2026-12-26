@@ -91,6 +91,7 @@ To go back, open Hwalux settings → **System** → *Back to the phone's launche
 | Create a folder | Drag one app onto another |
 | Add apps to a folder | Open it and tap the glass **+** at the end |
 | Make a folder larger | Drag one of its corners |
+| Get an app's widget | Hold its icon and drag the handle at the corner |
 | Make a widget larger | Press and hold it → **Size**, then drag a corner |
 | Stack widgets | Press and hold a widget → **Stack** |
 | Open the app drawer | Swipe on the home screen. Choose the direction in **Settings → Gestures** |
@@ -113,6 +114,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Pause the service in banking apps | **Settings → Permissions**, with the same permission as the one above |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Notifications** |
+| Notification panel (experimental) | **Settings → Notifications**. Swipe down from the left of the camera |
 | Weather | **Settings → Weather**, with your approximate location or a city you choose |
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
@@ -129,6 +131,7 @@ They are all optional, and you grant them yourself.
 | Notification access | Badges on the icons, notifications and music on the lock screen, and the music widget |
 | Approximate location | Weather and the map widget for your area. You can also pick a city by hand |
 | Calendar | Optional: shows your events in the calendar widget. They are only read on the phone and never leave it |
+| Modify system settings | Optional: only to change brightness from the experimental notification panel |
 | Photos | Optional: only for Huawei's Gallery widget, which looks for them from inside Hwalux. Hwalux does not look at them, save them or send them |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.

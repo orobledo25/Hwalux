@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.15 (beta)
+
+**English**
+
+New
+- Notification panel (experimental, off by default). In Settings → Notifications you can turn on Hwalux's own glass panel: swipe down from the left of the camera to see your notifications, unfold a group, use its buttons, reply, clear them all, and control music, brightness and volume. The right side still opens the phone's own controls, and the system panel is one tap away. It is still being tested: it may fail or not open every time. You can turn it off whenever you like.
+- Two light palettes: Stellar, royal blue with ice light, and Solar, a whitish gold. The palettes are now ordered by likeness, and names stay readable over very light colors.
+- Stretch an app icon into its widget: hold the icon and drag the handle at its corner.
+- A discreet link to support the project in Settings.
+
+**Español**
+
+Novedades
+- Panel de avisos (experimental, apagado de serie). En Ajustes → Avisos puedes encender el panel de cristal de Hwalux: desliza hacia abajo desde la izquierda de la cámara para ver tus avisos, desplegar un grupo, usar sus botones, responder, borrarlos todos y controlar la música, el brillo y el volumen. La derecha sigue abriendo los controles del teléfono, y el panel del sistema queda a un toque. Aún está en pruebas: puede fallar o no abrirse siempre. Lo puedes apagar cuando quieras.
+- Dos paletas de luz: Estelar, azul rey con luz de hielo, y Solar, un dorado blanquecino. Las paletas ahora van ordenadas por parecido, y los nombres se leen bien sobre colores muy claros.
+- Estira el icono de una app para sacar su widget: mantén pulsado el icono y arrastra el tirador de su esquina.
+- Un enlace discreto en Ajustes para apoyar el proyecto.
+
 ## 1.1.14
 
 **English**

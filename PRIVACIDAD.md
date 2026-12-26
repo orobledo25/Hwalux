@@ -12,6 +12,7 @@ Es opcional y solo aproximada. Se usa para el clima, para el widget de mapa y pa
 ## Notificaciones
 El acceso a notificaciones es opcional y sirve para los números sobre los iconos. La app cuenta cuántos avisos tiene cada aplicación; no guarda ni envía su contenido.
 Si enciendes el reloj a pantalla completa del bloqueo, también los enseña ahí, respetando lo que tu teléfono oculte en esa pantalla. Ese mismo acceso deja ver qué música suena: el título, el artista y la carátula se muestran en esa pantalla y no se guardan ni se envían.
+Si enciendes el panel de avisos (experimental), enseña el contenido de tus avisos con el teléfono desbloqueado. Se lee al abrirlo, queda solo en memoria y se olvida al cerrarlo. Si respondes desde ahí, el texto se entrega a la app del aviso, y a nadie más. Al abrirse toma una imagen de la pantalla para ponerla desenfocada detrás; no se guarda ni se envía. Para mover el brillo, Android pide el permiso de modificar ajustes del sistema, que Hwalux usa solo para eso.
 
 ## Shizuku
 Es opcional. Si lo tienes y lo autorizas, Hwalux lo usa una vez para darse el permiso de ocultar iconos de la barra de estado. No ejecuta nada más con él.

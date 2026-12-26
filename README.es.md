@@ -91,6 +91,7 @@ Para volver atrás, entra en los ajustes de Hwalux → **Sistema** y vuelve al l
 | Crear una carpeta | Arrastra una app sobre otra |
 | Añadir apps a una carpeta | Ábrela y toca el **+** de cristal del final |
 | Agrandar una carpeta | Arrastra una de sus esquinas |
+| Sacar el widget de una app | Mantén pulsado su icono y arrastra el tirador de la esquina |
 | Agrandar un widget | Mantenlo pulsado → **Tamaño** y arrastra una esquina |
 | Apilar widgets | Mantén pulsado un widget → **Apilar** |
 | Abrir el cajón de apps | Desliza en el escritorio. La dirección se elige en **Ajustes → Gestos** |
@@ -113,6 +114,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Pausar el servicio en apps de bancos | **Ajustes → Permisos**, con el mismo permiso que el de arriba |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Avisos** |
+| Panel de avisos (experimental) | **Ajustes → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
 | Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
 
 > **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
@@ -129,6 +131,7 @@ Todos son opcionales y los das tú.
 | Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, y el widget de música |
 | Ubicación aproximada | El clima y el widget de mapa de tu zona. También puedes elegir una ciudad a mano |
 | Calendario | Opcional: enseña tus eventos en el widget de calendario. Solo se leen en el teléfono y no salen de él |
+| Modificar ajustes del sistema | Opcional: solo para mover el brillo desde el panel de avisos experimental |
 | Fotos | Opcional: solo para el widget de Galería de Huawei, que las busca desde dentro de Hwalux. Hwalux no las mira, guarda ni envía |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.

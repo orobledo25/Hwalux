@@ -11,6 +11,7 @@ It is optional and only approximate. It is used for the weather, for the map wid
 # Notifications
 Notification access is optional and is used for the numbers on the icons. The app counts how many notifications each app has; it doesn't store or send their content.
 [bloqueo] If you turn on the full-screen lock clock, it also shows them there, respecting whatever your phone hides on that screen. The same access shows what music is playing: the title, artist and cover art are shown on that screen and are not stored or sent.
+If you turn on the notification panel (experimental), it shows what your notifications say while the phone is unlocked. They are read when it opens, stay only in memory and are forgotten when it closes. If you reply from it, the text goes to the app that sent the notification and to nobody else. When it opens it takes an image of the screen to show it blurred behind; it is neither saved nor sent. To change brightness, Android asks for the permission to modify system settings, which Hwalux uses only for that.
 
 [bloqueo] # Shizuku
 [bloqueo] It is optional. If you have it and allow it, Hwalux uses it once to give itself the permission to hide status bar icons. It runs nothing else with it.
