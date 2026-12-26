@@ -594,7 +594,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         }
         // Salen de donde está el botón y suben hasta el medio de la pantalla.
         val y = cy + (h * 0.5f - cy) * bare
-        c.save(); val z = 0.72f + 0.28f * bare; c.scale(z, z, w / 2f, y)
+        c.save(); val z = 0.36f + 0.64f * bare; c.scale(z, z, w / 2f, y)
         levels.draw(c, w, y + Levels.HIGH / 2f * d, soft, seen * ((out - 0.25f) / 0.6f).coerceIn(0f, 1f)); c.restore()
         c.restoreToCount(layer)
         c.restore()
@@ -644,14 +644,13 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
             MotionEvent.ACTION_MOVE -> {
                 speed?.addMovement(e)
                 val dx = e.x - downX; val dy = e.y - downY
-                if (levelling) { if (levels.move(dx)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); return true }
+                if (levelling) { if (levels.move(-dy)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); return true }
                 if (!sideways && !rolling && !leaving && !scrubbing && (abs(dx) > 10f * d || abs(dy) > 10f * d)) {
                     moving = true
                     val flat = abs(dx) > abs(dy)
                     if (levelled) {
-                        // De lado mueve la barra, sin saltar los primeros píxeles; hacia arriba, el gesto es del panel.
-                        if (flat) { levelling = true; uncover(); downX = e.x; return true }
-                        levelled = false; levels.release(false); bars(true)
+                        // Mueve la barra, sin saltar los primeros píxeles. Para recoger el panel se sube fuera de ellas.
+                        levelling = true; uncover(); downY = e.y; return true
                     }
                     scrubbing = part == MusicCard.BAR && flat
                     if (!scrubbing) music.press(part, false)

@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Brillo y volumen: dos barras de cristal en medio del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
+ * Brillo y volumen: dos barras de cristal, de pie en medio del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
  * hincha un poco y, al pasarse del final, se estira como una gota. En la muestra ([live] = false) no cambian nada del teléfono.
  */
 internal class Levels(private val ctx: Context, private val d: Float, private val dark: Boolean, private val live: Boolean, private val ask: () -> Unit, private val redraw: () -> Unit) {
@@ -127,19 +127,19 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     fun grab(x: Float, y: Float): Boolean {
         val b = if (light.box.contains(x, y)) light else if (sound.box.contains(x, y)) sound else return false
         if (b === light && live && !Settings.System.canWrite(ctx)) { blocked = true; return true }
-        b.slide.cancel(); b.back.cancel(); held = b; from = b.shown; end = false; at = x; moved = false; lastLight = -1; lastSound = -1
+        b.slide.cancel(); b.back.cancel(); held = b; from = b.shown; end = false; at = y; moved = false; lastLight = -1; lastSound = -1
         b.puff.start(b.swell, 1f, 0f, 0.26f, 0.7f, 0.004f)
         return true
     }
     /** Android pide su propio permiso para tocar el brillo: se abre su pantalla al soltar. */
     private var blocked = false
     /** Devuelve si toca dar un golpecito: al llegar a un extremo. */
-    fun move(dx: Float): Boolean {
+    fun move(up: Float): Boolean {
         val b = held ?: return false
         moved = true
-        val wide = b.box.width().coerceAtLeast(1f)
-        val to = from + dx / wide
-        val past = (if (to > 1f) to - 1f else if (to < 0f) to else 0f) * wide
+        val long = b.box.height().coerceAtLeast(1f)
+        val to = from + up / long
+        val past = (if (to > 1f) to - 1f else if (to < 0f) to else 0f) * long
         b.over = past / (1f + abs(past) / (26f * d)) * 0.5f
         b.value = to.coerceIn(0f, 1f); b.shown = b.value
         apply(b); redraw()
@@ -151,7 +151,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (blocked) { blocked = false; if (done) ask() }
         val b = held ?: return false
         held = null; b.touched = SystemClock.uptimeMillis()
-        val chose = b === light && live && done && !moved && at > b.box.right - 42f * d
+        val chose = b === light && live && done && !moved && at < b.box.top + 48f * d
         if (chose) { val to = !auto; auto = to; work.execute { choose(ctx, to) } }
         // El volumen va por pasos: al soltar, la barra se posa en el suyo.
         if (b === sound) b.set((b.value * steps).roundToInt() / steps.toFloat(), true)
@@ -163,7 +163,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     // ---------------- Dibujo ----------------
 
     fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float) {
-        val gap = 14f * d; val each = minOf(WIDE * d, (w - 32f * d - gap) / 2f); val side = (w - gap - 2 * each) / 2f
+        val gap = 18f * d; val each = WIDE * d; val side = (w - gap - 2 * each) / 2f
         light.box.set(side, bottom - HIGH * d, side + each, bottom)
         sound.box.set(side + each + gap, bottom - HIGH * d, w - side, bottom)
         if (alpha <= 0f) return
@@ -172,35 +172,44 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private fun bar(c: Canvas, b: Bar, soft: Shader, alpha: Float) {
         r.set(b.box); val k = b.swell
         r.inset(-4f * d * k, -5f * d * k)
-        // Estirada por un lado, se adelgaza un poco: es la misma gota.
-        if (b.over > 0f) r.right += b.over else r.left += b.over
-        r.inset(0f, abs(b.over) * 0.12f)
-        val round = r.height() / 2f
+        // Estirada por un extremo, se adelgaza un poco: es la misma gota.
+        if (b.over > 0f) r.top -= b.over else r.bottom -= b.over
+        r.inset(abs(b.over) * 0.12f, 0f)
+        val round = r.width() / 2f
         pane.draw(c, r, round, soft, alpha, 0f, 0f)
-        val x = r.left + r.width() * b.shown
+        val y = r.bottom - r.height() * b.shown
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
         fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.30f else 0.62f) + 0.10f * k) * 255 * alpha).toInt()
-        // El relleno acaba redondo, como la barra; casi vacío, asoma desde el borde.
-        if (b.shown > 0.002f) c.drawRoundRect(minOf(r.left, x - r.height()), r.top, x, r.bottom, round, round, fill)
-        if (b.dust.draw(c, r, x - r.left, alpha)) redraw()
+        // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
+        if (b.shown > 0.002f) c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, fill)
+        // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
+        c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
+        if (b.dust.draw(c, lying, r.bottom - y, alpha)) redraw()
+        c.restore()
         // La raya del frente: por ahí se ve hasta dónde llega, y crece bajo el dedo.
-        val tall = (8f + 4f * k) * d; val mid = (x - 7f * d).coerceAtLeast(r.left + 9f * d)
+        val wide = (9f + 4f * k) * d; val mid = y + 9f * d
         fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha).toInt()
-        if (b.shown > 0.12f) c.drawRoundRect(mid - 1.5f * d, r.centerY() - tall, mid + 1.5f * d, r.centerY() + tall, 1.5f * d, 1.5f * d, fill)
-        puffy(c, round, k, alpha)
+        if (b.shown > 0.34f) c.drawRoundRect(r.centerX() - wide, mid - 1.5f * d, r.centerX() + wide, mid + 1.5f * d, 1.5f * d, 1.5f * d, fill)
+        puffy(c, k, alpha)
         c.restore()
         ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha).toInt()
-        if (b === light) letter(c, r.right - 20f * d, r.centerY(), alpha)
-        if (b === light) sun(c, r.left + 22f * d, r.centerY(), b.shown) else speaker(c, r.left + 22f * d, r.centerY(), b.shown)
+        val x = r.centerX(); val low = r.bottom - 30f * d
+        c.save(); c.scale(1.25f, 1.25f, x, low)
+        if (b === light) sun(c, x, low, b.shown) else speaker(c, x - 0.6f * d, low, b.shown)
+        c.restore()
+        if (b === light) letter(c, x, r.top + 26f * d, alpha)
     }
-    /** El volumen: luz arriba, sombra abajo y un brillo alargado, como un globo de cristal. Medidas de 0 a 1 que estira el lienzo: no se crea nada por cuadro. */
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x66FFFFFF, 0x14FFFFFF, 0x00000000, 0x38000820), floatArrayOf(0f, 0.32f, 0.58f, 1f), Shader.TileMode.CLAMP) }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP) }
-    private fun puffy(c: Canvas, round: Float, k: Float, alpha: Float) {
-        body.alpha = (255 * alpha * (0.85f + 0.15f * k)).toInt(); shine.alpha = (255 * alpha * (0.8f + 0.2f * k)).toInt()
-        c.save(); c.translate(r.left, r.top); c.scale(r.width(), r.height()); c.drawRect(0f, 0f, 1f, 1f, body); c.restore()
-        val wide = r.width() - 1.3f * round; val high = r.height() * 0.30f
-        c.save(); c.translate(r.centerX() - wide / 2f, r.top + 2.6f * d); c.scale(high, high); c.drawRoundRect(0f, 0f, wide / high, 1f, 0.5f, 0.5f, shine); c.restore()
+    private val lying = RectF()
+    /** El volumen: luz por la izquierda, sombra por la derecha y un brillo en lo alto, como un globo de cristal. Medidas de 0 a 1 que estira el lienzo: no se crea nada por cuadro. */
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(0x5CFFFFFF, 0x18FFFFFF, 0x00000000, 0x30000820), floatArrayOf(0f, 0.30f, 0.60f, 1f), Shader.TileMode.CLAMP) }
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x00000000, 0x00000000, 0x2C000820), floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP) }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, 0x80FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP) }
+    private fun puffy(c: Canvas, k: Float, alpha: Float) {
+        val a = (255 * alpha * (0.85f + 0.15f * k)).toInt(); body.alpha = a; base.alpha = a; shine.alpha = a
+        c.save(); c.translate(r.left, r.top); c.scale(r.width(), r.height()); c.drawRect(0f, 0f, 1f, 1f, body); c.drawRect(0f, 0f, 1f, 1f, base); c.restore()
+        // Redondo por arriba, como la barra, y se apaga antes de acabar: sin borde.
+        val wide = r.width() - 8f * d; val high = wide * 0.62f
+        c.save(); c.translate(r.left + 4f * d, r.top + 3.5f * d); c.scale(high, high); val p = wide / high; c.drawRoundRect(0f, 0f, p, p * 1.4f, p / 2f, p / 2f, shine); c.restore()
     }
     /** La «A» del brillo automático: llena si está activo. */
     private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
@@ -235,9 +244,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
 
     companion object {
         /** Alto de las barras, en dp. */
-        const val HIGH = 40f
-        /** Ancho máximo de cada una, en dp. */
-        private const val WIDE = 142f
+        const val HIGH = 176f
+        /** Ancho de cada una, en dp. */
+        private const val WIDE = 64f
         private const val PAUSED = "bright_auto_paused"
         private fun prefs(c: Context) = c.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
         private fun mode(c: Context, auto: Boolean) { try { Settings.System.putInt(c.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 1 else 0) } catch (_: Throwable) { } }
