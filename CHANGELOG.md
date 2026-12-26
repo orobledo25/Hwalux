@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.16 (beta)
+
+**English**
+
+New
+- Notification panel (still experimental, off by default): brightness and volume are now upright glass bars in the middle of the screen, made of the same glass as your folders and dock. While you drag one, the other steps aside and you see the real screen behind it.
+- The A on the brightness bar switches automatic brightness on or off.
+- "Clear all" now swirls like a tilted galaxy and spreads out as it fades, instead of ending in a straight column.
+
+Fixes
+- The brightness bar now changes the brightness while automatic brightness is on.
+- During a call the panel leaves the status bar free, so the system's call capsule can be tapped.
+- The music capsule only counts the icons the status bar really shows before it shrinks around the camera.
+
+**Español**
+
+Novedades
+- Panel de avisos (sigue siendo experimental y viene apagado): el brillo y el volumen ahora son barras verticales de cristal en el centro de la pantalla, con el mismo cristal que tus carpetas y el dock. Mientras arrastras una, la otra se aparta y ves la pantalla real detrás.
+- La «A» de la barra de brillo enciende o apaga el brillo automático.
+- «Borrar todo» ahora gira como una galaxia ladeada y se abre al apagarse, en vez de acabar en una columna recta.
+
+Correcciones
+- La barra de brillo ya cambia el brillo aunque esté puesto el automático.
+- Durante una llamada, el panel deja libre la barra de estado para que puedas tocar la cápsula de llamada del sistema.
+- La cápsula de música solo cuenta los iconos que la barra de estado muestra de verdad antes de encogerse alrededor de la cámara.
+
 ## 1.1.15 (beta)
 
 **English**
