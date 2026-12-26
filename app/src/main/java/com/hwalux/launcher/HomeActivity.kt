@@ -1848,6 +1848,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         createWidgetView(w)
         home.refresh()
         if (w.page != home.currentPageIndex) home.goToPage(w.page)
+        // Con la página llena, el icono del que salió no cabe a su lado: se dice dónde queda.
+        if (b != null) (m.items.firstOrNull { it is AppItem && it.app.key == b.key } as? AppItem)?.let {
+            if (it.page != w.page) toast(L("${it.app.label} pasó a la página ${it.page + 1}", "${it.app.label} moved to page ${it.page + 1}"))
+        }
     }
 
     /** Lo que mide cada widget de la app: a esos tamaños se puede estirar su icono. */

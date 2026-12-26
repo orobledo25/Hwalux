@@ -1761,7 +1761,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 v.scaleX *= s; v.scaleY *= s
             }
             v.pivotX = 0f; v.pivotY = 0f
-            v.alpha = if (w === drag) 0.9f else if (id == launchWidget && !yielding) 0f else 1f // su contenido va en la ventana
+            v.alpha = if (w === drag) 0.9f else if (id == launchWidget && !yielding) 0f else if (id == bornId) bornAlpha() else 1f // su contenido va en la ventana
             v.rotationX = 0f; v.rotationY = 0f; v.rotation = 0f
             (v as? SafeWidgetView)?.shine = 0f
             ((v as? SafeWidgetView)?.live as? ClockView)?.look(dark, weather)
@@ -2133,7 +2133,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         for (i in 0..3) {
             val mine = held && (i == pullEdge || bud && i == ey)
             val om = 6.2832f / if (mine) 0.10f else 0.40f
-            val z = if (mine) 1f else if (pullLanding) 0.55f else 0.42f
+            val z = if (mine) 1f else if (bud) 0.78f else if (pullLanding) 0.55f else 0.42f
             for (s in 0 until steps) {
                 pullV[i] += (om * om * (pullGoal[i] - pullAt[i]) - 2f * z * om * pullV[i]) * dt
                 pullAt[i] += pullV[i] * dt
@@ -3717,6 +3717,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun drawGrid(c: Canvas, m: HomeModel, rects: IdentityHashMap<HomeItem, RectF>) {
         val ir = RectF()
+        ghost?.let { g ->
+            bmpPaint.alpha = (255 * (1f - ((SystemClock.uptimeMillis() - bornAt) / 200f).coerceIn(0f, 1f))).toInt()
+            c.drawBitmap(g, null, ghostBox, bmpPaint); bmpPaint.alpha = 255
+        }
         for (item in m.items) {
             if (onlyPage != ALL && item.page != onlyPage) continue
             ir.set(rects[item]!!); ir.offset(-scrollX0, 0f)
@@ -4950,7 +4954,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val w = m.sprout(app, id, provider, col, row, sx, sy) ?: return null
         anim[w] = from
         val half = iconPx / 2f
-        if (app.page == w.page) anim[app] = RectF(from.centerX() - half, from.centerY() - half, from.centerX() + half, from.centerY() + half) else anim.remove(app)
+        if (app.page == w.page) anim[app] = RectF(from.centerX() - half, from.centerY() - half, from.centerX() + half, from.centerY() + half) else {
+            anim.remove(app)
+            // Se va a otra página: aquí se desvanece mientras aparece el widget.
+            ghost = app.app.icon; ghostBox.set(budBox)
+        }
+        bornId = id; bornAt = SystemClock.uptimeMillis()
         landPull(w); pulse(0.7f)
         performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         sceneRev++; invalidate()
@@ -4970,6 +4979,17 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         c.drawText(text, 0, text.length, r.centerX(), budBox.bottom + 18f * d, labelPaint)
     }
     private val budBox = RectF()
+
+    /** El widget recién salido entra fundiéndose, y el icono que se fue a otra página se desvanece donde estaba. */
+    private var bornId = -1
+    private var bornAt = 0L
+    private var ghost: android.graphics.Bitmap? = null
+    private val ghostBox = RectF()
+    private fun bornAlpha(): Float {
+        val a = ((SystemClock.uptimeMillis() - bornAt) / 240f).coerceIn(0f, 1f)
+        if (a >= 1f) { bornId = -1; ghost = null } else { settling = true; invalidate() }
+        return a
+    }
 
     private fun handleResizeTouch(e: MotionEvent) {
         val w = resizing ?: return
