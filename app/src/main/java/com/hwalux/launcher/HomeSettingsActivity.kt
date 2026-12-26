@@ -606,7 +606,6 @@ class HomeSettingsActivity : Activity() {
         )
 
         }
-        if (page == "gestos" && Edition.hasGesture(this) && Edition.huawei) pauseCard()
         if (page == "gestos") {
         section(L("En el escritorio", "On the home screen"))
         card(
@@ -883,8 +882,11 @@ class HomeSettingsActivity : Activity() {
         card(about, *shown.map { (pkg, name) -> ui.row(name, null, ui.switchView(pkg in on) { v -> Pause.set(this, pkg, v) }) }.toTypedArray(),
             ui.row(L("Elegir otra app", "Choose another app"), null, ui.chevron(), {
                 val rest = all.filter { it !in shown }
-                GlassChoice.show(this, ui.dark, L("Elegir otra app", "Choose another app"), rest.map { it.second }, emptySet()) { i -> Pause.set(this, rest[i].first, true); goPage("gestos") }
-            }))
+                GlassChoice.show(this, ui.dark, L("Elegir otra app", "Choose another app"), rest.map { it.second }, emptySet()) { i -> Pause.set(this, rest[i].first, true); goPage("permisos") }
+            }),
+            // Hay apps que no abren con Shizuku en el teléfono, aunque esté apagado: la pausa no puede hacer nada ahí.
+            *(if (!Shizu.installed(this)) emptyArray() else arrayOf<View>(ui.row(L("¿Alguna sigue sin abrir?", "Does one still not open?"), L("Puede ser por Shizuku: hay apps que no lo aceptan en el teléfono, ni apagado. Hwalux conserva sus permisos si lo desinstalas",
+                "It may be Shizuku: some apps don’t accept it on the phone, even when it is off. Hwalux keeps its permissions if you uninstall it"), null))))
     }
 
     // ---------------- Copia de seguridad ----------------
@@ -1084,6 +1086,7 @@ class HomeSettingsActivity : Activity() {
                 *(if (!Shizu.offered(this)) emptyArray() else arrayOf<View>(shizukuRow())),
             )
         }
+        if (full && Edition.huawei) pauseCard()
         section(L("Si algo no funciona", "If something doesn’t work"))
         card(
             *(if (!Edition.huawei || !full) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"), L("En Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "In App launch, set Hwalux Launcher to “Manage manually” with everything on"), null, { RecentsGesture.openLaunchManager(this) }))),
