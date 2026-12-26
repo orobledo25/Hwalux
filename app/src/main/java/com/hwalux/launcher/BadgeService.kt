@@ -18,7 +18,7 @@ import android.service.notification.StatusBarNotification
 class BadgeService : NotificationListenerService() {
 
     override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this) }
-    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); Badges.update(HashMap()) }
+    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
     /** Los avisos que cuentan, según la última lectura. */
@@ -48,11 +48,12 @@ class BadgeService : NotificationListenerService() {
         // Una llamada entrante no debe quedar escondida detrás del reloj del bloqueo.
         val n = sbn?.notification
         if (n != null && n.category == Notification.CATEGORY_CALL && n.fullScreenIntent != null) LockActivity.calling(sbn.key, n.fullScreenIntent)
+        if (sbn != null) BarIcons.live(sbn.key, BarIcons.isLive(sbn))
         changed(sbn, false)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) {
-            LockActivity.silent(sbn.key)
+            LockActivity.silent(sbn.key); BarIcons.live(sbn.key, false)
             val n = sbn.notification
             if (n != null && (LockNotices.isOngoingCall(n) || n.category == Notification.CATEGORY_ALARM)) LockActivity.over(this, sbn.packageName)
         }
@@ -69,13 +70,18 @@ class BadgeService : NotificationListenerService() {
         super.onNotificationRemoved(sbn, ranks, reason)
     }
 
+    /** El teléfono puede esconder de la barra los iconos de los avisos silenciosos: entonces no ocupan sitio. */
+    private fun quiet() = try { getSystemService(android.app.NotificationManager::class.java).shouldHideSilentStatusBarIcons() } catch (_: Throwable) { false }
+    override fun onSilentStatusBarIconsVisibilityChanged(hide: Boolean) { recount() }
+
     private fun read() {
         // Una lectura a la vez: lo que cambie mientras tanto se vuelve a leer después.
         if (reading) { if (!waiting) { waiting = true; main.postDelayed(later, 120L) }; return }
         reading = true
         LockNotices.refresh { list ->
             val counts = HashMap<String, Int>(); val keys = HashSet<String>(); val live = HashMap<String, Unread.One>()
-            val bar = list?.let { BarIcons.read(it, try { currentRanking } catch (_: Throwable) { null }) }
+            val bar = list?.let { BarIcons.read(it, try { currentRanking } catch (_: Throwable) { null }, quiet()) }
+            val going = list?.filter { BarIcons.isLive(it) }?.map { it.key }
             for (sbn in list.orEmpty()) {
                 val n = sbn.notification ?: continue
                 if (sbn.isOngoing) continue
@@ -85,7 +91,7 @@ class BadgeService : NotificationListenerService() {
                 counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + add
                 live[sbn.key] = Unread.One(sbn.packageName, add, Unread.isMessage(n))
             }
-            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(if (Unread.on(this)) Unread.join(counts, live) else counts); bar?.let { BarIcons.update(it) } } }
+            main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(if (Unread.on(this)) Unread.join(counts, live) else counts); bar?.let { BarIcons.update(it) }; going?.let { BarIcons.live(it) } } }
         }
     }
 }
@@ -108,13 +114,31 @@ object BarIcons {
         if (x.category == Notification.CATEGORY_TRANSPORT || x.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) return false
         return !n.isOngoing || !(n.packageName == "android" || SYSTEM.any { n.packageName.startsWith(it) })
     }
+    /**
+     * Llamadas y avisos «en vivo»: el teléfono los enseña como una píldora en la barra de estado, que se puede tocar. Mientras haya uno,
+     * el panel de Hwalux deja libre la barra ([liveListener]).
+     */
+    private val going = HashSet<String>()
+    val live: Boolean get() = going.isNotEmpty()
+    var liveListener: Runnable? = null
+    fun isLive(n: StatusBarNotification): Boolean {
+        val x = n.notification ?: return false
+        return LockNotices.isOngoingCall(x) || n.isOngoing && (x.category == Notification.CATEGORY_CALL || x.flags and PROMOTED != 0)
+    }
+    /** Notification.FLAG_PROMOTED_ONGOING, de Android 16. */
+    private const val PROMOTED = 0x00040000
+    fun live(key: String, on: Boolean) { val was = live; if (on) going.add(key) else going.remove(key); if (was != live) liveListener?.run() }
+    fun live(all: List<String>) { val was = live; going.clear(); going.addAll(all); if (was != live) liveListener?.run() }
+
     private val SYSTEM = arrayOf("com.android.", "com.huawei.", "com.hihonor.")
 
-    fun read(all: Array<StatusBarNotification>, ranks: NotificationListenerService.RankingMap?): Pair<Int, Set<String>> {
+    fun read(all: Array<StatusBarNotification>, ranks: NotificationListenerService.RankingMap?, quiet: Boolean): Pair<Int, Set<String>> {
         val rank = NotificationListenerService.Ranking(); val groups = HashSet<String>(); val keys = HashSet<String>()
         for (n in all) {
             if (!shows(n)) continue
-            if (ranks != null && ranks.getRanking(n.key, rank) && (rank.importance <= android.app.NotificationManager.IMPORTANCE_MIN || rank.isSuspended)) continue
+            if (ranks != null && ranks.getRanking(n.key, rank) && (rank.importance <= (if (quiet) android.app.NotificationManager.IMPORTANCE_LOW else android.app.NotificationManager.IMPORTANCE_MIN) || rank.isSuspended ||
+                // «No molestar» puede quitar los iconos de la barra sin quitar los avisos.
+                rank.suppressedVisualEffects and android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR != 0)) continue
             keys.add(n.key); groups.add(n.groupKey)
         }
         return groups.size to keys

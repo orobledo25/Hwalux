@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +26,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Brillo y volumen: dos barras de cristal al pie del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
+ * Brillo y volumen: dos barras de cristal, de pie en medio del panel. Se arrastra desde cualquier punto, sin saltar hasta el dedo; la que se toca se
  * hincha un poco y, al pasarse del final, se estira como una gota. En la muestra ([live] = false) no cambian nada del teléfono.
  */
 internal class Levels(private val ctx: Context, private val d: Float, private val dark: Boolean, private val live: Boolean, private val ask: () -> Unit, private val redraw: () -> Unit) {
@@ -53,21 +54,39 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private val steps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     private val main = Handler(Looper.getMainLooper())
 
-    private val pane = CardGlass(d, dark)
+    /** El mismo cristal que las carpetas y el dock, con los ajustes de la persona: liso, con el borde que coge la luz. */
+    private val mine = HomeSettings.load(ctx)
+    private val glass = GlassMaterial(GlassMaterial.ONE).also { it.dark = dark; it.tint = mine.tintPct / 100f * 0.6f; it.refractPx = (mine.refractDp + 6f) * d; it.bezelPx = 16f * d; it.chroma = 0.05f; it.shadow = 0.7f; it.glowRadius = 46f * d }
+    private val pane = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Lo de detrás casi nítido, y cuánto se ha destapado la pantalla. */
+    private var sharp: Shader? = null
+    private var bared = 0f
+    private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float, k: Float, at: Float) {
+        // La luz bajo el dedo, como al tocar el escritorio.
+        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = 0.75f * k.coerceIn(0f, 1f)
+        glass.clear(); glass.add(r, round)
+        pane.shader = glass.paintShader(back, 0f, 0f); pane.alpha = (255 * alpha).toInt(); val m = CardGlass.ROOM * d
+        c.drawRect(r.left - m, r.top - m, r.right + m, r.bottom + m, pane)
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 1.8f * d }
     private val clip = Path(); private val horn = Path(); private val r = RectF(); private val arc = RectF()
 
     // ---------------- Valores del teléfono ----------------
 
-    private val watch = object : ContentObserver(main) { override fun onChange(self: Boolean) { read(light) } }
+    private val watch = object : ContentObserver(main) { override fun onChange(self: Boolean) { val a = autoOn(); if (a != auto) { auto = a; redraw() }; read(light) } }
     private val keys = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { read(sound) } }
     private var on = false
+    /** El brillo automático. EMUI no atiende el valor que se escribe mientras está activo. */
+    private var auto = false
+    private fun autoOn() = live && Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
     fun start() {
+        auto = autoOn()
         light.set(if (live) bright() else 0.62f, false); sound.set(if (live) loud() else 0.4f, false)
         if (!live || on) return
         on = true
         ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, watch)
+        ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, watch)
         ctx.registerReceiver(keys, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), Context.RECEIVER_NOT_EXPORTED)
     }
     /** Van a salir: lo que cambió mientras estaban guardadas no cuenta como subida. */
@@ -99,6 +118,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (b === light) {
             val v = (LEAST + lamp(b.value) * (255f - LEAST)).roundToInt(); if (v == lastLight) return
             lastLight = v
+            if (auto) { auto = false; work.execute { pause(ctx) } }
             if (want.getAndSet(v) < 0) work.execute { val x = want.getAndSet(-1); if (x >= 0) try { Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, x) } catch (_: Throwable) { } }
         } else {
             val v = (b.value * steps).roundToInt(); if (v == lastSound) return
@@ -112,68 +132,111 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private var held: Bar? = null
     private var from = 0f
     private var end = false
+    /** Dónde cayó el dedo y si llegó a arrastrar: un toque en la «A» no mueve el brillo. */
+    private var at = 0f; private var moved = false
     val holding: Boolean get() = held != null
     /** El dedo cae en una barra: se hincha ya, aunque aún no se sepa si va a arrastrar. */
     fun grab(x: Float, y: Float): Boolean {
         val b = if (light.box.contains(x, y)) light else if (sound.box.contains(x, y)) sound else return false
         if (b === light && live && !Settings.System.canWrite(ctx)) { blocked = true; return true }
-        b.slide.cancel(); b.back.cancel(); held = b; from = b.shown; end = false; lastLight = -1; lastSound = -1
+        b.slide.cancel(); b.back.cancel(); held = b; chosen = b; from = b.shown; end = false; at = y; moved = false; lastLight = -1; lastSound = -1
         b.puff.start(b.swell, 1f, 0f, 0.26f, 0.7f, 0.004f)
         return true
     }
     /** Android pide su propio permiso para tocar el brillo: se abre su pantalla al soltar. */
     private var blocked = false
     /** Devuelve si toca dar un golpecito: al llegar a un extremo. */
-    fun move(dx: Float): Boolean {
+    fun move(up: Float): Boolean {
         val b = held ?: return false
-        val wide = b.box.width().coerceAtLeast(1f)
-        val to = from + dx / wide
-        val past = (if (to > 1f) to - 1f else if (to < 0f) to else 0f) * wide
+        moved = true
+        val long = b.box.height().coerceAtLeast(1f)
+        val to = from + up / long
+        val past = (if (to > 1f) to - 1f else if (to < 0f) to else 0f) * long
         b.over = past / (1f + abs(past) / (26f * d)) * 0.5f
         b.value = to.coerceIn(0f, 1f); b.shown = b.value
         apply(b); redraw()
-        val at = b.value == 0f || b.value == 1f
-        return (at && !end).also { end = at }
+        val edge = b.value == 0f || b.value == 1f
+        return (edge && !end).also { end = edge }
     }
-    fun release(done: Boolean) {
+    /** Devuelve si se cambió el brillo automático. */
+    fun release(done: Boolean): Boolean {
         if (blocked) { blocked = false; if (done) ask() }
-        val b = held ?: return
+        val b = held ?: return false
         held = null; b.touched = SystemClock.uptimeMillis()
+        val chose = b === light && live && done && !moved && at < b.box.top + 48f * d
+        if (chose) { val to = !auto; auto = to; work.execute { choose(ctx, to) } }
         // El volumen va por pasos: al soltar, la barra se posa en el suyo.
         if (b === sound) b.set((b.value * steps).roundToInt() / steps.toFloat(), true)
         b.puff.start(b.swell, 0f, 0f, 0.34f, 0.62f, 0.004f)
         if (b.over != 0f) b.back.start(b.over, 0f, 0f, 0.34f, 0.5f, 0.2f)
+        return chose
     }
 
     // ---------------- Dibujo ----------------
 
-    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float) {
-        val side = 16f * d; val gap = 10f * d; val each = (w - 2 * side - gap) / 2f
-        light.box.set(side, bottom - HIGH * d, side + each, bottom)
-        sound.box.set(side + each + gap, bottom - HIGH * d, w - side, bottom)
-        if (alpha <= 0f) return
-        bar(c, light, soft, alpha); bar(c, sound, soft, alpha)
+    /** La última que se tocó: al moverla se queda sola. */
+    private var chosen = light
+    /** [solo], de 0 a 1: la elegida va al centro y se ensancha; la otra se aparta y desaparece. */
+    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float, near: Shader?) {
+        val s = solo.coerceIn(0f, 1f); sharp = if (s > 0f) near else null; bared = s; val other = if (chosen === light) sound else light
+        val apart = (WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
+        seat(chosen, w / 2f + apart * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
+        val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = w / 2f - apart * (1f + 0.5f * s)
+        seat(other, far, WIDE * d * (0.8f + 0.2f * left), bottom)
+        if (alpha > 0f) { if (left > 0f) bar(c, other, soft, alpha * left); bar(c, chosen, soft, alpha) }
+        // Escondida no se puede tocar.
+        if (left < 1f) other.box.setEmpty()
     }
+    private fun seat(b: Bar, x: Float, wide: Float, bottom: Float) = b.box.set(x - wide / 2f, bottom - HIGH * d, x + wide / 2f, bottom)
     private fun bar(c: Canvas, b: Bar, soft: Shader, alpha: Float) {
         r.set(b.box); val k = b.swell
-        r.inset(-2.5f * d * k, -3f * d * k)
-        // Estirada por un lado, se adelgaza un poco: es la misma gota.
-        if (b.over > 0f) r.right += b.over else r.left += b.over
-        r.inset(0f, abs(b.over) * 0.12f)
-        val round = r.height() / 2f
-        pane.draw(c, r, round, soft, alpha, 0f, 0f)
-        val x = r.left + r.width() * b.shown
+        r.inset(-4f * d * k, -5f * d * k)
+        // Estirada por un extremo, se adelgaza un poco: es la misma gota.
+        if (b.over > 0f) r.top -= b.over else r.bottom -= b.over
+        r.inset(abs(b.over) * 0.12f, 0f)
+        val round = r.width() / 2f
+        val y = r.bottom - r.height() * b.shown
+        val s = sharp
+        if (s == null || bared < 0.999f) crystal(c, round, soft, alpha, k, y)
+        if (s != null) crystal(c, round, s, alpha * bared, k, y)
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
-        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.30f else 0.62f) + 0.10f * k) * 255 * alpha).toInt()
-        c.drawRect(r.left, r.top, x, r.bottom, fill)
-        if (b.dust.draw(c, r, x - r.left, alpha)) redraw()
+        // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.10f else 0.06f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.22f else 0.38f) + 0.08f * k) * 255 * alpha).toInt()
+        // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
+        if (b.shown > 0.002f) {
+            val foot = maxOf(r.bottom, y + r.width())
+            c.drawRoundRect(r.left, y, r.right, foot, round, round, fill)
+            // Y su borde coge la luz como el del cristal.
+            brim.alpha = ((if (dark) 90 else 120) * alpha).toInt(); c.drawRoundRect(r.left + 0.25f * d, y + 0.25f * d, r.right - 0.25f * d, foot, round, round, brim)
+        }
+        // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
+        c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
+        if (b.dust.draw(c, lying, r.bottom - y, alpha)) redraw()
+        c.restore()
         // La raya del frente: por ahí se ve hasta dónde llega, y crece bajo el dedo.
-        val tall = (8f + 4f * k) * d; val mid = (x - 7f * d).coerceAtLeast(r.left + 9f * d)
-        fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha).toInt()
-        if (b.shown > 0.12f) c.drawRoundRect(mid - 1.5f * d, r.centerY() - tall, mid + 1.5f * d, r.centerY() + tall, 1.5f * d, 1.5f * d, fill)
+        val wide = (9f + 4f * k) * d; val mid = y + 9f * d
+        // Junto a la «A» se esconde: una encima de otra no se entienden.
+        val near = if (b === light) ((abs(mid - (r.top + 26f * d)) / d - 13f) / 8f).coerceIn(0f, 1f) else 1f
+        fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha * near).toInt()
+        if (b.shown > 0.34f) c.drawRoundRect(r.centerX() - wide, mid - 1.5f * d, r.centerX() + wide, mid + 1.5f * d, 1.5f * d, 1.5f * d, fill)
         c.restore()
         ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha).toInt()
-        if (b === light) sun(c, r.left + 25f * d, r.centerY(), b.shown) else speaker(c, r.left + 24f * d, r.centerY(), b.shown)
+        val x = r.centerX(); val low = r.bottom - 30f * d
+        c.save(); c.scale(1.25f, 1.25f, x, low)
+        if (b === light) sun(c, x, low, b.shown) else speaker(c, x - 0.6f * d, low, b.shown)
+        c.restore()
+        if (b === light) letter(c, x, r.top + 26f * d, alpha)
+    }
+    private val lying = RectF()
+    private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.5f * d; color = Color.WHITE }
+    /** La «A» del brillo automático: llena si está activo. */
+    private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
+    private fun letter(c: Canvas, x: Float, y: Float, alpha: Float) {
+        val tone = if (dark) Color.WHITE else 0xFF141A2E.toInt()
+        if (auto) { fill.color = tone; fill.alpha = (225 * alpha).toInt(); c.drawCircle(x, y, 9f * d, fill) }
+        auto1.color = if (!auto) tone else if (dark) 0xFF1B2350.toInt() else Color.WHITE; auto1.alpha = ((if (auto) 255 else 150) * alpha).toInt()
+        c.drawText("A", x, y + 4.1f * d, auto1)
     }
     private fun sun(c: Canvas, x: Float, y: Float, v: Float) {
         ink.style = Paint.Style.FILL; c.drawCircle(x, y, (3.4f + 0.9f * v) * d, ink)
@@ -200,7 +263,19 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
 
     companion object {
         /** Alto de las barras, en dp. */
-        const val HIGH = 46f
+        const val HIGH = 176f
+        /** Ancho de cada una, en dp. */
+        private const val WIDE = 64f
+        /** Y de la que se está moviendo, sola en el centro. */
+        private const val ALONE = 84f
+        private const val PAUSED = "bright_auto_paused"
+        private fun prefs(c: Context) = c.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
+        private fun mode(c: Context, auto: Boolean) { try { Settings.System.putInt(c.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, if (auto) 1 else 0) } catch (_: Throwable) { } }
+        /** Se movió la barra con el automático activo: se pausa, y vuelve solo al apagar la pantalla. */
+        private fun pause(c: Context) { prefs(c).edit().putBoolean(PAUSED, true).apply(); mode(c, false) }
+        /** La persona tocó la «A»: es su decisión y ya no se cambia sola. */
+        private fun choose(c: Context, auto: Boolean) { prefs(c).edit().remove(PAUSED).apply(); mode(c, auto) }
+        fun giveBack(c: Context) { if (prefs(c).getBoolean(PAUSED, false)) work.execute { choose(c, true) } }
         private const val LEAST = 2f
         private val work = Executors.newSingleThreadExecutor()
     }
