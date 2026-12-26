@@ -208,7 +208,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
             val foot = maxOf(r.bottom, y + r.width())
             c.drawRoundRect(r.left, y, r.right, foot, round, round, fill)
             // Y su borde coge la luz como el del cristal.
-            brim.alpha = ((if (dark) 120 else 190) * alpha).toInt(); c.drawRoundRect(r.left + 0.5f * d, y + 0.5f * d, r.right - 0.5f * d, foot, round, round, brim)
+            brim.alpha = ((if (dark) 90 else 120) * alpha).toInt(); c.drawRoundRect(r.left + 0.25f * d, y + 0.25f * d, r.right - 0.25f * d, foot, round, round, brim)
         }
         // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
         c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
@@ -229,7 +229,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (b === light) letter(c, x, r.top + 26f * d, alpha)
     }
     private val lying = RectF()
-    private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d; color = Color.WHITE }
+    private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.5f * d; color = Color.WHITE }
     /** La «A» del brillo automático: llena si está activo. */
     private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
     private fun letter(c: Canvas, x: Float, y: Float, alpha: Float) {
