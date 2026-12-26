@@ -55,7 +55,17 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private val steps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     private val main = Handler(Looper.getMainLooper())
 
-    private val pane = CardGlass(d, dark)
+    /** Más transparente que las tarjetas: aquí no hay texto que leer encima. Sin colores en el borde. */
+    private val glass = GlassMaterial(GlassMaterial.ONE).apply { tint = if (dark) 0.05f else 0.09f; dim = if (dark) 0.20f else 0f; refractPx = 36f * d; bezelPx = 24f * d; chroma = 0.02f; shadow = 0.55f }
+    private val pane = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Lo de detrás casi nítido, y cuánto se ha destapado la pantalla. */
+    private var sharp: Shader? = null
+    private var bared = 0f
+    private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float) {
+        glass.clear(); glass.add(r, round)
+        pane.shader = glass.paintShader(back, 0f, 0f); pane.alpha = (255 * alpha).toInt(); val m = CardGlass.ROOM * d
+        c.drawRect(r.left - m, r.top - m, r.right + m, r.bottom + m, pane)
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 1.8f * d }
     private val clip = Path(); private val horn = Path(); private val r = RectF(); private val arc = RectF()
@@ -165,8 +175,8 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     /** La última que se tocó: al moverla se queda sola. */
     private var chosen = light
     /** [solo], de 0 a 1: la elegida va al centro y se ensancha; la otra se aparta y desaparece. */
-    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float) {
-        val s = solo.coerceIn(0f, 1f); val other = if (chosen === light) sound else light
+    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float, near: Shader?) {
+        val s = solo.coerceIn(0f, 1f); sharp = if (s > 0f) near else null; bared = s; val other = if (chosen === light) sound else light
         val apart = (WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
         seat(chosen, w / 2f + apart * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
         val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = w / 2f - apart * (1f + 0.5f * s)
@@ -183,10 +193,14 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (b.over > 0f) r.top -= b.over else r.bottom -= b.over
         r.inset(abs(b.over) * 0.12f, 0f)
         val round = r.width() / 2f
-        pane.draw(c, r, round, soft, alpha, 0f, 0f)
+        val s = sharp
+        if (s == null || bared < 0.999f) crystal(c, round, soft, alpha)
+        if (s != null) crystal(c, round, s, alpha * bared)
         val y = r.bottom - r.height() * b.shown
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
-        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.30f else 0.62f) + 0.10f * k) * 255 * alpha).toInt()
+        // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.14f else 0.10f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.24f else 0.40f) + 0.08f * k) * 255 * alpha).toInt()
         // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
         if (b.shown > 0.002f) c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, fill)
         // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
@@ -210,9 +224,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     }
     private val lying = RectF()
     /** El volumen: luz por la izquierda, sombra por la derecha y un brillo en lo alto, como un globo de cristal. Medidas de 0 a 1 que estira el lienzo: no se crea nada por cuadro. */
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(0x5CFFFFFF, 0x18FFFFFF, 0x00000000, 0x30000820), floatArrayOf(0f, 0.30f, 0.60f, 1f), Shader.TileMode.CLAMP) }
-    private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x00000000, 0x00000000, 0x2C000820), floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP) }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, 0x80FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP) }
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(0x52FFFFFF, 0x0AFFFFFF, 0x00000000, 0x1E000820), floatArrayOf(0f, 0.20f, 0.72f, 1f), Shader.TileMode.CLAMP) }
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(0x00000000, 0x00000000, 0x1A000820), floatArrayOf(0f, 0.72f, 1f), Shader.TileMode.CLAMP) }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, 1f, 0x6EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP) }
     private fun puffy(c: Canvas, k: Float, alpha: Float) {
         val a = (255 * alpha * (0.85f + 0.15f * k)).toInt(); body.alpha = a; base.alpha = a; shine.alpha = a
         c.save(); c.translate(r.left, r.top); c.scale(r.width(), r.height()); c.drawRect(0f, 0f, 1f, 1f, body); c.drawRect(0f, 0f, 1f, 1f, base); c.restore()

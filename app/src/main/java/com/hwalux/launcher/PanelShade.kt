@@ -225,15 +225,18 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         try {
             svc.takeScreenshot(0, work, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
-                    var clock: BarClock? = null
+                    var clock: BarClock? = null; var shot: Bitmap? = null
                     val soft = try {
-                        val hard = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace); val b = hard?.copy(Bitmap.Config.ARGB_8888, false); hard?.recycle()
+                        val hard = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace); val b = hard?.copy(Bitmap.Config.ARGB_8888, false); hard?.recycle(); shot = b
                         if (b != null) clock = BarClock.find(b, barHigh, hour, resources.displayMetrics.density)
                         b?.let { Blurred.of(it, resources.displayMetrics.density, dark) }
                     } catch (_: Throwable) { null }
                     r.hardwareBuffer.close()
                     Log.i(TAG, "fondo listo en ${SystemClock.uptimeMillis() - t0} ms: ${soft != null}, hora de la barra: ${clock?.let { "${it.left.toInt()},${it.base.toInt()} ancho ${it.wide.toInt()}" }}")
                     main.post { if (me == turn) clock?.let { c -> shade?.perch(c) }; if (me == turn && soft != null) shade?.behind(soft) }
+                    // Después, sin retrasar lo anterior: solo hace falta si se mueven las barras.
+                    val near = try { shot?.let { Blurred.near(it, resources.displayMetrics.density, dark) } } catch (_: Throwable) { null }
+                    main.post { if (me == turn && near != null) shade?.near = near }
                 }
                 override fun onFailure(code: Int) { Log.i(TAG, "sin imagen del fondo: $code") }
             })
@@ -348,6 +351,11 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
 /** Lo de detrás, desenfocado una sola vez: EMUI tiene apagado el desenfoque entre ventanas. */
 internal object Blurred {
     fun of(b: Bitmap, d: Float, dark: Boolean): Shader = SoftBackdrop().photo(b, RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), 30f * d, dark)
+    /** El centro de la pantalla casi nítido, para el cristal de las barras: con lo de detrás destapado, se ve a través de ellas. */
+    fun near(b: Bitmap, d: Float, dark: Boolean): Shader {
+        val x = b.width / 2f; val y = b.height / 2f; val r = RectF(maxOf(0f, x - 110f * d), maxOf(0f, y - 140f * d), minOf(b.width.toFloat(), x + 110f * d), minOf(b.height.toFloat(), y + 140f * d))
+        return SoftBackdrop().photo(Bitmap.createBitmap(b, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()), r, 2.6f * d, dark)
+    }
 }
 
 /** El panel: la hora en una fila, la música y las mismas tarjetas del bloqueo, sobre la pantalla desenfocada. Quieto no dibuja nada. */
@@ -428,6 +436,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
 
     // ---------------- Abrir y cerrar ----------------
 
+    var near: Shader? = null
     fun behind(s: Shader) { soft = s; ready = true; clearing.start(clear, 1f, 0f, 0.22f, 1f, 0.004f) }
     fun grab() { go.cancel(); closing = false; from = amt }
     /** El dedo en la franja: el panel baja con él. */
@@ -595,7 +604,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         // Salen de donde está el botón y suben hasta el medio de la pantalla.
         val y = cy + (h * 0.5f - cy) * bare
         c.save(); val z = 0.36f + 0.64f * bare; c.scale(z, z, w / 2f, y)
-        levels.draw(c, w, y + Levels.HIGH / 2f * d, soft, seen * ((out - 0.25f) / 0.6f).coerceIn(0f, 1f), peek); c.restore()
+        levels.draw(c, w, y + Levels.HIGH / 2f * d, soft, seen * ((out - 0.25f) / 0.6f).coerceIn(0f, 1f), peek, near); c.restore()
         c.restoreToCount(layer)
         c.restore()
         // En la muestra la barra de estado sigue a la vista y no hace falta otra hora.
