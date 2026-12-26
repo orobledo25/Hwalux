@@ -91,6 +91,17 @@ class HomeSettingsActivity : Activity() {
             }
             card(*rows.toTypedArray())
         }
+        // Al final y sin insistir: nada depende de aportar. La copia de tienda no lo lleva, que las tiendas ponen sus reglas a los donativos.
+        if (packageName != "com.hwalux.home") {
+            section(L("Proyecto", "Project"))
+            val r = ui.row(L("Apoyar a Hwalux", "Support Hwalux"), L("Es gratis y sin anuncios. Si quieres aportar, se abre GitHub Sponsors", "It is free and has no ads. If you want to chip in, this opens GitHub Sponsors"), null, { support() })
+            r.addView(ui.iconBadge(G_HEART, 0xFFE0559A.toInt()), 0)
+            card(r)
+        }
+    }
+    private fun support() {
+        val page = "https://github.com/sponsors/orobledo25"
+        try { open(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page))) } catch (_: Throwable) { Notice.show(this, page.removePrefix("https://")) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
