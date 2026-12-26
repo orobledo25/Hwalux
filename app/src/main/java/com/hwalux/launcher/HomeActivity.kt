@@ -477,6 +477,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
     }
 
+    /** De vuelta de una app en pausa: el servicio se enciende cuando el escritorio ya está quieto. */
+    private val wakeService = object : Runnable { override fun run() {
+        if (!resumedNow || isDestroyed) return
+        if (!home.isIdle || home.isLaunching) { home.postDelayed(this, 200L); return }
+        Pause.wake(this@HomeActivity)
+    } }
+
     private val startWidgets = Runnable { try { widgetHost.startListening() } catch (_: Throwable) { } }
 
     private val stopWidgets = Runnable { try { widgetHost.stopListening() } catch (_: Throwable) { } }
@@ -643,6 +650,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         // Después de la vuelta al escritorio: rehacer la lista en plena animación daría un tirón.
         home.removeCallbacks(recentRow); home.postDelayed(recentRow, 900L)
         home.removeCallbacks(serviceCheck); home.postDelayed(serviceCheck, 2500L)
+        home.removeCallbacks(wakeService); if (Pause.resting(this)) home.postDelayed(wakeService, 600L)
         val shape = iconLook()
         if (hs.drawer != drawerMode || shape != iconShape) {
             if (shape != iconShape && iconShape.isNotEmpty()) cachedModel = null
@@ -1131,6 +1139,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
         Usage.record(this, app.key)
         val useSystem = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1
+        // Una app de banco elegida: el servicio se apaga antes y ella espera a que Android lo confirme. El crecimiento lo dibuja el escritorio.
+        if (Pause.wants(this, app.component.packageName) && Pause.rest(this)) {
+            home.removeCallbacks(wakeService)
+            if (fromDrawer) { if (!useSystem && drawer.isFullyOpen) drawer.launching = app else drawer.close(false) }
+            val until = SystemClock.uptimeMillis() + 700L
+            val go = object : Runnable { override fun run() {
+                if (isDestroyed) return
+                if (RecentsGesture.isOn(this@HomeActivity) && SystemClock.uptimeMillis() < until) home.postDelayed(this, 16L) else startApp(app, bounds, useSystem)
+            } }
+            if (useSystem) go.run() else home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, false, null, go)
+            return
+        }
 
         if (useSystem) {
             if (fromDrawer) drawer.close(false)
@@ -1291,6 +1311,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
         if (!pin && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
+        // Solo en las de bancos y en las ya elegidas: en las demás estorbaría.
+        val rests = app.component.packageName in Pause.apps(this)
+        if (!pin && Pause.ready(this) && (rests || Pause.looksLikeBank(app))) list.add(e(12, if (rests) L("No pausar Hwalux aquí", "Don’t pause Hwalux here") else L("Pausar Hwalux aquí", "Pause Hwalux here"), false, G_KEY))
         val sc = if (pin) emptyList() else shortcutsOf(app)
         for (i in sc.indices) list.add(e(100 + i, (sc[i].shortLabel ?: sc[i].longLabel ?: "").toString(), false, G_OUT))
         if (inFolder != null) list.add(e(4, L("Sacar de la carpeta", "Remove from folder"), false, G_OUT))
@@ -1298,6 +1321,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         menu(x, y, app.label, list) { id ->
             if (id == 10) { removePin(app); return@menu }
             if (id == 11) { pickWidget(from = app); return@menu }
+            if (id == 12) {
+                Pause.set(this, app.component.packageName, !rests)
+                Notice.show(this, if (rests) L("El servicio de Hwalux seguirá encendido en ${app.label}", "Hwalux’s service will stay on in ${app.label}") else L("El servicio de Hwalux se apagará al abrir ${app.label} y volverá en el escritorio", "Hwalux’s service will turn off when ${app.label} opens and come back on the home screen"))
+                return@menu
+            }
             if (id >= 100) {
                 try { getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(sc[id - 100], null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()) } catch (_: Throwable) { toast(L("No se pudo abrir el acceso directo", "Couldn’t open the shortcut")) }
                 return@menu

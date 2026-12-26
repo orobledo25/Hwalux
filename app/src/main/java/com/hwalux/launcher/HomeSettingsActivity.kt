@@ -606,6 +606,7 @@ class HomeSettingsActivity : Activity() {
         )
 
         }
+        if (page == "gestos" && Edition.hasGesture(this) && Edition.huawei) pauseCard()
         if (page == "gestos") {
         section(L("En el escritorio", "On the home screen"))
         card(
@@ -863,6 +864,27 @@ class HomeSettingsActivity : Activity() {
                 if (page == "escritorio") goPage("escritorio")
             }
         }.start()
+    }
+
+    // ---------------- Apps de bancos ----------------
+
+    /** Apps en las que el servicio se apaga solo: ver [Pause]. */
+    private fun pauseCard() {
+        section(L("Apps de bancos", "Banking apps"))
+        val about = ui.row(L("Apagar el servicio al abrirlas", "Turn the service off when they open"),
+            L("Algunas no se abren si hay un servicio de accesibilidad encendido. En las que elijas, Hwalux apaga el suyo y lo enciende al volver al escritorio. Mientras tanto no hay gesto propio, reloj del bloqueo ni cápsula",
+              "Some won’t open while an accessibility service is on. In the ones you choose, Hwalux turns its own off and back on when you return to the home screen. Meanwhile there is no custom gesture, lock clock or capsule"), null)
+        if (!Pause.ready(this)) {
+            card(about, ui.row(L("Falta un permiso para encenderlo solo", "A permission is missing to turn it back on"), L("Es el mismo que oculta iconos de la barra de estado. Se da una vez, con Shizuku o una computadora", "The same one that hides status bar icons. Given once, with Shizuku or a computer"), ui.chevron(), { goPage("barra") }))
+            return
+        }
+        val all = Pause.choices(this); val on = Pause.apps(this)
+        val shown = all.filter { (pkg, name) -> pkg in on || Pause.looksLikeBank(pkg, name) }
+        card(about, *shown.map { (pkg, name) -> ui.row(name, null, ui.switchView(pkg in on) { v -> Pause.set(this, pkg, v) }) }.toTypedArray(),
+            ui.row(L("Elegir otra app", "Choose another app"), null, ui.chevron(), {
+                val rest = all.filter { it !in shown }
+                GlassChoice.show(this, ui.dark, L("Elegir otra app", "Choose another app"), rest.map { it.second }, emptySet()) { i -> Pause.set(this, rest[i].first, true); goPage("gestos") }
+            }))
     }
 
     // ---------------- Copia de seguridad ----------------

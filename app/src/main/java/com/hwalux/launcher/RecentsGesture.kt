@@ -168,6 +168,8 @@ class RecentsGesture : AccessibilityService() {
         if (cls.startsWith("android.inputmethodservice.")) { typing = true; return }
         // Avisos flotantes, globos y vistas sueltas no cambian de pantalla: solo cuenta una actividad.
         if (cls.startsWith("android.") || cls.startsWith("androidx.") || !isActivity(pkg, cls)) return
+        // Abierta sin pasar por su icono (las recientes, un aviso): el servicio se aparta igual, en cuanto se ve.
+        if (pkg != packageName && HomeActivity.current?.inFront != true && Pause.wants(this, pkg)) { Pause.rest(this); return }
         island?.front = pkg
         overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis(); seen = overLock
         overLock?.let { if (!showsLocked(it) && !getSystemService(android.os.PowerManager::class.java).isInteractive && getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockActivity.buried(this) }
@@ -1598,6 +1600,8 @@ class RecentsGesture : AccessibilityService() {
         /** Estaba encendido y nadie lo apagó: si el teléfono lo apaga, el escritorio avisa. */
         const val EXPECTED = "service_expected"
         /** El gesto de abajo lo recoge Hwalux ahora mismo: la barra no hace falta para nada en el escritorio. */
+        /** El servicio en marcha, para apagarlo un rato: ver [Pause]. */
+        val live: RecentsGesture? get() = instance
         fun leads(ctx: Context) = instance != null && gestureOn(ctx) && !buttons(ctx)
 
         /** La pantalla de EMUI donde se deja a una app seguir en marcha («Inicio de aplicaciones»); si no está, la información de la app. */
