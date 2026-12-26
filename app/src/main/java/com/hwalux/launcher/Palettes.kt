@@ -60,6 +60,11 @@ object Palettes {
             f(0.10f, 0.44f, 0.54f, 0.02f, 0.30f, 0.38f), f(0.24f, 0.36f, 0.56f, 0.08f, 0.16f, 0.42f),
             f(0.24f, 0.58f, 0.52f, 0.02f, 0.40f, 0.34f), f(0.76f, 0.56f, 0.44f, 0.52f, 0.30f, 0.16f),
             f(0.46f, 0.40f, 0.60f, 0.24f, 0.16f, 0.40f)),
+        // Estelar: un cielo de noche con aurora. Azul real, luz de hielo y un velo violeta; sin turquesa ni naranja, para no repetir Aurora.
+        p("Estelar", "Stellar", f(0.32f, 0.43f, 0.85f, 0.01f, 0.02f, 0.11f),
+            f(0.74f, 0.44f, 0.88f, 0.50f, 0.09f, 0.66f), f(0.14f, 0.30f, 0.88f, 0.03f, 0.16f, 0.84f),
+            f(0.72f, 0.82f, 1.00f, 0.46f, 0.60f, 0.98f), f(0.22f, 0.24f, 0.74f, 0.08f, 0.07f, 0.46f),
+            f(0.18f, 0.42f, 0.94f, 0.02f, 0.24f, 0.92f)),
     )
 
     /** Claridad media de la paleta [i] en tema claro (0..1), con la intensidad elegida. */
