@@ -143,15 +143,14 @@ Some phones block these permissions for apps installed from a file. If so, open 
 
 ### Donate
 
-Hwalux is free, complete and has no ads. If you enjoy it and want to help it keep improving, you can donate through GitHub Sponsors:
+Hwalux is free, complete and has no ads. Want to help it reach more people and more platforms? There are two ways to donate:
 
-**[❤ Sponsor Hwalux](https://github.com/sponsors/orobledo25)**
+- **[☕ Ko-fi](https://ko-fi.com/rosso25)**: by card or PayPal, no account needed.
+- **[❤ GitHub Sponsors](https://github.com/sponsors/orobledo25)**: if you already have a GitHub account.
 
-1. Open the link, or tap **Sponsor** at the top of this repository. You need a GitHub account.
-2. Choose one time or monthly, and type the amount or pick one of the options.
-3. Check the amount and confirm the payment on GitHub.
+On both you choose the amount, and whether it is one time or monthly. You can also find them under the **Sponsor** button at the top of this repository.
 
-A monthly donation can be canceled whenever you want from your GitHub settings. Donating is optional: it does not unlock anything, because everything is already included.
+Donating is optional: it does not unlock anything, because everything is already included.
 
 ## Build it
 
