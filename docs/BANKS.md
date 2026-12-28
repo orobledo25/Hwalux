@@ -17,9 +17,11 @@ There are two ways to avoid the warning.
 
 While it is off you won't have the Hwalux gesture, the lock screen clock or the capsule. Your home screen, widgets and icons stay the same.
 
+<a id="automatic"></a>
+
 ## Option 2: automatic, with a computer just once
 
-Hwalux turns its service off when the apps you choose open, and back on when you return to the home screen. Android does not let an app turn its own service on, so it needs a permission that can only be given from a computer. It is in Hwalux 1.1.14 or later, on Huawei phones. **You don't need to install anything else on the phone.**
+Hwalux turns its service off when the apps you choose open, and back on when you return to the home screen. Android does not let an app turn its own service on, so it needs a permission that is given from a computer. It is in Hwalux 1.1.14 or later, on Huawei phones. **You don't need to install anything else on the phone**; if you already use Shizuku, you can also [give it that way](#shizuku).
 
 **On the phone**
 
@@ -55,6 +57,40 @@ It allows changing protected phone settings. Hwalux uses it for two things: turn
 ```
 adb shell pm revoke com.hwalux.launcher android.permission.WRITE_SECURE_SETTINGS
 ```
+
+<a id="shizuku"></a>
+
+## If you would rather use Shizuku
+
+[Shizuku](https://shizuku.rikka.app/) is a separate, free app that can give that same permission. If your phone's menu has no *Wireless debugging*, as happens on Huawei, it also needs a computer to start. For pausing in banking apps, option 2 is shorter.
+
+1. Do steps 1 to 6 of [option 2](#automatic) and install Shizuku on the phone.
+2. In the computer window, type:
+
+   ```
+   adb shell
+   ```
+
+3. Paste this whole line (Shizuku 13.6 or later):
+
+   ```
+   pm_path=$(pm path moe.shizuku.privileged.api) && apk_path=${pm_path#package:} && $(dirname $apk_path)/lib/*/libshizuku.so
+   ```
+
+4. Open Shizuku. The top should say that it is running.
+5. In the Hwalux settings open **Permissions** → *Banking apps* → *A permission is missing to turn it back on*, tap *With Shizuku* and accept.
+6. Go back to **Permissions** and turn on your banks.
+
+Hwalux keeps the permission even if Shizuku closes or you uninstall it.
+
+**To keep Shizuku from closing**, if you use it for other things, in *Developer options*:
+
+- Turn on *Allow ADB debugging in Charge only mode*.
+- Turn on *Disable ADB authorization timeout*.
+- Leave the USB configuration on *Charge only* or *No data transfer*.
+- Don't turn off *USB debugging*.
+
+Also let Shizuku run in the background in the battery settings. It may still close now and then, and it always closes when the phone restarts: repeat steps 2 and 3 when it does.
 
 ## If it still won't open
 
