@@ -119,6 +119,8 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 
 > **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
 
+> **¿Tu app del banco da un aviso o se cierra?** Sigue la [guía de apps de bancos](docs/BANCOS.md): puedes apagar el servicio a mano, sin computadora, o dejar que Hwalux lo haga solo.
+
 **Si algo falla.** Si el escritorio se cierra por error dos veces en dos minutos, Hwalux te devuelve al launcher del teléfono. Para volver a activarlo, abre sus ajustes → **Sistema** y entra al escritorio de Hwalux.
 
 ### Sobre los permisos

@@ -119,6 +119,8 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
 
+> **Does your banking app show a warning or close?** Follow the [banking apps guide](docs/BANKS.md): turn the service off by hand, with no computer, or let Hwalux do it for you.
+
 **If something fails.** If the home screen crashes twice within two minutes, Hwalux sends you back to the phone's launcher. To turn it on again, open its settings → **System** → *Go to the Hwalux home screen*.
 
 ### About the permissions
