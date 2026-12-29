@@ -111,7 +111,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
 | Ver o activar un permiso | **Ajustes → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Barras del sistema**, con Shizuku (opcional) o una computadora |
-| Pausar el servicio en apps de bancos | **Ajustes → Permisos**, con el mismo permiso que el de arriba |
+| Pausar el servicio en apps de bancos | **Ajustes → Sistema → Permisos**. No necesita computadora; con el permiso de arriba, vuelve solo |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Avisos** |
 | Panel de avisos (experimental) | **Ajustes → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
@@ -119,7 +119,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 
 > **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
 
-> **¿Tu app del banco da un aviso o se cierra?** Sigue la [guía de apps de bancos](docs/BANCOS.md): puedes apagar el servicio a mano, sin computadora, o dejar que Hwalux lo haga solo.
+> **¿Tu app del banco da un aviso o se cierra?** Sigue la [guía de apps de bancos](docs/BANCOS.md): Hwalux se apaga solo al abrirla y vuelve con los botones de volumen, sin computadora, o de forma automática.
 
 **Si algo falla.** Si el escritorio se cierra por error dos veces en dos minutos, Hwalux te devuelve al launcher del teléfono. Para volver a activarlo, abre sus ajustes → **Sistema** y entra al escritorio de Hwalux.
 

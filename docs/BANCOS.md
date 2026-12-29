@@ -6,22 +6,33 @@ Algunas apps de bancos, como Nu, enseñan un aviso o se cierran cuando el teléf
 
 Hwalux lo usa para el gesto, el reloj del bloqueo y la cápsula. No lee textos ni lo que escribes. Para animar el cierre de una app toma una imagen de ella, que se queda solo en la memoria del teléfono, media hora como mucho, y nunca se guarda ni se envía. Está explicado en la [página de privacidad](../PRIVACIDAD.md), y puedes comprobarlo en el código.
 
-Tienes dos formas de evitar el aviso.
+Desde Hwalux 2.0, en teléfonos Huawei, marcas tu banco una vez y Hwalux **apaga su servicio solo** al abrirlo. Para volver a encenderlo tienes dos formas: con los botones de volumen, sin computadora, o automática.
 
-## Opción 1: a mano, sin computadora
+## Primero, marca tu banco
 
-1. En los ajustes del teléfono, busca **Accesibilidad**.
-2. Entra en *Servicios instalados* (o *Apps instaladas*) y toca **Hwalux**.
-3. Apágalo y abre tu banco.
-4. Al terminar, vuelve al mismo lugar y enciéndelo.
+En los ajustes de Hwalux entra en **Sistema → Permisos** y, en *Apps de bancos*, enciende las tuyas. Si no ves la tuya, toca *Elegir otra app*.
 
-Mientras está apagado no tendrás el gesto de Hwalux, el reloj del bloqueo ni la cápsula. Tu escritorio, tus widgets y tus iconos siguen igual.
+Mientras Hwalux está en pausa no tendrás su gesto, el reloj del bloqueo ni la cápsula. Tu escritorio, tus widgets y tus iconos siguen igual.
+
+<a id="volumen"></a>
+
+## Opción 1: con los botones de volumen, sin computadora
+
+**Se prepara una sola vez**
+
+1. En los ajustes del teléfono entra en **Accesibilidad** → *Acceso directo a Accesibilidad* y enciéndelo.
+2. En *Seleccionar funciones*, elige **Hwalux: gestos**.
+
+**Cada vez que uses el banco**
+
+1. Ábrelo: Hwalux se apaga solo.
+2. Al salir, mantén los dos botones de volumen unos 3 segundos y Hwalux vuelve. La primera vez, el teléfono te pedirá confirmarlo.
 
 <a id="automatico"></a>
 
 ## Opción 2: automática, con una computadora una sola vez
 
-Hwalux apaga su servicio al abrir las apps que elijas y lo enciende cuando vuelves al escritorio. Android no deja que una app encienda sola su servicio, así que necesita un permiso que se da desde una computadora. Está en Hwalux 1.1.14 o posterior, en teléfonos Huawei. **No hace falta instalar nada más en el teléfono**; si ya usas Shizuku, también [puedes darlo con él](#shizuku).
+Hwalux también se enciende solo cuando vuelves al escritorio, sin tocar nada. Android no deja que una app encienda sola su servicio, así que necesita un permiso que se da desde una computadora. Está en Hwalux 1.1.14 o posterior, en teléfonos Huawei. **No hace falta instalar nada más en el teléfono**; si ya usas Shizuku, también [puedes darlo con él](#shizuku).
 
 **En el teléfono**
 
@@ -47,7 +58,7 @@ Hwalux apaga su servicio al abrir las apps que elijas y lo enciende cuando vuelv
 
 **De vuelta en Hwalux**
 
-8. En los ajustes de Hwalux entra en **Permisos** y, en *Apps de bancos*, enciende las tuyas.
+8. En los ajustes de Hwalux entra en **Sistema → Permisos**. En *Cómo se vuelve a encender* debe decir *Listo*.
 9. Apaga la *Depuración USB* y desconecta el cable. El permiso se conserva aunque reinicies o actualices; solo se repite si desinstalas Hwalux.
 
 ### Qué hace ese permiso
@@ -78,8 +89,7 @@ adb shell pm revoke com.hwalux.launcher android.permission.WRITE_SECURE_SETTINGS
    ```
 
 4. Abre Shizuku. Arriba debe decir que está en ejecución.
-5. En los ajustes de Hwalux entra en **Permisos** → *Apps de bancos* → *Falta un permiso para encenderlo solo*, toca *Con Shizuku* y acepta.
-6. Vuelve a **Permisos** y enciende tus bancos.
+5. En los ajustes de Hwalux entra en **Sistema → Permisos** → *Automático, sin tocar nada*, toca *Dar el permiso* y acepta.
 
 Hwalux conserva el permiso aunque Shizuku se cierre o lo desinstales.
 
@@ -91,6 +101,12 @@ Hwalux conserva el permiso aunque Shizuku se cierre o lo desinstales.
 - No apagues la *Depuración USB*.
 
 Además, permite que Shizuku funcione en segundo plano en los ajustes de batería. Aun así puede cerrarse alguna vez, y siempre se cierra al reiniciar el teléfono: entonces repite los pasos 2 y 3.
+
+<a id="a-mano"></a>
+
+## Si tienes una versión anterior a la 2.0
+
+Lo más fácil es [actualizar](https://github.com/orobledo25/Hwalux/releases/latest). Si no puedes, apágalo a mano: en los ajustes del teléfono entra en **Accesibilidad** → *Servicios instalados* (o *Apps instaladas*) → **Hwalux**, apágalo antes de abrir el banco y enciéndelo al terminar.
 
 ## Si sigue sin abrir
 

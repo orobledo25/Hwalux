@@ -111,7 +111,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
 | See or turn on a permission | **Settings → Permissions** |
 | Hide status bar icons | **Settings → System bars**, with Shizuku (optional) or a computer |
-| Pause the service in banking apps | **Settings → Permissions**, with the same permission as the one above |
+| Pause the service in banking apps | **Settings → System → Permissions**. No computer needed; with the permission above, it comes back by itself |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Notifications** |
 | Notification panel (experimental) | **Settings → Notifications**. Swipe down from the left of the camera |
@@ -119,7 +119,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
 
-> **Does your banking app show a warning or close?** Follow the [banking apps guide](docs/BANKS.md): turn the service off by hand, with no computer, or let Hwalux do it for you.
+> **Does your banking app show a warning or close?** Follow the [banking apps guide](docs/BANKS.md): Hwalux turns itself off when it opens and comes back with the volume buttons, no computer needed, or automatically.
 
 **If something fails.** If the home screen crashes twice within two minutes, Hwalux sends you back to the phone's launcher. To turn it on again, open its settings → **System** → *Go to the Hwalux home screen*.
 
