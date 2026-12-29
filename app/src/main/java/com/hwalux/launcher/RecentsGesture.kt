@@ -1519,6 +1519,15 @@ class RecentsGesture : AccessibilityService() {
             }
             c.restore()
             val p = home.heldPicture
+            // Al soltar deprisa la ventana aún tapa la barra cuando su imagen ya se deshace, y la hora y los iconos se deshacían con ella:
+            // dentro de la ventana los de la app dan paso a los del escritorio, que están en el mismo sitio. Estos entran enteros enseguida,
+            // debajo: a medias las dos copias, entre ambas solo cubrían tres cuartos y los iconos se apagaban un instante.
+            val sharp = home.picSharp
+            if (over && p != null && b != null && sharp < 1f) {
+                val came = if (barAt == 0L) 1f else ((SystemClock.uptimeMillis() - barAt) / ICONS_MS).coerceIn(0f, 1f)
+                c.save(); c.clipPath(edge); if (pill != null && !pill.isEmpty) c.clipOutRect(pill)
+                barPaint.alpha = (255 * rest * came * min(1f, 5f * (1f - sharp))).toInt(); c.drawBitmap(b, strip, onto, barPaint); c.restore()
+            }
             if (over && p != null && !home.bare && home.picAlpha > 0f) {
                 // Solo su hora y sus iconos, quietos: el fondo va en la ventana y se mueve con ella. Con la franja entera quedaba una banda
                 // de otro color cortada a media ventana, y un hueco alrededor de la cápsula.
@@ -1529,7 +1538,7 @@ class RecentsGesture : AccessibilityService() {
                 val k = p.width / max(width, 1).toFloat(); val at = MusicIsland.trace()
                 ink.setFloatUniform("k", k); ink.setFloatUniform("bar", h * k)
                 if (at == null) ink.setFloatUniform("pill", -1f, -1f, -1f, -1f) else ink.setFloatUniform("pill", at.left * k, at.top * k, at.right * k, at.bottom * k)
-                inkPaint.shader = ink; inkPaint.alpha = (255 * home.picAlpha).toInt()
+                inkPaint.shader = ink; inkPaint.alpha = (255 * sharp).toInt()
                 c.save(); c.clipPath(edge); c.drawRect(onto, inkPaint); c.restore()
             }
             instance?.island?.paint(c)
@@ -1715,6 +1724,8 @@ class RecentsGesture : AccessibilityService() {
     private var barKept: Bitmap? = null
     private var barLook = ""
     private val barDrop = Runnable { barKept = null; barPure = false }
+    /** Los iconos de la última, sin fondo, y su ancho: pasado el minuto la hora ya no vale, pero los de los avisos sí ([BarTiles]). Solo en memoria. */
+    @Volatile private var barTiles: Pair<IntArray, Int>? = null
     /** Se guardó al tocar, con el escritorio quieto y la barra entera. */
     private var barPure = false
     /** Dónde estaba la cápsula de la cámara en la última copia de la barra; vacío si no se veía. */
@@ -1762,7 +1773,9 @@ class RecentsGesture : AccessibilityService() {
                 val cut = Bitmap.createBitmap(soft, 0, 0, soft.width, h); if (cut !== soft) soft.recycle()
                 // Solo los iconos: el fondo lo pone el escritorio, con la luz de ahora. Sobre una foto no se separan, y va la franja entera.
                 val w = cut.width; val px = IntArray(w * cut.height); cut.getPixels(px, 0, w, 0, 0, w, cut.height); patch(px, w, cut.height, at)
-                val only = if (BarInk.cut(px, w, cut.height, ink)) Bitmap.createBitmap(px, w, cut.height, Bitmap.Config.ARGB_8888) else cut
+                val clean = BarInk.cut(px, w, cut.height, ink)
+                barTiles = if (clean) px.clone() to w else null
+                val only = if (clean) Bitmap.createBitmap(px, w, cut.height, Bitmap.Config.ARGB_8888) else cut
                 only.copy(Bitmap.Config.HARDWARE, false) ?: only
             } catch (_: Throwable) { null }
             if (small != null) main.post { if (barKept === b) barKept = small }
@@ -1815,27 +1828,32 @@ class RecentsGesture : AccessibilityService() {
     private fun inkOnly(b: Bitmap, h: Int, ink: Int, at: android.graphics.RectF): Bitmap? {
         val soft = b.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         val w = soft.width; val px = IntArray(w * h)
-        soft.getPixels(px, 0, w, 0, 0, w, h); soft.recycle(); patch(px, w, h, at)
+        soft.getPixels(px, 0, w, 0, 0, w, h); soft.recycle(); patch(px, w, h, at); val raw = px.clone()
         fun far(a: Int, r: Int, g: Int, bl: Int) = maxOf(abs((a shr 16 and 255) - r), abs((a shr 8 and 255) - g), abs((a and 255) - bl))
         // El fondo de cada fila, visto en los bordes, donde no hay iconos.
         val back = IntArray(h) { px[it * w + 3] }
         var odd = 0; var seen = 0
         for (y in intArrayOf(2, h - 3)) { val k = back[y]; var x = 0; while (x < w) { seen++; if (far(px[y * w + x], k shr 16 and 255, k shr 8 and 255, k and 255) > 14) odd++; x += 7 } }
         if (odd * 50 > seen) return null
+        // Lo más que se aparta del fondo la tinta de la hora, sin contar los iconos de colores: medida con ellos, la hora salía a tres cuartos.
         var most = 0
-        for (y in 0 until h) { val k = back[y]; val r = k shr 16 and 255; val g = k shr 8 and 255; val u = k and 255; for (x in 0 until w) most = max(most, far(px[y * w + x], r, g, u)) }
+        for (y in 0 until h) {
+            val k = back[y]; val r = k shr 16 and 255; val g = k shr 8 and 255; val u = k and 255
+            for (x in 0 until w) { val p = px[y * w + x]; if (!BarTiles.vivid(p)) most = max(most, far(p, r, g, u)) }
+        }
         if (most < 60) return null
         for (y in 0 until h) {
             val k = back[y]; val r = k shr 16 and 255; val g = k shr 8 and 255; val u = k and 255
             for (x in 0 until w) {
                 val p = px[y * w + x]; val d = far(p, r, g, u)
                 if (d < 10) { px[y * w + x] = 0; continue }
-                val pr = p shr 16 and 255; val pg = p shr 8 and 255; val pb = p and 255
-                val vivid = maxOf(pr, pg, pb) - minOf(pr, pg, pb) > 70
+                val vivid = BarTiles.vivid(p)
                 val a = if (vivid) min(255, d * 2) else min(255, d * 255 / most)
                 px[y * w + x] = if (vivid) a shl 24 or (p and 0xFFFFFF) else a shl 24 or (ink shl 16) or (ink shl 8) or ink
             }
         }
+        val old = barTiles?.takeIf { it.second == w }?.first
+        BarTiles.fill(px, raw, w, h, old, (old?.size ?: 0) / w)
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
     private fun lookNow(home: HomeActivity?) = "${System.currentTimeMillis() / 60000L} ${home?.barLook()} ${island?.clean}"

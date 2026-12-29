@@ -402,7 +402,10 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
     private fun ringParams(touch: Boolean): WindowManager.LayoutParams {
         val m = 12f * d
-        return params((box.left - m).toInt(), (box.width() + 2 * m).toInt(), (box.bottom + m).toInt(), touch, "Hwalux música")
+        return params((box.left - m).toInt(), (box.width() + 2 * m).toInt(), (box.bottom + m).toInt(), touch, "Hwalux música").apply {
+            // Sin nada que enseñar no pasa por la pantalla: transparente, se mezclaba igual en cada cuadro de un video.
+            alpha = if (shown) 1f else 0f
+        }
     }
     /** La tarjeta pide la frecuencia más alta de la pantalla mientras existe; el anillo, no. */
     private fun cardParams() = params(0, screenW, (card.bottom + 26f * d).toInt(), true, "Hwalux música abierta").apply { preferredRefreshRate = topRate }

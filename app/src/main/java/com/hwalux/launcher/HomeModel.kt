@@ -17,8 +17,11 @@ import java.util.IdentityHashMap
 /** Una app lanzable. */
 class AppInfo(val component: ComponentName, val label: String, val icon: Bitmap, /** Cambia al actualizar la app. */ val stamp: Int = 0,
     /** Categoría que declara la app (ApplicationInfo.CATEGORY_*; -1 = ninguna). */ val category: Int = -1,
-    /** Acceso directo fijado (por ejemplo, una app clonada de GBox): su id; el paquete es el de quien lo creó. */ val shortcut: String? = null) {
-    val key: String = component.flattenToString()
+    /** Acceso directo fijado (por ejemplo, una app clonada de GBox): su id; el paquete es el de quien lo creó. */ val shortcut: String? = null,
+    /** App gemela o del trabajo: el perfil donde vive (null = la de siempre). Ver [Twins]. */ val user: android.os.UserHandle? = null) {
+    val key: String = component.flattenToString().let { if (user == null) it else "$it@${user.hashCode()}" }
+    /** Con qué nombre se cuentan sus avisos. */
+    val badge: String get() = Twins.who(component.packageName, user)
 }
 
 /** Elemento del escritorio con posición libre (página, columna, fila) y tamaño en celdas. */
@@ -157,11 +160,23 @@ class HomeModel(private val context: Context) {
                 Pair((si.shortLabel ?: si.longLabel ?: si.`package`).toString(), Pins.icon(context, si))
             })
         }
-        val entries = IconStore.loadAll(context, reqs, iconPx, shapeMode)
         val firstPin = cns.size - pins.size
+        // Las gemelas van detrás de las originales: quien busca una app por su paquete encuentra antes la de siempre. Comparten su icono.
+        val twins = Twins.load(context); val firstTwin = cns.size
+        for (li in twins) {
+            val cn = li.componentName; val same = cns.indexOf(cn)
+            cns.add(cn); stamps.add(if (same >= 0) stamps[same] else (li.applicationInfo?.sourceDir ?: "").hashCode())
+            cats.add(li.applicationInfo?.category ?: -1)
+            reqs.add(if (same >= 0) reqs[same] else IconStore.Request("${cn.flattenToString()}|${li.applicationInfo?.sourceDir}|$look|perfil") {
+                Pair((li.label ?: cn.packageName).toString(), li.getIcon(context.resources.displayMetrics.densityDpi))
+            })
+        }
+        val entries = IconStore.loadAll(context, reqs, iconPx, shapeMode)
         for (i in entries.indices) {
             val e = entries[i] ?: continue
-            apps[cns[i].flattenToString()] = AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i], if (i >= firstPin) pins[i - firstPin].id else null)
+            val a = if (i >= firstTwin) AppInfo(cns[i], e.label, Twins.mark(e.icon), stamps[i], cats[i], null, twins[i - firstTwin].user)
+                else AppInfo(cns[i], e.label, e.icon, stamps[i], cats[i], if (i >= firstPin) pins[i - firstPin].id else null)
+            apps[a.key] = a
         }
 
         val placed = HashSet<String>()
@@ -315,11 +330,13 @@ class HomeModel(private val context: Context) {
         val used = HashSet<String>()
         for (k in saved) {
             if (apps.containsKey(k)) continue
+            // Una gemela que falta nunca se cambia por la original. Si su perfil sigue ahí, se le da un momento.
+            if ('@' in k) { if (Twins.alive(context, k)) halfway = true; continue }
             val cn = ComponentName.unflattenFromString(k) ?: continue
             if (Pins.isPin(cn)) continue
             var pick: AppInfo? = null; var any = false
             for (a in apps.values) {
-                if (a.component.packageName != cn.packageName || a.shortcut != null) continue
+                if (a.component.packageName != cn.packageName || a.shortcut != null || a.user != null) continue
                 any = true
                 if (a.key in saved || a.key in used) continue
                 // Si hay varias, la que la app ha encendido a propósito.

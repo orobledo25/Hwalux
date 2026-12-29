@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.1
+
+**English**
+
+- Closing an app quickly no longer makes the time and the status bar icons fade or look hollow.
+- Step counters, like the one in Huawei Health, no longer show up in the capsule as a download.
+- In dark theme, the volume bar also looks like glass when it comes up plain, for example over a video.
+- Hwalux no longer keeps invisible windows over full-screen video.
+
+**Español**
+
+- Al cerrar una app rápido, la hora y los iconos de la barra de estado ya no se apagan ni salen huecos.
+- Los contadores de pasos, como el de Salud de Huawei, ya no salen en la cápsula como una descarga.
+- En tema oscuro, la barra de volumen también parece cristal cuando sale lisa, por ejemplo sobre un video.
+- Hwalux ya no deja ventanas invisibles encima del video a pantalla completa.
+
 ## 2.0
 
 **English**
