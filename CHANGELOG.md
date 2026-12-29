@@ -5,18 +5,18 @@
 **English**
 
 - Closing an app quickly no longer makes the time and the status bar icons fade or look hollow.
+- Controls light up and move when you touch them, and the volume bar looks like glass in dark theme too.
 - The capsule has its own page in Settings → Home, with timers, downloads and directions in plain view.
 - Step counters, like the one in Huawei Health, no longer show up in the capsule as a download.
-- In dark theme, the volume bar also looks like glass when it comes up plain, for example over a video.
 - Twin apps: if you made a copy of an app in your phone's settings, both should now show up in Hwalux. We have not tested it on a phone with twin apps yet: tell us how it goes.
 - Hwalux no longer keeps invisible windows over full-screen video.
 
 **Español**
 
 - Al cerrar una app rápido, la hora y los iconos de la barra de estado ya no se apagan ni salen huecos.
+- Los controles se iluminan y se mueven al tocarlos, y la barra de volumen también parece cristal en tema oscuro.
 - La cápsula tiene su propia página en Ajustes → Inicio, con los temporizadores, las descargas y las rutas a la vista.
 - Los contadores de pasos, como el de Salud de Huawei, ya no salen en la cápsula como una descarga.
-- En tema oscuro, la barra de volumen también parece cristal cuando sale lisa, por ejemplo sobre un video.
 - Apps gemelas: si copiaste una app en los ajustes del teléfono, ahora deberían salir las dos en Hwalux. Aún no lo probamos en un teléfono con gemelas: cuéntanos cómo te va.
 - Hwalux ya no deja ventanas invisibles encima del video a pantalla completa.
 

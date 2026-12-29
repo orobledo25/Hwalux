@@ -162,16 +162,21 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
         val glow = Spring { v -> lit = v; redraw() }; val squash = Spring { v -> push = v; redraw() }
         /** Al cambiar tiembla como gelatina: se ensancha mientras se achata y al revés, cada vez menos. */
         var wob = 0f; val jelly = Spring { v -> wob = v; redraw() }
+        /** El dibujo, moviéndose a su manera al cambiar; en 1 está quieto. */
+        var turn = 1f; val act = Spring { v -> turn = v; redraw() }
         fun step(on: Boolean) {
             val to = if (on) 1f else 0f
             if (lit < 0f) lit = to else if ((if (glow.isRunning) glow.target else lit) != to) {
                 // A medio camino sigue desde el mismo punto: moverlo haría saltar el color.
                 if (lit < 0.02f || lit > 0.98f) { val mine = SystemClock.uptimeMillis() - tapAt < 1200L; seedX = if (mine) tapX else 0f; seedY = if (mine) tapY else 0f }
                 glow.start(lit, to, 0f, 0.46f, 1f, 0.004f); shake(if (on) 1f else -0.8f)
+                act.start(0f, 1f, 0f, 0.62f, 1f, 0.004f)
             }
         }
         /** Dónde cayó el dedo, desde el centro de la pieza, y de dónde nace el color: de ahí o, si lo cambió otro, del centro. */
         var tapX = 0f; var tapY = 0f; var tapAt = 0L; var seedX = 0f; var seedY = 0f
+        /** El dedo, en el panel: de ahí sale la luz. */
+        var downX = 0f; var downY = 0f
         fun shake(k: Float) = jelly.start(wob, 0f, jelly.speed + 19f * k, 0.44f, 0.24f, 0.02f)
     }
     private val wide = listOf(Switches.Id.WIFI, Switches.Id.BLUE, Switches.Id.DATA, Switches.Id.DND).map { Tile(it, false) }
@@ -199,7 +204,7 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     var barsFoot = 0f; private set
 
     fun start() = switches.start()
-    fun stop() { switches.stop(); for (t in tiles) { t.glow.cancel(); t.squash.cancel(); t.jelly.cancel(); t.wob = 0f }; face.stop() }
+    fun stop() { switches.stop(); for (t in tiles) { t.glow.cancel(); t.squash.cancel(); t.jelly.cancel(); t.wob = 0f; t.push = 0f; t.act.cancel(); t.turn = 1f }; face.stop() }
 
     fun place(w: Int, top: Float) {
         val m = SIDE * d; val g = GAP * d; val col = (w - 2 * m - g) / 2f; val high = Levels.HIGH * d; val pill = (high - g) / 2f; val x2 = m + col + g
@@ -214,8 +219,8 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
 
     /** Cada pieza entra un poco después que la anterior. [k]: de 0 a 1, cuánto se ve la página. */
     private fun part(k: Float, i: Int): Float { val q = (k * 1.45f - i * 0.028f).coerceIn(0f, 1f); return q * q * (3f - 2f * q) }
-    private inline fun entering(c: Canvas, b: RectF, a: Float, push: Float, sag: Float, wx: Float = 0f, wy: Float = 0f, draw: () -> Unit) {
-        val z = (0.90f + 0.10f * a) * (1f - 0.055f * push)
+    private inline fun entering(c: Canvas, b: RectF, a: Float, grow: Float, sag: Float, wx: Float = 0f, wy: Float = 0f, draw: () -> Unit) {
+        val z = (0.90f + 0.10f * a) * (1f + grow)
         c.save(); c.translate(0f, (1f - a) * 22f * d + sag); c.scale(z * (1f + wx), z * (1f - wy), b.centerX(), b.centerY()); draw(); c.restore()
     }
     private fun tint(c: Canvas, b: RectF, q: Float, a: Float) {
@@ -235,6 +240,27 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
         wash.shader = flow; wash.alpha = (255 * a).toInt(); c.drawOval(b, wash)
         val m = ((reach - off) / soft).coerceIn(0f, 1f); return m * m * (3f - 2f * m)
     }
+    /**
+     * La luz bajo el dedo: la pieza tocada se enciende entera y a las de al lado les llega lo que alcanza, sobre todo al canto. Lo que está
+     * encendido la devuelve en celeste.
+     */
+    private var beam = 0f; private var beamX = 0f; private var beamY = 0f
+    private val rays = Matrix()
+    private fun halo(tone: Int): Shader { val q = tone and 0xFFFFFF; return android.graphics.RadialGradient(0f, 0f, 1f, intArrayOf(q or (0xFF shl 24), q or (0x6B shl 24), q), floatArrayOf(0f, 0.36f, 1f), Shader.TileMode.CLAMP) }
+    private val white by lazy { halo(0xFFFFFF) }; private val sky by lazy { halo(0x6FE0FF) }
+    private val gloss = Paint(Paint.ANTI_ALIAS_FLAG); private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d }
+    private fun shine(c: Canvas, b: RectF, q: Float, a: Float, lit: Float, mine: Float) {
+        if (beam <= 0.01f) return
+        val reach = REACH * d; val far = hypot(maxOf(b.left - beamX, 0f, beamX - b.right), maxOf(b.top - beamY, 0f, beamY - b.bottom)); if (far >= reach) return
+        rays.setScale(reach, reach); rays.postTranslate(beamX, beamY)
+        fun one(s: Shader, k: Float) {
+            if (k <= 0.01f) return
+            s.setLocalMatrix(rays); gloss.shader = s; edge.shader = s
+            gloss.alpha = (255 * k * a * beam * (0.20f + (if (dark) 0.36f else 0.46f) * mine)).toInt(); c.drawRoundRect(b, q, q, gloss)
+            edge.alpha = (255 * k * a * beam * 0.85f).toInt(); val m = 0.65f * d; c.drawRoundRect(b.left + m, b.top + m, b.right - m, b.bottom - m, q - m, q - m, edge)
+        }
+        one(white, 1f - lit); one(sky, lit)
+    }
     private val wash = Paint(Paint.ANTI_ALIAS_FLAG)
     private val flow by lazy { android.graphics.RuntimeShader(FLOW) }
     /** La tinta entre la del cristal y el blanco de lo encendido. */
@@ -245,12 +271,13 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
 
     /** [dx], [dy] y [veil]: lo que el panel mueve y apaga el lienzo, para que la música, que va en su propia vista, lo siga. */
     fun draw(c: Canvas, sag: (Float) -> Float, soft: Shader, k: Float, track: LockTrack?, dx: Float, dy: Float, veil: Float) {
+        beam = 0f; for (t in tiles) if (t.push > beam) { beam = t.push.coerceAtMost(1f); beamX = t.downX; beamY = t.downY }
         val a0 = part(k, 0); val s0 = sag(song.top)
-        if (a0 > 0f) entering(c, song, a0, 0f, s0) { pane.draw(c, song, 28f * d, soft, a0, 0f, 0f) }
+        if (a0 > 0f) entering(c, song, a0, 0f, s0) { pane.draw(c, song, 28f * d, soft, a0, 0f, 0f); shine(c, song, 28f * d, a0, 0f, 0f) }
         face.take(track); face.put(song.left + dx, song.top + dy + s0 + (1f - a0) * 22f * d, 0.90f + 0.10f * a0, a0 * veil)
         for ((i, t) in tiles.withIndex()) {
             t.step(lit(t.id)); val a = part(k, i + 1); if (a <= 0f) continue
-            entering(c, t.box, a, t.push, sag(t.box.top), t.wob * (if (t.round) 0.11f else 0.035f), t.wob * (if (t.round) 0.10f else 0.075f)) { if (t.round) round(c, t, soft, a) else pill(c, t, soft, a) }
+            entering(c, t.box, a, t.push * (if (t.round) 0.10f else 0.035f), sag(t.box.top), t.wob * (if (t.round) 0.11f else 0.035f), t.wob * (if (t.round) 0.10f else 0.075f)) { if (t.round) round(c, t, soft, a) else pill(c, t, soft, a) }
             if (t.round) { c.save(); c.translate(0f, sag(t.box.top)); under(c, t, a); c.restore() }
         }
     }
@@ -258,14 +285,14 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     private fun lit(k: Switches.Id) = when (k) { Switches.Id.ROTATE, Switches.Id.HOTSPOT, Switches.Id.CAPTURE, Switches.Id.LOCK, Switches.Id.HWALUX, Switches.Id.REMOTE, Switches.Id.SETTINGS -> k == Switches.Id.ROTATE && !switches.on(k); else -> switches.on(k) }
 
     private fun pill(c: Canvas, t: Tile, soft: Shader, a: Float) {
-        val b = t.box; val q = b.height() / 2f; pane.draw(c, b, q, soft, a, 0f, 0f)
+        val b = t.box; val q = b.height() / 2f; val mine = t.push.coerceIn(0f, 1f); pane.draw(c, b, q, soft, a, 0f, 0f); shine(c, b, q, a, 0f, mine)
         val m = 13f * d; r.set(b.left + m, b.top + m, b.left + b.height() - m, b.bottom - m)
         flat.color = ink; flat.alpha = ((if (dark) 34 else 20) * a * (1f - t.lit.coerceIn(0f, 1f))).toInt(); c.drawOval(r, flat)
         // El color nace donde cayó el dedo; el dibujo tiembla al revés que la pieza.
         val cx = r.centerX(); val cy = r.centerY(); val half = r.width() / 2f
         drip.set(cx - half * (1f + 0.07f * t.wob), cy - half * (1f - 0.07f * t.wob), cx + half * (1f + 0.07f * t.wob), cy + half * (1f - 0.07f * t.wob))
-        val near = spread(c, t, drip, a)
-        sway(c, t, cx, cy) { icons.draw(c, kind(t.id), cx, cy, 25f * d, blend(near), a * 0.94f) }
+        val near = spread(c, t, drip, a); if (near > 0f) shine(c, drip, half, a * near, 1f, mine)
+        sway(c, t, cx, cy) { icons.act(c, kind(t.id), cx, cy, 25f * d, blend(near), a * 0.94f, t.turn) }
         val x = r.right + 9f * d; val room = b.right - 9f * d - x; val said = title(t.id)
         // El nombre entero: si no cabe, un poco más pequeño antes que cortado.
         val full = name.textSize; name.textSize = full * (room / name.measureText(said)).coerceIn(0.8f, 1f)
@@ -275,8 +302,8 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     private fun round(c: Canvas, t: Tile, soft: Shader, a: Float) {
         val b = t.box; val q = b.width() / 2f
         pane.draw(c, b, q, soft, a, 0f, 0f)
-        r.set(b); r.inset(0.5f * d, 0.5f * d); val near = spread(c, t, r, a * 0.96f)
-        sway(c, t, b.centerX(), b.centerY()) { icons.draw(c, kind(t.id), b.centerX(), b.centerY(), 27f * d, blend(near), a * 0.94f) }
+        r.set(b); r.inset(0.5f * d, 0.5f * d); val near = spread(c, t, r, a * 0.96f); shine(c, b, q, a, near, t.push.coerceIn(0f, 1f))
+        sway(c, t, b.centerX(), b.centerY()) { icons.act(c, kind(t.id), b.centerX(), b.centerY(), 27f * d, blend(near), a * 0.94f, t.turn) }
     }
     private val drip = RectF()
     private inline fun sway(c: Canvas, t: Tile, x: Float, y: Float, draw: () -> Unit) { c.save(); c.scale(1f - 0.13f * t.wob, 1f + 0.13f * t.wob, x, y); draw(); c.restore() }
@@ -305,13 +332,13 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     // ---------------- Toque ----------------
 
     private var held: Tile? = null
-    /** El dedo cae en una pieza: se hunde ya. */
+    /** El dedo cae en una pieza: crece y se enciende ya. */
     fun press(x: Float, y: Float): Boolean {
         for (i in 0..2) if (hypot(x - keys[i * 2], y - keys[i * 2 + 1]) < 22f * d) { keyDown = i; face.press(i); return true }
         val t = tiles.firstOrNull { it.box.contains(x, y) } ?: return song.contains(x, y)
         // En las anchas lo que se colorea es el círculo del icono, a la izquierda.
         t.tapX = x - (if (t.round) t.box.centerX() else t.box.left + t.box.height() / 2f); t.tapY = y - t.box.centerY(); t.tapAt = SystemClock.uptimeMillis()
-        held = t; t.squash.start(t.push, 1f, 0f, 0.18f, 0.9f, 0.01f); return true
+        t.downX = x; t.downY = y; held = t; t.squash.start(t.push, 1f, 0f, 0.20f, 0.85f, 0.01f); return true
     }
     /** Se levanta o se arrepiente: vuelve con un poco de rebote. */
     fun lift() {
@@ -326,6 +353,8 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     fun key(x: Float, y: Float): Int { for (i in 0..2) if (hypot(x - keys[i * 2], y - keys[i * 2 + 1]) < 22f * d) return i; return if (song.contains(x, y)) 3 else -1 }
 
     companion object { const val SIDE = 20f; const val GAP = 12f; const val KEYS = 28f; private const val ROUND = 60f; private const val ROW = 88f
+        /** Hasta dónde llega la luz del dedo, en dp. */
+        private const val REACH = 128f
         /** Los mismos dos tonos que [hueOf], con el frente un poco más claro mientras avanza. */
         private const val FLOW = """
             uniform float4 box; uniform float2 seed; uniform float2 edge;

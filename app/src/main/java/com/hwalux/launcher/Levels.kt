@@ -308,6 +308,12 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
             // Y su borde coge la luz como el del cristal.
             brim.alpha = ((if (dark) 90 else 120) * alpha).toInt(); c.drawRoundRect(r.left + 0.25f * d, y + 0.25f * d, r.right - 0.25f * d, foot, round, round, brim)
         }
+        // Bajo el dedo el relleno se enciende desde el frente, y el dibujo que queda encima pasa a oscuro para seguir leyéndose.
+        val hot = k.coerceIn(0f, 1f)
+        if (hot > 0.01f && b.shown > 0.002f) {
+            lift.setTranslate(0f, y); blaze.setLocalMatrix(lift); shine.shader = blaze; shine.alpha = ((if (dark) 0.80f else 0.62f) * 255 * alpha * hot).toInt()
+            c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, shine)
+        }
         // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
         c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
         if (b.dust.draw(c, lying, r.bottom - y, alpha)) redraw()
@@ -321,19 +327,25 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         c.restore()
         // Naciendo, el dibujo espera a que haya sitio.
         val seen = if (born < 1f) ((born - 0.45f) / 0.35f).coerceIn(0f, 1f) else 1f; if (seen <= 0f) return
-        ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha * seen).toInt()
         val x = r.centerX(); val low = r.bottom - 30f * d
+        ink.color = over(hot * ((low - y) / (14f * d)).coerceIn(0f, 1f)); ink.alpha = (240 * alpha * seen).toInt()
         c.save(); c.scale(1.25f, 1.25f, x, low)
         if (b === light) sun(c, x, low, b.shown) else device(c, x, low, b.shown)
         c.restore()
-        if (b === light) letter(c, x, r.top + 26f * d, alpha)
+        if (b === light) letter(c, x, r.top + 26f * d, alpha, over(hot * ((r.top + 26f * d - y) / (14f * d)).coerceIn(0f, 1f)))
     }
     private val lying = RectF()
+    private val blaze by lazy { android.graphics.LinearGradient(0f, 0f, 0f, 120f * d, intArrayOf(0xFFFFFFFF.toInt(), 0x9EFFFFFF.toInt(), 0x80FFFFFF.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP) }
+    /** La tinta del dibujo; [k]: cuánto lo tapa el relleno encendido. */
+    private fun over(k: Float): Int {
+        if (!dark) return 0xFF141A2E.toInt()
+        fun ch(to: Int): Int = (255 + (to - 255) * k).toInt()
+        return Color.rgb(ch(0x14), ch(0x1A), ch(0x2E))
+    }
     private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.5f * d; color = Color.WHITE }
     /** La «A» del brillo automático: llena si está activo. */
     private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
-    private fun letter(c: Canvas, x: Float, y: Float, alpha: Float) {
-        val tone = if (dark) Color.WHITE else 0xFF141A2E.toInt()
+    private fun letter(c: Canvas, x: Float, y: Float, alpha: Float, tone: Int) {
         if (auto) { fill.color = tone; fill.alpha = (225 * alpha).toInt(); c.drawCircle(x, y, 9f * d, fill) }
         auto1.color = if (!auto) tone else if (dark) 0xFF1B2350.toInt() else Color.WHITE; auto1.alpha = ((if (auto) 255 else 150) * alpha).toInt()
         c.drawText("A", x, y + 4.1f * d, auto1)

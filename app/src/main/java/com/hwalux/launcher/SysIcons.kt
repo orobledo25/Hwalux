@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,6 +50,39 @@ internal class SysIcons {
 
     /** [x], [y]: el centro. [size]: lo que miden los 24 de la caja, en píxeles. */
     fun draw(c: Canvas, k: Kind, x: Float, y: Float, size: Float, color: Int, alpha: Float) = at(c, x, y, size, color, alpha) { paint(it, k) }
+
+    /**
+     * El dibujo moviéndose al encender o apagar, cada uno a su manera; [p] de 0 a 1. Todos salen de su postura y acaban en ella, así que
+     * se puede empezar en cualquier momento sin que salte.
+     */
+    fun act(c: Canvas, k: Kind, x: Float, y: Float, size: Float, color: Int, alpha: Float, p: Float) {
+        if (p >= 0.999f || p < 0f) { draw(c, k, x, y, size, color, alpha); return }
+        at(c, x, y, size, color, alpha) {
+            val rest = 1f - p; val turn = PI.toFloat() * p
+            when (k) {
+                // Se va por donde apunta y entra por el otro lado, sin salirse de su círculo.
+                Kind.PLANE -> { rim(it); it.translate(0f, -trip(p)); paint(it, k) }
+                Kind.DATA -> { rim(it); it.save(); it.translate(0f, -trip(p)); arrow(it, true); it.restore(); it.translate(0f, trip(p)); arrow(it, false) }
+                // Se recoge en el punto y las ondas vuelven a salir de una en una.
+                Kind.WIFI -> { it.dot(12f, 18.4f, 1.75f); for (j in 0..2) it.bow(12f, 19.4f, 6.1f + 4f * j, -133f, -47f, 2.15f, wave(p, j)) }
+                Kind.NFC -> { it.dot(5f, 12f, 1.8f); for (j in 0..2) it.bow(3f, 12f, 6.6f + 4.4f * j, -40f, 40f, 1.9f, wave(p, j)) }
+                Kind.BLUE -> { it.scale(abs(cos(turn)).coerceAtLeast(0.04f), 1f, 12f, 12f); paint(it, k) }
+                Kind.RING, Kind.SILENT, Kind.VIBRATE -> { it.rotate(24f * sin(4f * turn) * rest, 12f, if (k == Kind.VIBRATE) 12f else 4f); paint(it, k) }
+                Kind.MOON -> { it.rotate(-34f * sin(2f * turn) * rest, 12f, 12f); paint(it, k) }
+                Kind.ROTATE -> { it.rotate(-180f * rest, 12f, 12f); paint(it, k) }
+                Kind.LOCKED -> { it.save(); it.rotate(-180f * rest, 12f, 12f); paint(it, Kind.ROTATE); it.restore(); it.scale(p, p, 12f, 13f); padlock(it) }
+                Kind.DARK -> { it.rotate(-360f * rest, 12f, 12f); paint(it, k) }
+                Kind.PLACE -> { it.translate(0f, -9f * abs(sin(2f * turn)) * rest); paint(it, k) }
+                Kind.TORCH -> { it.translate(0f, -4.5f * sin(turn)); paint(it, k) }
+                else -> paint(it, k)
+            }
+        }
+    }
+    /** Cuánto se ha alejado de su sitio: hasta salir del círculo y, desde el lado contrario, de vuelta. */
+    private fun trip(p: Float) = if (p < 0.4f) (p / 0.4f).let { it * it } * AWAY else ((1f - p) / 0.6f).let { -it * it } * AWAY
+    private fun wave(p: Float, j: Int) = if (p < 0.3f) (1f - p / 0.3f * (1.6f - 0.3f * j)).coerceIn(0f, 1f) else ((p - 0.34f - 0.17f * j) / 0.22f).coerceIn(0f, 1f)
+    private val ring = Path().apply { addCircle(12f, 12f, 26f, Path.Direction.CW) }
+    private fun rim(c: Canvas) { c.clipPath(ring) }
 
     /** Las barras de cobertura, de 0 a 4. */
     fun signal(c: Canvas, n: Int, x: Float, y: Float, size: Float, color: Int, alpha: Float) = at(c, x, y, size, color, alpha) {
@@ -126,11 +160,13 @@ internal class SysIcons {
     }
     private val dome by shape { moveTo(4.8f, 16.8f); quadTo(6.4f, 15f, 6.4f, 12.6f); lineTo(6.4f, 10.2f); cubicTo(6.4f, 2.8f, 17.6f, 2.8f, 17.6f, 10.2f); lineTo(17.6f, 12.6f); quadTo(17.6f, 15f, 19.2f, 16.8f); close() }
 
+    private fun arrow(c: Canvas, up: Boolean) = if (up) c.way(2.1f, 5f, 8.2f, 8.4f, 4.4f, 8.4f, 19.4f) else c.way(2.1f, 19f, 15.8f, 15.6f, 19.6f, 15.6f, 4.6f)
+    private fun padlock(c: Canvas) { c.slab(8.6f, 11.2f, 15.4f, 16.2f, 1.3f); c.bow(12f, 10.8f, 2.1f, -180f, 0f, 1.5f) }
     private fun paint(c: Canvas, k: Kind) {
         when (k) {
             Kind.WIFI -> waves(c, 4)
             Kind.BLUE -> c.way(1.8f, 6.8f, 8f, 17f, 16f, 12f, 20.4f, 12f, 3.6f, 17f, 8f, 6.8f, 16f)
-            Kind.DATA -> { c.way(2.1f, 5f, 8.2f, 8.4f, 4.4f, 8.4f, 19.4f); c.way(2.1f, 19f, 15.8f, 15.6f, 19.6f, 15.6f, 4.6f) }
+            Kind.DATA -> { arrow(c, true); arrow(c, false) }
             Kind.MOON -> c.drawPath(moon, ink(full, 1f))
             Kind.TORCH -> c.drawPath(lamp, ink(full, 1f))
             Kind.RING, Kind.BELL -> { c.drawPath(dome, stroke(1.8f)); c.bow(12f, 17.6f, 2.5f, 25f, 155f, 1.8f) }
@@ -139,7 +175,7 @@ internal class SysIcons {
             Kind.ROTATE, Kind.LOCKED -> {
                 c.bow(12f, 12f, 8.8f, 200f, 338f, 1.8f); c.bow(12f, 12f, 8.8f, 20f, 158f, 1.8f)
                 c.way(1.8f, 20.9f, 5.2f, 20.4f, 9.2f, 16.6f, 8.2f); c.way(1.8f, 3.1f, 18.8f, 3.6f, 14.8f, 7.4f, 15.8f)
-                if (k == Kind.LOCKED) { c.slab(8.6f, 11.2f, 15.4f, 16.2f, 1.3f); c.bow(12f, 10.8f, 2.1f, -180f, 0f, 1.5f) }
+                if (k == Kind.LOCKED) padlock(c)
             }
             Kind.PLACE -> c.drawPath(pin, ink(full, 1f))
             Kind.PLANE -> c.drawPath(plane, ink(full, 1f))
@@ -164,7 +200,7 @@ internal class SysIcons {
         }
     }
 
-    private companion object { const val FAINT = 0.31f }
+    private companion object { const val FAINT = 0.31f; const val AWAY = 37f }
 }
 
 /**
