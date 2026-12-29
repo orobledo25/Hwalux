@@ -165,8 +165,9 @@ class HomeModel(private val context: Context) {
         }
 
         val placed = HashSet<String>()
-        val savedLayout = prefs.getString(KEY_LAYOUT, null)
+        val savedLayout = prefs.getString(KEY_LAYOUT, null); newborn = savedLayout == null
         val savedDock = prefs.getString(KEY_DOCK, null)
+        findSwaps(apps, savedLayout, savedDock)
 
         items.clear(); dock.clear()
         if (savedDock != null) {
@@ -177,8 +178,8 @@ class HomeModel(private val context: Context) {
                     val dial = k.substringBefore('/') + "/com.android.contacts.activities.DialtactsActivity"
                     if (apps.containsKey(dial)) k = dial
                 }
-                val a = apps[k] ?: continue
-                if (placed.add(k)) dock.add(a)
+                val a = apps[k] ?: swaps[k] ?: continue
+                if (placed.add(a.key)) dock.add(a)
             }
             prefs.edit().putBoolean("fix_dialer_dock_v1", true).apply()
         } else {
@@ -195,12 +196,12 @@ class HomeModel(private val context: Context) {
                 var posAt = -1
                 when (p[0]) {
                     "A" -> if (p.size >= 2) {
-                        val a = apps[p[1]]
+                        val a = apps[p[1]] ?: swaps[p[1]]
                         if (a != null && placed.add(a.key)) { item = AppItem(a); posAt = 2 }
                     }
                     "F" -> if (p.size >= 3) {
                         val list = ArrayList<AppInfo>()
-                        for (k in splitOn(p[2], ',')) { val a = apps[k] ?: continue; if (placed.add(k)) list.add(a) }
+                        for (k in splitOn(p[2], ',')) { val a = apps[k] ?: swaps[k] ?: continue; if (placed.add(a.key)) list.add(a) }
                         // Antes solo había un número: 1 (normal) o 2 (2×2).
                         val fx = p.getOrNull(6)?.toIntOrNull()?.coerceIn(1, FolderItem.MAX_X) ?: 1
                         val fy = (p.getOrNull(7)?.toIntOrNull() ?: fx).coerceIn(1, 2)
@@ -269,6 +270,66 @@ class HomeModel(private val context: Context) {
         val asked = Pins.asked(context); pinsPlaced = asked
         for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && (it.app.component.packageName in fresh && it.app.shortcut == null || it.app.key in asked)) { if (placeFree(it, from)) items.add(it) }
         return this
+    }
+
+    /** Recién hecho: no había ninguno guardado. */
+    var newborn = false
+
+    /**
+     * Las sueltas de la primera página que menos se abren dejan su sitio a las que se abren bastante más y no están en el escritorio. Lo demás
+     * no se toca, y las que salen siguen en el cajón. Solo si la persona lo encendió. Devuelve cuántas cambió.
+     */
+    fun freshenFirst(): Int {
+        val s = Usage.scores(context); var n = 0
+        val good = allApps.filter { AppSorter.used(s[it.key]) && !isOnDesktop(it) }.sortedByDescending { s[it.key] ?: 0f }
+        val spots = items.filter { it is AppItem && it.page == 0 && it.app.shortcut == null }.map { it as AppItem }.sortedBy { s[it.app.key] ?: 0f }
+        for ((i, a) in good.withIndex()) {
+            val old = spots.getOrNull(i) ?: break
+            if ((s[a.key] ?: 0f) < (s[old.app.key] ?: 0f) * 1.5f + 1f) break
+            items[items.indexOf(old)] = AppItem(a).also { it.page = old.page; it.col = old.col; it.row = old.row }; n++
+        }
+        if (n > 0) save()
+        return n
+    }
+
+    /** Entrada guardada que ya no existe → la que la sustituye. */
+    val swaps = HashMap<String, AppInfo>()
+    /** Alguna app instalada no tiene ahora mismo ninguna entrada: puede estar a medio cambiar de icono. */
+    var halfway = false
+        private set
+
+    /**
+     * Una app que deja elegir su icono (Firefox, por ejemplo) tiene una entrada por cada uno: apaga la que se usaba y enciende otra. Es la
+     * misma app, así que la nueva ocupa el sitio de la que falta, en vez de perderse el icono. Lo mismo si una actualización le cambia el
+     * nombre a su entrada. Solo valen las que no están ya puestas: Teléfono y Contactos, por ejemplo, son dos entradas de la misma app.
+     */
+    private fun findSwaps(apps: Map<String, AppInfo>, layout: String?, dockLine: String?) {
+        swaps.clear(); halfway = false
+        val saved = LinkedHashSet<String>()
+        if (dockLine != null) saved.addAll(splitOn(dockLine, ','))
+        if (layout != null) for (line in splitOn(layout, '\n')) {
+            val p = splitOn(line, '\t')
+            if (p[0] == "A" && p.size >= 2) saved.add(p[1]) else if (p[0] == "F" && p.size >= 3) saved.addAll(splitOn(p[2], ','))
+        }
+        val pm = context.packageManager
+        val used = HashSet<String>()
+        for (k in saved) {
+            if (apps.containsKey(k)) continue
+            val cn = ComponentName.unflattenFromString(k) ?: continue
+            if (Pins.isPin(cn)) continue
+            var pick: AppInfo? = null; var any = false
+            for (a in apps.values) {
+                if (a.component.packageName != cn.packageName || a.shortcut != null) continue
+                any = true
+                if (a.key in saved || a.key in used) continue
+                // Si hay varias, la que la app ha encendido a propósito.
+                val on = try { pm.getComponentEnabledSetting(a.component) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED } catch (_: Throwable) { false }
+                if (pick == null || on) pick = a
+                if (on) break
+            }
+            if (pick != null) { swaps[k] = pick; used.add(pick.key) }
+            else if (!any && try { pm.getApplicationInfo(cn.packageName, 0).enabled } catch (_: Throwable) { false }) halfway = true
+        }
     }
 
     /** Las apps vistas en esta carga y cuándo; se apuntan con el primer [save], cuando la carga ya se ha dado por buena. */
@@ -444,8 +505,38 @@ class HomeModel(private val context: Context) {
 
     fun isOnDesktop(app: AppInfo) = dock.contains(app) || gridItemOf(app) != null || folderOf(app) != null
 
-    /** Modo cajón: quita la app del escritorio (no la desinstala). */
-    fun removeFromDesktop(app: AppInfo) { detach(app); compactPages(); save() }
+    /** Modo cajón: quita la app del escritorio (no la desinstala). Con [close], las de detrás cierran su hueco. */
+    fun removeFromDesktop(app: AppInfo, close: Boolean = false) {
+        val at = gridItemOf(app) ?: folderOf(app)
+        detach(app)
+        if (close && at != null && at.spanX == 1 && at.spanY == 1) closeGap(at.page, at.col, at.row)
+        compactPages(); save()
+    }
+
+    /**
+     * Cierra el hueco de una casilla: lo que va detrás, en orden de lectura, corre un lugar hasta el primer hueco que ya hubiera. Así no se
+     * deshacen los que la persona dejó a propósito. Los widgets y las carpetas grandes no se mueven, y nada cambia de página.
+     */
+    fun closeGap(page: Int, col: Int, row: Int) {
+        if (!inBounds(page, col, row, 1, 1) || itemAt(page, col, row) != null) return
+        val n = spec.cols * spec.rows; val who = arrayOfNulls<HomeItem>(n)
+        for (it in items) if (it.page == page) for (y in it.row until it.row + it.spanY) for (x in it.col until it.col + it.spanX) {
+            val k = y * spec.cols + x; if (k in 0 until n) who[k] = it
+        }
+        val line = (spec.firstRow(page) * spec.cols until n).filter { k -> who[k].let { it == null || it.spanX == 1 && it.spanY == 1 } }
+        var t = line.indexOf(row * spec.cols + col); if (t < 0) return
+        while (t + 1 < line.size) {
+            val it = who[line[t + 1]] ?: break
+            it.col = line[t] % spec.cols; it.row = line[t] / spec.cols; t++
+        }
+    }
+
+    /** Lo mismo que [o], de otra carga del escritorio, si sigue en su casilla (la página puede haber cambiado de número). */
+    fun twin(o: HomeItem): HomeItem? = items.firstOrNull { it.col == o.col && it.row == o.row && when (o) {
+        is WidgetItem -> it is WidgetItem && it.widgetId == o.widgetId
+        else -> { val keys = keysOf(it); keysOf(o).any { k -> k in keys } }
+    } }
+    private fun keysOf(it: HomeItem): List<String> = when (it) { is AppItem -> listOf(it.app.key); is FolderItem -> it.apps.map { a -> a.key }; is WidgetItem -> emptyList() }
 
     fun addToDesktop(app: AppInfo, page: Int): Boolean {
         if (isOnDesktop(app)) return true
@@ -721,6 +812,8 @@ class HomeModel(private val context: Context) {
          */
         @Volatile var holdPage = -1
         private const val KEY_LAYOUT = "layout"
+        /** Ya hay un escritorio guardado. */
+        fun saved(context: Context) = context.getSharedPreferences("hwalux_home", Context.MODE_PRIVATE).contains(KEY_LAYOUT)
         private const val KEY_SEEN = "seen_apps"
         private const val KEY_SEEN_AT = "seen_apps_at"
         /** Lo que puede tardar en terminar una instalación: su hora es la de cuando empezó. */

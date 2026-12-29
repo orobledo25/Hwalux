@@ -22,15 +22,30 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Las tarjetas del bloqueo en el cristal de Hwalux: el canto dobla el fondo y coge la luz según se inclina el teléfono. */
-internal class CardGlass(private val d: Float, private val dark: Boolean) {
+internal class CardGlass(private val d: Float, private val dark: Boolean, /** Más cristal y menos lámina, para los paneles: el velo, más fino, y el canto, más grueso. */ private val rich: Boolean = false) {
     private val g = GlassMaterial(GlassMaterial.ONE)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     fun draw(c: Canvas, box: RectF, r: Float, soft: Shader, alpha: Float, tiltX: Float, tiltY: Float) {
         g.clear(); g.add(box, r)
         // El blanco justo para leer encima, con la tinta clara o la oscura.
-        g.tint = if (dark) 0.15f else 0.40f; g.refractPx = 20f * d; g.bezelPx = 13f * d; g.chroma = 0.09f; g.shadow = 0.45f
+        if (rich) { g.tint = if (dark) 0.09f else 0.27f; g.refractPx = 38f * d; g.bezelPx = min(20f * d, min(box.width(), box.height()) * 0.34f); g.chroma = 0.06f; g.shadow = 0.6f }
+        else { g.tint = if (dark) 0.15f else 0.40f; g.refractPx = 20f * d; g.bezelPx = 13f * d; g.chroma = 0.09f; g.shadow = 0.45f }
         p.shader = g.paintShader(soft, tiltX, tiltY); p.alpha = (255 * alpha).toInt()
         c.drawRect(box.left - ROOM * d, box.top - ROOM * d, box.right + ROOM * d, box.bottom + ROOM * d, p)
+    }
+    private var trio: GlassMaterial? = null
+    /** Prepara el cristal de los botones antes del primer gesto: hacerlo a mitad del dedo sería un tropiezo. */
+    fun warm() { if (trio == null) trio = GlassMaterial(GlassMaterial.THREE) }
+    /** La tarjeta y los botones que salen de ella, en un solo cristal: hasta [merge] px de distancia siguen unidos por un cuello. */
+    fun drops(c: Canvas, box: RectF, r: Float, one: RectF, two: RectF, merge: Float, soft: Shader, tiltX: Float, tiltY: Float) {
+        val m = trio ?: GlassMaterial(GlassMaterial.THREE).also { trio = it }
+        m.clear(); m.add(box, r); var right = box.right
+        for (b in arrayOf(one, two)) if (!b.isEmpty) { m.add(b, min(b.width(), b.height()) / 2f); right = max(right, b.right) }
+        if (rich) { m.tint = if (dark) 0.09f else 0.27f; m.refractPx = 38f * d; m.bezelPx = 20f * d; m.chroma = 0.06f; m.shadow = 0.6f }
+        else { m.tint = if (dark) 0.15f else 0.40f; m.refractPx = 20f * d; m.bezelPx = 13f * d; m.chroma = 0.09f; m.shadow = 0.45f }
+        m.mergePx = merge
+        p.shader = m.paintShader(soft, tiltX, tiltY); p.alpha = 255
+        c.drawRect(box.left - ROOM * d, box.top - ROOM * d, right + ROOM * d, box.bottom + ROOM * d, p)
     }
     /** Lo que ocupa la sombra alrededor, en dp. */
     companion object { const val ROOM = 14f }
@@ -40,10 +55,10 @@ internal class CardGlass(private val d: Float, private val dark: Boolean) {
  * La tarjeta de música debajo del reloj del bloqueo. Al tocarla, la carátula crece hasta ser un álbum y su color llena la
  * pantalla; es la misma tarjeta todo el tiempo: cada pieza viaja de un sitio al otro.
  */
-internal class MusicCard(private val d: Float, private val dark: Boolean, private val redraw: () -> Unit) {
+internal class MusicCard(private val d: Float, private val dark: Boolean, rich: Boolean = false, private val redraw: () -> Unit) {
     private val ink = if (dark) Color.WHITE else 0xFF141A2E.toInt()
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pane = CardGlass(d, dark)
+    private val pane = CardGlass(d, dark, rich)
     private val flat = Paint(Paint.ANTI_ALIAS_FLAG)
     private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val wash = Paint(Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -151,7 +166,11 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
 
     val spreading: Boolean get() = if (grow.isRunning) grow.target > 0.5f else open > 0.5f
     /** Abrir el álbum también deja la tarjeta arriba: al cerrarlo vuelve a ella. */
-    fun spread(on: Boolean) { if (on) { lift.cancel(); up = 1f }; grow.start(open, if (on) 1f else 0f, 0f, 0.46f, 0.86f, 0.0008f) }
+    fun spread(on: Boolean) {
+        // Desde la píldora, la tarjeta sube a la vez que se abre: antes aparecía arriba de golpe.
+        if (on && up < 1f && !(lift.isRunning && lift.target > 0.5f)) raise(true)
+        grow.start(open, if (on) 1f else 0f, 0f, 0.46f, 0.86f, 0.0008f)
+    }
 
     /** Un paso de lo que cambia solo; devuelve si aún queda camino. */
     fun step(): Boolean {

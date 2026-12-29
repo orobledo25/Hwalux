@@ -40,6 +40,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Escritorio de Hwalux Launcher.
@@ -101,7 +102,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             cancelDrag(); resizing = null; field = value
             // La carpeta abierta sigue abierta tras recargar: se busca la misma en lo nuevo.
             openFolder?.let { f -> value?.folders()?.firstOrNull { it.name == f.name && it.page == f.page && it.col == f.col && it.row == f.row }?.let { openFolder = it; panelPos.clear() } }
-            anim.clear(); miniSheets.clear(); prepareSheets(); clampScroll(); sceneRev++; invalidate()
+            anim.clear(); filling = filling?.onto(value)
+            miniSheets.clear(); prepareSheets(); clampScroll(); sceneRev++; invalidate()
         }
     var dark = false
     var insetTop = 0
@@ -155,7 +157,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     var made = false
     /** La foto es más ancha que la pantalla y se recorre al cambiar de página. */
     var roam = false
-    val darkInk: Boolean get() = !dark && (photo == null || photoLight > 0.74f) && (photo != null && !made || Palettes.lightness(palette) > 0.76f)
+    val darkInk: Boolean get() = !dark && (if (photo == null) Palettes.lightness(palette) > 0.76f else photoLight > (if (made) 0.68f else 0.74f))
     private val photoRect = RectF()
     /** La foto del fondo sin desenfocar, para el reloj de cristal claro. */
     private var sharpOf: android.graphics.Bitmap? = null
@@ -516,6 +518,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         open(onOpen, soft)
     }
 
+    /** Esquinas de la pantalla, como parte de su ancho, y cuánto se alargan las animaciones: para quien mueva la ventana de verdad. */
+    val fullCorner: Float get() = (if (screenRadius > 0) screenRadius.toFloat() else 40f * d) / max(width, 1)
+    val pace: Float get() = speed
+
+    /** Por dónde va la apertura en cada cuadro, en segundos: la ventana de verdad se mueve con este reloj y no con el suyo. */
+    var onOpenStep: ((Float) -> Unit)? = null
     private fun open(onOpen: Runnable, soft: Boolean = false) {
         softOpen = soft
         val whole = if (soft) SOFT_S else OPEN_S
@@ -524,7 +532,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         opening = true
         var done = false
         val a = Timeline { t, end ->
-            stepOpen(t)
+            stepOpen(t); onOpenStep?.invoke(t)
             invalidate(); onWindowFrame?.invoke()
             // Una app que ya estaba en memoria nos tapa enseguida: se pide de modo que aparezca
             // justo cuando la ventana llena la pantalla, ni antes (se cortaría) ni después.
@@ -689,7 +697,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Se ve la ventana de una app, abriéndose, cerrándose o llenando la pantalla. */
     val windowShown: Boolean get() = launchProgress >= 0f
     /** Una ventana parada: con el escritorio delante y sin nada abriéndose, lo tapa todo. */
-    val windowStill: Boolean get() = windowShown && launchAnim?.isRunning != true && closeAnim?.isRunning != true
+    val windowStill: Boolean get() = !floating && windowShown && launchAnim?.isRunning != true && closeAnim?.isRunning != true
     fun windowState() = "held=$held opening=$opening closing=$closing p=$launchProgress in=$launchIn widget=$launchWidget drawer=$drawerAmt"
     val windowPkg: String? get() = launchPkg
     val windowApp: AppInfo? get() = launchApp
@@ -777,6 +785,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private val IN_DRAWER = 3
     /** Su icono no está a la vista: la ventana se desvanece al cerrarse en vez de ir hasta él. */
     private var launchFade = false
+
+    /** La app de la entrada [old] cambió de icono, quizá estando abierta: su ventana vuelve al de ahora. */
+    fun swapped(old: String, app: AppInfo) { if (launchApp?.key == old) { launchApp = app; launchIcon = app.icon } }
 
     /**
      * Donde se ve ahora el icono de una app abierta desde el cajón: el dock o la página actual,
@@ -900,6 +911,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var closing = false
     /** Vuelve la ventana de una app (con el dedo o sola): no es momento de la entrada del desbloqueo. */
     val returning: Boolean get() = held || closing
+    /** Soltada hacia el inicio, volviendo a su icono. */
+    val closingHeld: Boolean get() = held && closing
     private var closeAnim: Timeline? = null
     private val closeRect = RectF()
     private var closeRadius = 0f
@@ -962,8 +975,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * Si se abrió desde aquí volverá al mismo icono; si no, al que esté a la vista.
      */
     fun hold(seen: String?, picture: android.graphics.Bitmap, bare: Boolean, apps: List<AppInfo>) {
-        this.bare = bare; grow = null
+        this.bare = bare; grow = null; floating = false; alive = false
         val app = ownerOf(seen, apps); val pkg = app?.component?.packageName ?: seen
+        val flying = launchAnim?.isRunning == true && opening && launchProgress in 0f..0.999f && !closeRect.isEmpty
+        if (flying) { catchRect.set(closeRect); catchCorner = closeRadius; catchScale = homeScale }
         launchAnim?.cancel(); closeAnim?.cancel()
         // Desbloquear abriendo un aviso deja a medias la entrada del escritorio (todo esperando lejos):
         // la ventana aterrizaría en su icono y este aún subiría desde abajo.
@@ -986,14 +1001,31 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         logReturn("con el dedo")
         held = true; opening = true; launchProgress = 1f
         sceneKey = emptyArray() // una vez por gesto se graba entero
-        fromFull(); dragHeld(0f, 0f)
+        fromFull(); endCatch()
+        // Cogida al vuelo mientras se abría: sigue desde donde iba y alcanza al dedo, sin saltar a la pantalla entera.
+        if (flying) {
+            catchLeft = 1f
+            catchAnim = Timeline { t, end ->
+                catchLeft = if (end) 0f else (1f - Motion.spring(t, 0.16f, 1f)).coerceIn(0f, 1f)
+                if (held && !closing) dragHeld(catchDx, heldUp)
+            }.also { it.start(0.24f, speed) }
+        }
+        dragHeld(0f, 0f)
     }
+    private val catchRect = RectF()
+    private var catchCorner = 0f
+    private var catchScale = 0.88f
+    /** Lo que aún le falta a la ventana cogida al vuelo para ir con el dedo, de 1 a 0. */
+    private var catchLeft = 0f
+    private var catchDx = 0f
+    private var catchAnim: Timeline? = null
+    private fun endCatch() { catchAnim?.cancel(); catchAnim = null; catchLeft = 0f }
 
     /** Lo que ha recorrido el dedo, en píxeles ([up], hacia arriba). */
     fun dragHeld(dx: Float, up: Float) {
         val w = width.toFloat(); val h = height.toFloat()
         if (!held || w <= 0f || h <= 0f) return
-        val y = max(up, 0f); heldUp = y
+        val y = max(up, 0f); heldUp = y; catchDx = dx
         // Encoge rápido al principio y cada vez menos, sin llegar a un tope seco.
         val s = HELD_MIN + (1f - HELD_MIN) * exp(-1.57f * y / h)
         val cx = w / 2f + dx * 0.7f
@@ -1001,12 +1033,47 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         closeRadius = closeRect.width() * fromCorner
         closeAlpha = 1f; closeMove = 0f
         homeScale = 0.88f
+        val k = catchLeft
+        if (k > 0f) {
+            closeRect.set(closeRect.left + catchRect.left * k, closeRect.top + catchRect.top * k, closeRect.right + (catchRect.right - w) * k, closeRect.bottom + (catchRect.bottom - h) * k)
+            closeRadius = lerp(closeRadius, catchCorner, k); homeScale = lerp(homeScale, catchScale, k)
+        }
         invalidate(); onWindowFrame?.invoke()
+    }
+
+    /** Va a quedarse como ventana flotante de EMUI: la imagen vuela a su sitio y espera ahí, sin volver a su icono. */
+    var floating = false
+        private set
+    fun floatHeld() {
+        if (!held) return
+        closeAnim?.cancel(); floating = true
+        val a = RectF(closeRect); val r0 = closeRadius; val w = width.toFloat(); val h = height.toFloat()
+        val b = RectF(w * 0.107f, h * 0.205f, w * 0.89f, h * 0.792f); val z = homeScale
+        closeAnim = Timeline { t, end ->
+            val p = if (end) 1f else Motion.spring(t, 0.34f, 0.92f)
+            closeRect.set(lerp(a.left, b.left, p), lerp(a.top, b.top, p), lerp(a.right, b.right, p), lerp(a.bottom, b.bottom, p))
+            closeRadius = lerp(r0, 18f * d, p); homeScale = lerp(z, 1f, p.coerceAtMost(1f))
+            invalidate(); onWindowFrame?.invoke()
+        }.also { it.start(0.5f, speed) }
+    }
+    /** La de verdad ya está delante (o no pudo ser): la imagen se va. */
+    fun endFloat() {
+        if (!floating) return
+        closeAnim?.cancel()
+        closeAnim = Timeline { t, end ->
+            closeAlpha = if (end) 0f else 1f - (t / 0.12f).coerceIn(0f, 1f)
+            if (end) {
+                floating = false; held = false; closing = false; forgetShot(); fromFull()
+                launchProgress = -1f; launchApp = null; opening = false; homeScale = 1f; returnProgress = 1f
+            }
+            invalidate(); onWindowFrame?.invoke()
+        }.also { it.start(0.13f, 1f) }
     }
 
     /** Se soltó hacia el inicio: la ventana sigue desde donde está, con el impulso del dedo, hasta su icono. */
     fun releaseHeld(vx: Float, vy: Float) {
         if (!held) return
+        endCatch()
         fromRect.set(closeRect)
         flingX = vx.coerceIn(-6000f, 6000f); flingY = vy.coerceIn(-6000f, 6000f)
         // Lo que de verdad llevaba la ventana, que con el dedo se mueve bastante menos que él y va encogiendo: ver [dragHeld].
@@ -1020,6 +1087,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** El dedo se arrepintió: la app vuelve a llenar la pantalla. */
     fun cancelHeld(done: Runnable) {
         if (!held) return
+        endCatch()
         val a = RectF(closeRect)
         closeAnim = Timeline { t, end ->
             val p = if (end) 1f else Motion.spring(t, 0.28f, 1f)
@@ -1045,7 +1113,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      */
     fun toCard(centered: Boolean, response: Float) {
         if (!held) return
-        closeAnim?.cancel()
+        endCatch(); closeAnim?.cancel()
         val a = RectF(closeRect); val r0 = closeRadius
         val w = width.toFloat(); val h = height.toFloat()
         val cw = (w * CARD_W).roundToInt().toFloat(); val ch = (h - insetTop) * CARD_W
@@ -1058,6 +1126,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             invalidate(); onWindowFrame?.invoke()
         }.also { it.start(0.45f, speed) }
     }
+    /** Dónde queda en las recientes la tarjeta del centro. */
+    fun cardPlace(out: RectF): Float {
+        val w = width.toFloat(); val cw = (w * CARD_W).roundToInt().toFloat(); val ch = (height - insetTop) * CARD_W
+        out.set((w - cw) / 2f, height * CARD_Y - ch / 2f, (w + cw) / 2f, height * CARD_Y + ch / 2f)
+        return CARD_CORNER * d
+    }
     /** Medidas de la tarjeta central de EMUI 16: ancho y centro como parte de la pantalla, y esquinas en dp. */
     private val CARD_W = 0.6f
     private val CARD_Y = 0.5158f
@@ -1067,14 +1141,14 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Se acaba el gesto sin ir al inicio: la app sigue delante o se pasa a recientes. */
     fun dropHeld() {
         if (!held) return
-        closeAnim?.cancel(); held = false; closing = false; forgetShot(); fromFull()
+        endCatch(); closeAnim?.cancel(); held = false; closing = false; forgetShot(); fromFull()
         if (hadWindow) { poseWindow(0f, 0f); launchProgress = 1f; opening = true }
         else { launchProgress = -1f; launchApp = null; opening = false; homeScale = 1f }
         returnProgress = 1f
         invalidate(); onWindowFrame?.invoke()
     }
 
-    private fun forgetShot() { shot = null; shotCut = 0f; apart = false; if (grow == null) dropPicture() }
+    private fun forgetShot() { dropHaze(); alive = false; shot = null; shotCut = 0f; apart = false; if (grow == null) dropPicture() }
     var homeScale = 1f
         private set
     /** Radio de las esquinas de la pantalla, el de la ventana al empezar a cerrarse (0 = el sistema no lo dice). */
@@ -1131,16 +1205,22 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         riseAnim?.cancel()
         closeAnim?.cancel(); endReturn()
         riseT = 0f; riseEnds.clear()
+        // Sale con la misma luz que tiene el reloj que se va.
+        tilt.adopt(); sceneRev++
         poseRiseWidgets(); invalidate()
         return true
     }
-    fun playRise() {
+    /** [touch]: se desbloqueó con la huella. Todo sale del lector, en el borde derecho. [drop]: solo se abulta el borde ahí, y lo demás aparece quieto. */
+    fun playRise(touch: Boolean = false, drop: Boolean = false) {
         if (riseT < 0f) return
+        riseTouch = touch; riseDrop = drop
         riseAnim = Timeline { t, end ->
             if (end) endRise() else { riseT = max(t, 0.001f); poseRiseWidgets() }
             invalidate()
-        }.also { it.start(RISE_S, speed) }
+        }.also { it.start(if (drop) DROP_S else RISE_S, speed) }
     }
+    /** La gota de la huella, entera: se infla, casi no se queda y se va. Más largo se siente como una espera. */
+    private val DROP_S = 0.46f
     fun endRise() {
         riseAnim?.cancel()
         if (riseT < 0f) return
@@ -1150,9 +1230,16 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         invalidate()
     }
     /** Lo que lleva nacido algo que está a la altura [y] (0 a 1): posición y transparencia. */
-    private fun riseTime(y: Float) = riseT - RISE_STEP * (y / max(height, 1)).coerceIn(0f, 1f)
-    private fun riseScale(y: Float): Float { val t = riseTime(y); return if (t <= 0f) RISE_FAR else lerp(RISE_FAR, 1f, Motion.spring(t, 0.52f, 0.86f)) }
-    private fun riseAlpha(y: Float): Float { val k = (riseTime(y) / 0.26f).coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
+    private var riseTouch = false
+    private var riseDrop = false
+    /** A qué altura está el lector (el botón de encendido), como parte de la pantalla. */
+    private val KEY_Y = 0.40f
+    private val risePivotX: Float get() = if (riseTouch) width.toFloat() else width / 2f
+    private val risePivotY: Float get() = height * (if (riseTouch) KEY_Y else RISE_FROM)
+    // Con la huella, primero lo que está a su altura; lo demás, según se aleja.
+    private fun riseTime(y: Float): Float { if (riseDrop) return riseT; val k = y / max(height, 1); return riseT - RISE_STEP * (if (riseTouch) abs(k - KEY_Y) / (1f - KEY_Y) else k).coerceIn(0f, 1f) }
+    private fun riseScale(y: Float): Float { if (riseDrop) return 1f; val t = riseTime(y); return if (t <= 0f) RISE_FAR else lerp(RISE_FAR, 1f, Motion.spring(t, 0.52f, 0.86f)) }
+    private fun riseAlpha(y: Float): Float { val k = (riseTime(y) / (if (riseDrop) 0.16f else 0.26f)).coerceIn(0f, 1f); return k * k * (3f - 2f * k) }
     private fun poseRiseWidgets() { for (v in widgetViews.values) if (v !== heldClock) v.transitionAlpha = riseAlpha(bandCenter(v.translationY + v.height * v.scaleY / 2f)) }
 
     /** El reloj que recibe la hora del bloqueo: no nace con lo demás y se ve cuanto diga [holdClock]. */
@@ -1199,8 +1286,74 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         return if (riseEnds.isEmpty()) y else (top + height) / 2f
     }
 
+    private val touchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val touchPath = android.graphics.Path()
+    /** El dedo en el lector: el borde se hincha ahí como una gota de cristal y de ella sale una onda de luz tenue que cruza el escritorio. */
+    private fun drawTouch(c: Canvas, w: Float, h: Float) {
+        val t = riseT; val y = h * KEY_Y
+        val q = (t / 0.80f).coerceIn(0f, 1f)
+        if (q > 0f && q < 1f) {
+            val r = lerp(24f * d, hypot(w, h * (1f - KEY_Y)) * 1.12f, 1f - (1f - q) * (1f - q))
+            // Fuerte junto al dedo y cada vez más tenue: al llegar al otro lado ya no está.
+            val a = (q / 0.08f).coerceAtMost(1f) * (1f - q) * (1f - q)
+            val k = if (dark) 0.42f else 0.50f
+            fun tone(rgb: Int, v: Float) = ((255 * a * v * k).toInt() shl 24) or rgb
+            touchPaint.shader = android.graphics.RadialGradient(w, y, r, intArrayOf(tone(0x7A6BFF, 0.35f), tone(0x7A6BFF, 0.30f), tone(0x9C7BFF, 0.75f), tone(0xC4B8FF, 1f), tone(0x5E8BFF, 0.45f), 0x005E8BFF),
+                floatArrayOf(0f, 0.45f, 0.74f, 0.86f, 0.94f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(w, y, r, touchPaint); touchPaint.shader = null
+        }
+        // Se hincha enseguida y se recoge con un muelle.
+        val out = if (t < 0.10f) (t / 0.10f).let { it * (2f - it) } else 1f - Motion.spring(t - 0.10f, 0.34f, 0.72f)
+        if (t <= 0f || t > 0.75f || out <= 0.01f) return
+        val deep = 17f * d * out; val tall = (40f + 16f * (1f - out)) * d
+        touchPath.rewind(); touchPath.moveTo(w + 2f * d, y - tall)
+        touchPath.cubicTo(w - 1f * d, y - tall * 0.52f, w - deep, y - tall * 0.42f, w - deep, y)
+        touchPath.cubicTo(w - deep, y + tall * 0.42f, w - 1f * d, y + tall * 0.52f, w + 2f * d, y + tall); touchPath.close()
+        val seen = min(1f, out * 1.6f)
+        touchPaint.style = Paint.Style.FILL
+        touchPaint.shader = LinearGradient(w - deep, 0f, w, 0f, ((90 * seen).toInt() shl 24) or 0xFFFFFF, ((40 * seen).toInt() shl 24) or 0x8FA0FF, Shader.TileMode.CLAMP)
+        c.drawPath(touchPath, touchPaint); touchPaint.shader = null
+        touchPaint.style = Paint.Style.STROKE; touchPaint.strokeWidth = 1f * d; touchPaint.color = ((170 * seen).toInt() shl 24) or 0xFFFFFF
+        c.drawPath(touchPath, touchPaint); touchPaint.style = Paint.Style.FILL; touchPaint.color = Color.BLACK
+    }
+
+    private val glowTurn = android.graphics.Matrix()
+    /** La otra manera de la huella: bajo el pulgar el borde se abulta como una gota de cristal, casi no se queda y se va. No llega al centro y el escritorio no se mueve. */
+    private fun drawBalloon(c: Canvas, w: Float, y: Float) {
+        val t = riseT; if (t <= 0f) return
+        val p = ((t - 0.19f) / 0.26f).coerceIn(0f, 1f)
+        // Se infla con un poco de rebote; al irse, despacio al principio y cada vez más deprisa hacia el borde.
+        val g = Motion.spring(t, 0.20f, 0.62f) * (1f - p * sqrt(p)); if (g <= 0.03f) return
+        // Del ancho de un pulgar y poco salida: es lo que hace que parezca empujada por el dedo y no un globo suelto.
+        val out = 23f * d * g; val half = 70f * d * (0.80f + 0.20f * g); val e = w + 2f * d; val top = w - out
+        touchPath.rewind(); touchPath.moveTo(e, y - half)
+        touchPath.cubicTo(w, y - half * 0.62f, top, y - half * 0.66f, top, y)
+        touchPath.cubicTo(top, y + half * 0.66f, w, y + half * 0.62f, e, y + half); touchPath.close()
+        val seen = min(1f, g * 1.8f); fun tone(a: Int, rgb: Int) = ((a * seen).toInt() shl 24) or rgb
+        // Una sombra suave la despega del fondo, también si es claro.
+        touchPaint.style = Paint.Style.STROKE; touchPaint.color = tone(if (dark) 18 else 8, 0x1B1F4A)
+        for (i in 1..4) { touchPaint.strokeWidth = i * 2.6f * d; c.drawPath(touchPath, touchPaint) }
+        touchPaint.style = Paint.Style.FILL; touchPaint.color = Color.BLACK
+        // Cristal: más denso en la curva y casi vacío hacia el borde de la pantalla.
+        touchPaint.shader = LinearGradient(top, 0f, w, 0f, intArrayOf(tone(150, 0x9FAEFF), tone(74, 0xC4CEFF), tone(58, 0xDDE4FF)), floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
+        c.drawPath(touchPath, touchPaint)
+        // La luz, arriba y alargada siguiendo la curva, y su reflejo abajo.
+        glow(c, w - out * 0.62f, y - half * 0.20f, out * 0.30f, tone(135, 0xFFFFFF), 0x00FFFFFF)
+        glow(c, w - out * 0.34f, y + half * 0.28f, out * 0.40f, tone(80, 0xBFA8FF), 0x00BFA8FF)
+        touchPaint.shader = null
+        touchPaint.style = Paint.Style.STROKE; touchPaint.strokeWidth = 1.1f * d; touchPaint.color = tone(190, 0xFFFFFF)
+        c.drawPath(touchPath, touchPaint); touchPaint.style = Paint.Style.FILL; touchPaint.color = Color.BLACK
+    }
+    /** Una luz alargada dentro de la gota: el propio trazado la recorta. */
+    private fun glow(c: Canvas, x: Float, y: Float, r: Float, from: Int, to: Int) {
+        glowTurn.setScale(1f, 3.4f); glowTurn.postTranslate(x, y)
+        touchPaint.shader = android.graphics.RadialGradient(0f, 0f, max(r, 0.1f), from, to, Shader.TileMode.CLAMP).apply { setLocalMatrix(glowTurn) }
+        c.drawPath(touchPath, touchPaint)
+    }
+
     private fun drawRise(canvas: Canvas, w: Int, h: Int) {
         canvas.drawRenderNode(bgNode)
+        if (riseTouch && !riseDrop) drawTouch(canvas, w.toFloat(), h.toFloat())
         if (riseEnds.isEmpty()) { splitRise(); poseRiseWidgets() }
         while (riseNodes.size <= riseEnds.size) riseNodes.add(RenderNode("hg-rise-${riseNodes.size}").apply { setHasOverlappingRendering(false) })
         for (i in 0..riseEnds.size) {
@@ -1211,11 +1364,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             val a = riseAlpha(y)
             if (a <= 0.004f) continue
             if (!n.hasDisplayList() || n.width != w || n.height != h) {
-                n.setPosition(0, 0, w, h); n.pivotX = w / 2f; n.pivotY = h * RISE_FROM
+                n.setPosition(0, 0, w, h)
                 n.beginRecording(w, h).drawRenderNode(contentNode); n.endRecording()
             }
             riseClip.set(0, top.roundToInt(), w, bottom.roundToInt()); n.setClipRect(riseClip)
             val s = riseScale(y)
+            n.pivotX = risePivotX; n.pivotY = risePivotY
             n.scaleX = s; n.scaleY = s; n.alpha = a
             canvas.drawRenderNode(n)
         }
@@ -1228,7 +1382,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (child.transitionAlpha <= 0.004f) return false
         val s = riseScale(bandCenter(child.translationY + child.height * child.scaleY / 2f))
         canvas.save()
-        canvas.scale(s, s, width / 2f, height * RISE_FROM)
+        canvas.scale(s, s, risePivotX, risePivotY)
         // Viene de lejos, y por el lado cabría el principio de la página vecina, como en dispatchDraw.
         canvas.clipRect(0f, -height.toFloat(), width.toFloat(), 2f * height)
         val more = super.drawChild(canvas, child, drawingTime)
@@ -1255,14 +1409,18 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun runReturn() {
         drawerFrom = Float.NaN; drawerMoved = false
+        val out = held; var n = 0; var before = System.nanoTime(); val first = StringBuilder()
         val a = Timeline { t, end ->
             stepReturn(t)
+            if (out && n < 8) { val now = System.nanoTime(); first.append(" %.0f/%.0f".format((now - before) / 1e6f, t * 1000f)); before = now; if (++n == 8) android.util.Log.i("Hwalux", "al soltar, ms y por dónde va:$first") }
             if (end) endReturn()
             invalidate(); onWindowFrame?.invoke()
         }
         stepReturn(0f)
         onWindowFrame?.invoke()
         closeAnim = a
+        // Al soltar se juntan pedir el inicio y volver a dibujar el escritorio: si se pierde un cuadro, se espera. Recuperarlo daba un salto.
+        a.gentle = true
         a.start(if (held) 0.9f else 0.8f, speed, if (held) (1f / (display?.refreshRate ?: 60f)).coerceIn(0.004f, 0.017f) else 0f)
     }
 
@@ -1294,7 +1452,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         poseWindow(p, Motion.spring(t, 0.2f, 1f))
         // El impulso del dedo se suma y se agota enseguida.
         if (flingX != 0f || flingY != 0f) {
-            val k = t * exp(-13f * t)
+            // En segundos de verdad: yendo más rápida, el impulso se multiplicaba y la ventana salía disparada al soltar.
+            val k = t * exp(-13f * t) * speed
             // Sale con la velocidad que llevaba y enseguida toma la del dedo. Con la del dedo desde el primer cuadro daba un tirón al soltar.
             val u = 1f - exp(-t / 0.03f)
             closeRect.offset((heldX + (flingX - heldX) * u) * k, (heldY + (flingY - heldY) * u) * k)
@@ -1355,14 +1514,21 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // mitad del ancho y un cuarto. Fundida nada más soltar, un icono blanco enorme aparecía de golpe sobre una app oscura; aguantando
         // hasta el final, el que salía de golpe era el icono.
         val ic = launchIcon
+        var soft = 0f
         val app = if (pic == null) (if (opening && softOpen && !closing) ramp(0.28f, 0.56f) else ramp(APP_FROM, APP_TO)) else if (growing && shot == null) ramp(PIC_TO, PIC_FROM) else if (!closing || ic == null) 1f else {
             // Soltada ya pequeña, empieza desde ahí: nunca de golpe.
-            val from = min(PIC_FROM, fromRect.width() / width * 0.92f)
-            ramp(max(min(PIC_TO, from * 0.5f), launchFrom.width() / width * 1.15f).coerceAtMost(from * 0.85f), from)
+            val from = min(SHUT_FROM, fromRect.width() / width * 0.92f)
+            val to = max(min(SHUT_TO, from * 0.55f), launchFrom.width() / width * 1.15f).coerceAtMost(from * 0.85f)
+            // Nítida hasta el final parecía una foto metiéndose en el icono. Pierde el detalle desde que se suelta, por delante del fundido.
+            soft = 1f - ramp(lerp(to, from, 0.35f), min(0.86f, fromRect.width() / width * 0.98f))
+            ramp(to, from)
         }
         picAlpha = if (pic != null) app * all else 0f
+        picSoft = if (pic != null) soft else 0f
+        // Con la ventana de verdad debajo, aquí solo va el icono, ya entero: el escenario abre un hueco por el que se la ve (ver [liveAlpha]).
+        val live = alive && pic != null
         if (closeAlpha > 0f) {
-            if (app < 1f) {
+            if (app < 1f || live) {
                 launchPaint.shader = LinearGradient(0f, r.centerY() - s * 0.43f, 0f, r.centerY() + s * 0.43f, iconTop, iconBottom, Shader.TileMode.CLAMP)
                 launchPaint.alpha = (255 * closeAlpha * all).toInt()
                 // Llega al tamaño de la placa del icono y no al de su hueco: si no, asomaba como un cerco alrededor.
@@ -1371,18 +1537,21 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 c.drawRoundRect(r.left + m, r.top + m, r.right - m, r.bottom - m, closeRadius, closeRadius, launchPaint)
                 launchPaint.shader = null
             }
-            if (app > 0f) {
+            if (app > 0f && !live) {
+                val zoom = zoomOf(soft)
                 if (pic != null) {
                     // Ocupa el ancho de la ventana y se recorta por abajo al irse haciendo cuadrada.
                     launchPaint.color = Color.BLACK
-                    launchPaint.shader = pictureIn(pic, r)
+                    launchPaint.shader = pictureIn(pic, r, zoom)
                 } else launchPaint.color = launchColor
                 launchPaint.alpha = (255 * closeAlpha * all * app).toInt()
-                c.drawRoundRect(r, closeRadius, closeRadius, launchPaint)
+                if (soft < 0.995f) c.drawRoundRect(r, closeRadius, closeRadius, launchPaint)
                 launchPaint.shader = null
+                // Con el dedo aún puesto se deja hecha, sin que se vea: al soltar ya está.
+                if (pic != null && shot != null && (soft > 0f || held && !closing)) haze(c, pic, r, zoom, max(soft, 0.004f) * closeAlpha * all * app)
             }
         }
-        val seen = 1f - (if (pic != null) app else ramp(0.17f, 0.5f))
+        val seen = if (live) 1f else 1f - (if (pic != null) app else ramp(0.17f, 0.5f))
         if (ic != null && seen > 0f) {
             val tall = ((r.height() / max(s, 1f) - 1.03f) / 0.3f).coerceIn(0f, 1f)
             val at = RectF(r.centerX() - s / 2f, r.centerY() - s / 2f, r.centerX() + s / 2f, r.centerY() + s / 2f)
@@ -1404,6 +1573,26 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         c.restore()
     }
 
+    /** La ventana de la app está de verdad debajo del escenario, siguiendo a esta: sobra su imagen. */
+    var alive = false
+    /** Cuánto se ha perdido ya el detalle de la imagen, de 0 a 1. */
+    private var picSoft = 0f
+    private fun zoomOf(soft: Float) = 1f + 0.14f * soft
+    /** Cuánto se acerca la imagen dentro de su ventana. */
+    val liveZoom: Float get() = zoomOf(picSoft)
+    /**
+     * Cuánto se ve de ella. Encima va la misma imagen desenfocada de siempre ([drawLiveHaze]) y entre las dos suman lo que sumaba la foto:
+     * si no, al llegar la de verdad volvía a verse nítido lo que ya se estaba deshaciendo.
+     */
+    val liveAlpha: Float get() = if (!alive) 0f else picAlpha * (1f - picSoft) / max(1f - picAlpha * picSoft, 0.001f) * closeAlpha
+    fun drawLiveHaze(c: Canvas) {
+        val pic = shot ?: return
+        if (!alive || picSoft <= 0f) return
+        val r = RectF()
+        if (windowShape(r)) haze(c, pic, r, liveZoom, picSoft * picAlpha * closeAlpha)
+    }
+    /** Va hacia su icono y aún se ve la app: merece la pena traer la de verdad. */
+    val worthLive: Boolean get() = closing && held && launchWidget < 0 && shot != null && picAlpha * (1f - picSoft) > 0.6f
     /** Cuánto se ve ahora la imagen de la app dentro de su ventana. */
     var picAlpha = 0f
         private set
@@ -1420,6 +1609,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Cómo se dejó la app que se está abriendo: crece ella, y no un color liso. */
     private var grow: android.graphics.Bitmap? = null
+    /** Esa imagen, mientras crece: si el dedo la coge al vuelo, no hace falta otra. */
+    val growPicture: android.graphics.Bitmap? get() = if (growing) grow?.takeIf { !it.isRecycled } else null
+    /** Aún va creciendo una app, y se sabe por dónde: ver [hold]. */
+    val midLaunch: Boolean get() = launchAnim?.isRunning == true && opening && !closing && !held && launchWidget < 0 && launchProgress in 0f..0.999f && !closeRect.isEmpty
     val growing: Boolean get() = grow != null && opening && !closing && !held && launchWidget < 0
 
     private var pictureOf: android.graphics.Bitmap? = null
@@ -1433,16 +1626,49 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var meltOf: android.graphics.Bitmap? = null
     private val melt by lazy { android.graphics.RuntimeShader(MELT) }
     /** La imagen [pic] a lo ancho de [r], sin su barra de estado: la de verdad se queda quieta arriba y esta encogía con la ventana. */
-    private fun pictureIn(pic: android.graphics.Bitmap, r: RectF): Shader {
+    private fun pictureIn(pic: android.graphics.Bitmap, r: RectF, zoom: Float = 1f): Shader {
         if (pictureOf !== pic) {
             pictureOf = pic
             picture.setInputShader("pic", BitmapShader(pic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR })
         }
         val k = r.width() / pic.width; val px = pic.width / max(width, 1).toFloat()
-        picture.setFloatUniform("o", r.left, r.top - shotCut * px * k); picture.setFloatUniform("k", max(k, 0.001f))
+        val x = r.centerX(); val y = r.centerY()
+        picture.setFloatUniform("o", x - (x - r.left) * zoom, y - (y - r.top + shotCut * px * k) * zoom); picture.setFloatUniform("k", max(k * zoom, 0.001f))
         picture.setFloatUniform("bar", if (bare) 0f else insetTop * px)
+        val at = if (bare) null else MusicIsland.trace()
+        if (at == null) picture.setFloatUniform("pill", -1f, -1f, -1f, -1f) else picture.setFloatUniform("pill", at.left * px, at.top * px, at.right * px, at.bottom * px)
         return picture
     }
+
+    /** La misma imagen en pequeño y desenfocada. Se calcula una vez y la guarda la tarjeta gráfica: rehacerla en cada cuadro los hacía llegar tarde. */
+    private val hazeNode = RenderNode("bruma")
+    private var hazeOf: android.graphics.Bitmap? = null
+    private val hazePath = android.graphics.Path()
+    private fun haze(c: Canvas, pic: android.graphics.Bitmap, r: RectF, zoom: Float, a: Float) {
+        val hw = width / HAZE; val hh = height / HAZE
+        if (!c.isHardwareAccelerated || hw < 8 || a <= 0f) return
+        if (hazeOf !== pic || !hazeNode.hasDisplayList()) {
+            hazeOf = pic
+            hazeNode.setPosition(0, 0, hw, hh); hazeNode.pivotX = 0f; hazeNode.pivotY = 0f
+            hazeNode.setUseCompositingLayer(true, null)
+            val b = hw * 0.034f
+            hazeNode.setRenderEffect(RenderEffect.createBlurEffect(b, b, Shader.TileMode.CLAMP))
+            val n = hazeNode.beginRecording(hw, hh)
+            val cut = shotCut; shotCut = 0f
+            launchPaint.color = Color.BLACK; launchPaint.shader = pictureIn(pic, RectF(0f, 0f, hw.toFloat(), hh.toFloat()))
+            n.drawRect(0f, 0f, hw.toFloat(), hh.toFloat(), launchPaint)
+            launchPaint.shader = null; shotCut = cut
+            hazeNode.endRecording()
+        }
+        val k = r.width() / hw; val x = r.centerX(); val y = r.centerY()
+        hazeNode.alpha = a
+        c.save()
+        hazePath.rewind(); hazePath.addRoundRect(r, closeRadius, closeRadius, Path.Direction.CW); c.clipPath(hazePath)
+        c.translate(x - (x - r.left) * zoom, y - (y - r.top + shotCut * r.width() / max(width, 1)) * zoom); c.scale(k * zoom, k * zoom)
+        c.drawRenderNode(hazeNode)
+        c.restore()
+    }
+    private fun dropHaze() { if (hazeOf != null) { hazeOf = null; hazeNode.discardDisplayList() } }
 
     // ---------------- Widgets ----------------
 
@@ -1701,7 +1927,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * miden aquí, y no al dibujar, para que el primer cuadro los tenga a su tamaño; también los que esperan en una pila.
      */
     fun regrid() {
-        anim.clear()
+        anim.clear(); filling = null
         if (width == 0) return
         computeGeometry()
         val tr = RectF()
@@ -2244,8 +2470,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (tide == 0f) { tideX = touchX; tideY = touchY }
         else if (touching) { val k = ease(0.3f); tideX += (touchX - tideX) * k; tideY += (touchY - tideY) * k }
         val steps = 4; val dt = frames60 / 60f / steps / speed
-        val om = 6.2832f / 0.22f
-        for (s in 0 until steps) { tideV += (om * om * (scrollX0 - tideS) - 2f * 0.72f * om * tideV) * dt; tideS += tideV * dt }
+        // Poco freno: se pasa de su sitio y vuelve, una vez que se nota y otra que apenas.
+        val om = 6.2832f / 0.27f
+        for (s in 0 until steps) { tideV += (om * om * (scrollX0 - tideS) - 2f * 0.4f * om * tideV) * dt; tideS += tideV * dt }
         tide = scrollX0 - tideS
         if (abs(tide) < 0.5f && abs(tideV) < 20f) { tideS = scrollX0; tideV = 0f; tide = 0f }
         else { settling = true; rectsSettling = true }
@@ -2257,6 +2484,23 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val far = min(abs(x - tideX) / cellW + 0.35f * abs(y - tideY) / cellH, 6f)
         val most = (if ((x - tideX) * tide < 0f) 5f else 13f) * d
         return far * most * kotlin.math.tanh(tide * 0.25f / most)
+    }
+
+    /**
+     * Lo que se ensancha (o se encoge) lo que está en ([x], [y]): lo mismo que se abren los huecos de su alrededor, como si todo fuera una
+     * sola pieza de gelatina. Lo que hay bajo el dedo no cambia.
+     */
+    private fun jellyAt(x: Float, y: Float): Float {
+        if (tide == 0f) return 0f
+        val most = (if ((x - tideX) * tide < 0f) 5f else 13f) * d
+        val side = ((x - tideX) / cellW).coerceIn(-1f, 1f)
+        return (side * most * kotlin.math.tanh(tide * 0.25f / most) / cellW * 1.15f).coerceIn(-0.13f, 0.17f)
+    }
+    /** Corre y estira [r], que está en la pantalla más [off]; lo que gana de ancho lo pierde en parte de alto. */
+    private fun jelly(r: RectF, off: Float) {
+        val x = r.centerX() - off; val y = r.centerY(); val g = jellyAt(x, y)
+        val cx = r.centerX() + tideAt(x, y); val hw = r.width() * (1f + g) / 2f; val hh = r.height() * (1f - 0.55f * g) / 2f
+        r.set(cx - hw, y - hh, cx + hw, y + hh)
     }
 
     /** Muestra la transición: la página se asoma a la vecina y vuelve. */
@@ -2578,6 +2822,56 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         return cur
     }
 
+    // ---- El hueco de una app que se quita: las de detrás corren un lugar. ----
+
+    /** [from]: de dónde sale cada una. Esperan a que casi no quede polvo de [dust] y arrancan una tras otra. */
+    private inner class Filling(val from: IdentityHashMap<HomeItem, RectF>, val dust: Dissolve?) {
+        private var began = 0L
+        private var t = -1f
+        private val turn = IdentityHashMap<HomeItem, Int>().also { m -> from.keys.sortedWith(compareBy({ it.page }, { it.row }, { it.col })).forEachIndexed { i, it -> m[it] = min(i, 9) } }
+        val due: Boolean get() = began != 0L || dust == null || dust.shown >= 0.4f || dust !in dissolves
+        var over = false
+            private set
+        fun step() {
+            if (!due) return
+            val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis(); if (began == 0L) began = now
+            t = (now - began) / 1000f / speed; settling = true; rectsSettling = true
+            over = t > 0.62f + 0.018f * min(from.size, 10)
+        }
+        fun at(it: HomeItem, goal: RectF): RectF? {
+            val a = from[it] ?: return null
+            val r = anim.getOrPut(it) { RectF() }
+            if (t < 0f) r.set(a) else if (over) r.set(goal) else mix(r, a, goal, Motion.spring(max(0f, t - 0.018f * (turn[it] ?: 0)), 0.38f, 0.9f))
+            return r
+        }
+        private fun mix(r: RectF, a: RectF, b: RectF, k: Float) = r.set(lerp(a.left, b.left, k), lerp(a.top, b.top, k), lerp(a.right, b.right, k), lerp(a.bottom, b.bottom, k))
+        /** El escritorio se volvió a cargar a mitad: sigue con lo mismo, que ahora son otros objetos. */
+        fun onto(m: HomeModel?): Filling? {
+            val to = IdentityHashMap<HomeItem, RectF>()
+            for ((o, r) in from) m?.items?.firstOrNull { it.page == o.page && it.col == o.col && it.row == o.row && it.spanX == 1 && it.spanY == 1 }?.let { to[it] = r }
+            return if (to.isEmpty()) null else Filling(to, dust).also { it.began = began; it.t = t }
+        }
+    }
+    private var filling: Filling? = null
+
+    /** Hace [change], que cierra huecos, y desliza hasta su casilla nueva lo que haya cambiado de sitio. */
+    fun sliding(change: () -> Unit) {
+        val m = model
+        if (m == null || !canDissolve()) { change(); return }
+        val was = IdentityHashMap<HomeItem, RectF>(); val page = IdentityHashMap<HomeItem, Int>()
+        for (it in m.items) { was[it] = RectF(anim[it] ?: targetRect(it, RectF())); page[it] = it.page }
+        change()
+        val from = IdentityHashMap<HomeItem, RectF>()
+        for (it in m.items) {
+            val a = was[it] ?: continue
+            if (page[it] != it.page) continue
+            val b = targetRect(it, goalTmp)
+            if (abs(a.left - b.left) > 1f || abs(a.top - b.top) > 1f) from[it] = a
+        }
+        filling = if (from.isEmpty()) null else Filling(from, dissolves.lastOrNull())
+        sceneRev++; invalidate()
+    }
+
     private fun clampScroll() {
         if (width == 0) return
         val maxScroll = (pageCount - 1) * width.toFloat()
@@ -2611,14 +2905,29 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** Entre qué anchos de la ventana, como parte de la pantalla, se funden la imagen de la app y su icono. Medido en el launcher de Huawei. */
     private val PIC_FROM = 0.57f
     private val PIC_TO = 0.27f
-    /** La franja de la barra de estado se rellena con lo que la app tiene justo por encima y por debajo de sus iconos. */
+    /** Al cerrar, algo antes: ya desenfocada, el cambio no se nota, y con ella pequeña se leía lo de dentro. */
+    private val SHUT_FROM = 0.64f
+    private val SHUT_TO = 0.33f
+    /** Cuánto más pequeña es la copia desenfocada. */
+    private val HAZE = 4
+    /**
+     * La franja de la barra de estado se rellena con lo que la app tiene justo por encima y por debajo de sus iconos.
+     * [soft]: al volver a su icono se desenfoca y encoge algo menos que su ventana; así se disuelve en ella en vez de ir pegada como una foto.
+     */
     private val PICTURE = """
-        uniform shader pic; uniform float2 o; uniform float k; uniform float bar;
-        half4 main(float2 p) {
-            float2 q = (p - o) / k;
+        uniform shader pic; uniform float2 o; uniform float k; uniform float bar; uniform float4 pill;
+        // El fondo de su barra de estado, entre la primera y la última fila, donde no hay iconos: así acaba donde acaba en la app.
+        half4 row(float2 q) {
             if (q.y >= bar) return pic.eval(q);
             float v = clamp(q.y / bar, 0.0, 1.0);
-            return mix(pic.eval(float2(q.x, 2.0)), pic.eval(float2(q.x, bar + 2.0)), half(v * v * (3.0 - 2.0 * v)));
+            return mix(pic.eval(float2(q.x, 2.0)), pic.eval(float2(q.x, bar - 2.0)), half(v * v * (3.0 - 2.0 * v)));
+        }
+        half4 main(float2 p) {
+            float2 q = (p - o) / k;
+            // La cápsula de la cámara no es de la app: en su sitio, lo que hay a sus lados.
+            if (q.x > pill.x && q.x < pill.z && q.y < pill.w)
+                return mix(row(float2(pill.x - 1.0, q.y)), row(float2(pill.z + 1.0, q.y)), half((q.x - pill.x) / (pill.z - pill.x)));
+            return row(q);
         }"""
     private val MELT = """
         uniform shader icon; uniform float2 o; uniform float k; uniform float size; uniform float m; uniform float tall;
@@ -3027,7 +3336,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // Con el dedo llevando la ventana de una app, o alejando el escritorio hacia las recientes, se grababa entero en cada cuadro
         // sin que cambiara nada (medido: 3,6 ms del hilo principal por cuadro; sin grabarlo, 1,8).
         ((held || lift > 0f) && !settling || riseAnim?.isRunning == true || covered || folderAnim?.isRunning == true || folderScrollAnim.isRunning || dragFolderH && touching || panelApp != null || panelSettling ||
-            menuAnim?.isRunning == true || menuFx || closeAnim?.isRunning == true || launchAnim?.isRunning == true || dissolves.isNotEmpty() && glow == 0f && !touching && (hole == null || openFolder != null)) &&
+            menuAnim?.isRunning == true || menuFx || closeAnim?.isRunning == true || launchAnim?.isRunning == true || dissolves.isNotEmpty() && glow == 0f && !touching && (hole == null || openFolder != null) && filling?.due != true) &&
             !isDragging && resizing == null && stackSwipe == null && !rectsSettling && !scrollAnim.isRunning && !(dragH && touching)
 
     /** Graba el escritorio en [pageNode]: fondo, cristal, iconos y textos. */
@@ -3098,7 +3407,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val dockRects = frameDock.apply { clear() }
         if (m != null) {
             if (isDragging) pulled = null
-            for (it in m.items) rects[it] = if (it === pulled) pullStep(it, targetRect(it, RectF())) else animated(it, targetRect(it, goalTmp))
+            val fill = filling?.also { it.step() }
+            for (it in m.items) rects[it] = if (it === pulled) pullStep(it, targetRect(it, RectF())) else targetRect(it, goalTmp).let { goal -> fill?.at(it, goal) ?: animated(it, goal) }
+            if (fill?.over == true) filling = null
             stepMerges()
             for (it in merges.keys) rects[it]?.let { r -> rects[it] = leaned(it, r) }
             stepTide()
@@ -3106,7 +3417,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             if (tide != 0f) for (it in m.items) {
                 val r = rects[it] ?: continue
                 val x = r.centerX() - scrollX0
-                if (x > -width && x < 2 * width) rects[it] = RectF(r).apply { offset(tideAt(x, r.centerY()), 0f) }
+                if (x > -width && x < 2 * width) rects[it] = RectF(r).apply { jelly(this, scrollX0) }
             }
             val n = m.dock.size + if (hoverDock >= 0) 1 else 0
             val tr = RectF()
@@ -3132,7 +3443,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (r.right < 0 || r.left > w) continue
                 // Las carpetas normales en su sitio van todas en una pasada por página.
                 if (it is FolderItem && !it.big && it.row < 8 && it !== pulled && shift?.containsKey(it) != true) {
-                    targetRect(it, still); still.offset(-scrollX0, 0f); still.offset(tideAt(still.centerX(), still.centerY()), 0f)
+                    targetRect(it, still); still.offset(-scrollX0, 0f); if (tide != 0f) jelly(still, 0f)
                     if (abs(still.left - r.left) < 0.5f && abs(still.top - r.top) < 0.5f && abs(still.width() - r.width()) < 0.5f) {
                         val bits = glassGrids.getOrPut(it.page) { IntArray(min(rows, 8)) }
                         if (it.row < bits.size) { bits[it.row] = bits[it.row] or (1 shl it.col); continue }
@@ -3232,10 +3543,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 var l = cell.left + col * cellW; val t = cell.top + row * cellH
                 if (tide != 0f) {
                     // Con la marea cada carpeta va a su paso: el mismo shader, corrido.
-                    val go = tideAt(l + cell.width() / 2f, t + cell.height() / 2f)
+                    val x = l + cell.width() / 2f; val y = t + cell.height() / 2f
+                    val go = tideAt(x, y); val g0 = jellyAt(x, y)
                     l += go
                     if (l - px > width || l + cell.width() + px < 0f) continue
-                    g.setGrid(cell.centerX() - cellW / 2f + go, cell.centerY() - cellH / 2f, cellW, cellH, cols, cell.width() / 2f, cell.height() / 2f, iconPx * 0.3f, bits)
+                    g.setGrid(cell.centerX() - cellW / 2f + go, cell.centerY() - cellH / 2f, cellW, cellH, cols, cell.width() * (1f + g0) / 2f, cell.height() * (1f - 0.55f * g0) / 2f, iconPx * 0.3f, bits)
                     prepareGlass(g, soft, glowNow)
                 }
                 if (l - px > width || l + cell.width() + px < 0f) continue
@@ -3438,6 +3750,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             super.dispatchDraw(canvas)
             canvas.restore()
         } else if (!isBehind) super.dispatchDraw(canvas) // detrás de algo ya van en sceneNode
+        if (rising && riseDrop) drawBalloon(canvas, width.toFloat(), height * KEY_Y)
 
         // Encima de todo: destino del arrastre, marco de redimensionado, carpeta abierta,
         // animación de apertura y el elemento arrastrado.
@@ -3636,12 +3949,15 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     private val badgeWide = HashMap<String, Float>()
-    private fun badgeCount(a: AppInfo) = if (badgesOn) Badges.of(a.component.packageName) else 0
+    private fun badgeCount(a: AppInfo) = if (badgesOn) max(Badges.of(a.component.packageName), updateBadge(a)) else 0
+    /** Una versión nueva de Hwalux cuenta como un aviso en el icono de sus ajustes, hasta que se abren. */
+    private fun updateBadge(a: AppInfo) = if (Updates.fresh && a.component.className == HomeSettingsActivity::class.java.name && a.component.packageName == context.packageName) 1 else 0
 
     private fun badgeCount(apps: List<AppInfo>): Int {
         if (!badgesOn) return 0
-        if (Badges.counts.isEmpty()) return 0
         var n = 0
+        if (Updates.fresh) for (i in apps.indices) if (Badges.of(apps[i].component.packageName) == 0) n += updateBadge(apps[i])
+        if (Badges.counts.isEmpty()) return n
         for (i in apps.indices) {
             val p = apps[i].component.packageName
             val k = Badges.of(p); if (k == 0) continue
@@ -3789,13 +4105,14 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun drawDots(c: Canvas, pages: Int) {
         if (pages <= 1) return
+        val ink = if (darkInk) 0x1B1F2E else 0xFFFFFF
         val y = dockRect.top - 16f * d
         val spacing = 12f * d
         val x0 = width / 2f - (pages - 1) * spacing / 2f
         val pos = scrollX0 / width
         for (p in 0 until pages) {
             val a = (1f - min(abs(pos - p), 1f))
-            dotPaint.color = Color.argb((90 + 165 * a).toInt(), 255, 255, 255)
+            dotPaint.color = ((if (ink == 0xFFFFFF) 90 + 165 * a else 60 + 140 * a).toInt() shl 24) or ink
             c.drawCircle(x0 + p * spacing, y, (2.6f + 1.2f * a) * d, dotPaint)
         }
     }

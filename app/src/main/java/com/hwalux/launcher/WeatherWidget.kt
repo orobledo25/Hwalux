@@ -97,7 +97,7 @@ class WeatherWidget : AppWidgetProvider() {
         }
 
         fun open(ctx: Context, known: Boolean): Intent =
-            ((if (known) ctx.packageManager.getLaunchIntentForPackage(HUAWEI_WEATHER) else null) ?: Intent(ctx, HomeSettingsActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ((if (known) ctx.packageManager.getLaunchIntentForPackage(HUAWEI_WEATHER) else null) ?: Intent(ctx, HomeSettingsActivity::class.java).putExtra(HomeSettingsActivity.PAGE, "clima")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** Para el selector: el tiempo de ahora si se sabe. */
         fun sample(ctx: Context, v: WeatherView) {

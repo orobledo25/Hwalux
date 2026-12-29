@@ -17,8 +17,9 @@ import android.service.notification.StatusBarNotification
  */
 class BadgeService : NotificationListenerService() {
 
-    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this) }
-    override fun onListenerDisconnected() { Badges.connected = false; LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
+    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this)
+        try { BarIcons.record(null); activeNotifications?.forEach { Clocks.put(it); if (BarIcons.isRecording(it)) BarIcons.record(it.key, BarIcons.stopOf(it)) } } catch (_: Throwable) { } }
+    override fun onListenerDisconnected() { Badges.connected = false; Clocks.clear(); LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.record(null); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
     /** Los avisos que cuentan, según la última lectura. */
@@ -33,12 +34,14 @@ class BadgeService : NotificationListenerService() {
      */
     private fun changed(sbn: StatusBarNotification?, gone: Boolean) {
         if (waiting) return
-        if (!reading && sbn != null && sbn.key !in counted) {
+        // Con el panel abierto se ven también los fijos: al pausar un temporizador, su tarjeta tiene que decirlo.
+        val seen = LockNotices.shading
+        if (!seen && !reading && sbn != null && sbn.key !in counted) {
             if (sbn.key in BarIcons.keys) { if (!gone) return } else if (gone || sbn.isOngoing && !BarIcons.shows(sbn)) return
         }
         waiting = true
         val lit = try { getSystemService(android.os.PowerManager::class.java).isInteractive } catch (_: Throwable) { true }
-        main.postDelayed(later, if (lit) 120L else 1000L)
+        main.postDelayed(later, if (!lit) 1000L else if (seen && sbn?.isOngoing == true) 300L else 120L)
     }
     /** Cambió lo que se conserva sin que cambiara ningún aviso. */
     fun recount() { main.post { if (!waiting) { waiting = true; main.postDelayed(later, 120L) } } }
@@ -48,12 +51,12 @@ class BadgeService : NotificationListenerService() {
         // Una llamada entrante no debe quedar escondida detrás del reloj del bloqueo.
         val n = sbn?.notification
         if (n != null && n.category == Notification.CATEGORY_CALL && n.fullScreenIntent != null) LockActivity.calling(sbn.key, n.fullScreenIntent)
-        if (sbn != null) BarIcons.live(sbn.key, BarIcons.isLive(sbn))
+        if (sbn != null) { BarIcons.live(sbn.key, BarIcons.isLive(sbn)); if (BarIcons.isRecording(sbn)) BarIcons.record(sbn.key, BarIcons.stopOf(sbn)); Clocks.put(sbn) }
         changed(sbn, false)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) {
-            LockActivity.silent(sbn.key); BarIcons.live(sbn.key, false)
+            LockActivity.silent(sbn.key); BarIcons.live(sbn.key, false); if (sbn.key == BarIcons.recording) BarIcons.record(null); Clocks.drop(sbn.key)
             val n = sbn.notification
             if (n != null && (LockNotices.isOngoingCall(n) || n.category == Notification.CATEGORY_ALARM)) LockActivity.over(this, sbn.packageName)
         }
@@ -115,7 +118,7 @@ object BarIcons {
         return !n.isOngoing || !(n.packageName == "android" || SYSTEM.any { n.packageName.startsWith(it) })
     }
     /**
-     * Llamadas y avisos «en vivo»: el teléfono los enseña como una píldora en la barra de estado, que se puede tocar. Mientras haya uno,
+     * Llamadas del teléfono y avisos «en vivo»: el teléfono los enseña como una píldora en la barra de estado, que se puede tocar. Mientras haya uno,
      * el panel de Hwalux deja libre la barra ([liveListener]).
      */
     private val going = HashSet<String>()
@@ -123,12 +126,31 @@ object BarIcons {
     var liveListener: Runnable? = null
     fun isLive(n: StatusBarNotification): Boolean {
         val x = n.notification ?: return false
-        return LockNotices.isOngoingCall(x) || n.isOngoing && (x.category == Notification.CATEGORY_CALL || x.flags and PROMOTED != 0)
+        // Una reunión de Meet o una llamada de WhatsApp no llevan la píldora del teléfono: contarlas dejaba sin panel hasta que se colgaba.
+        if (LockNotices.isOngoingCall(x)) return LockNotices.byPhone(n.packageName)
+        return n.isOngoing && (x.category == Notification.CATEGORY_CALL || x.flags and PROMOTED != 0)
     }
     /** Notification.FLAG_PROMOTED_ONGOING, de Android 16. */
     private const val PROMOTED = 0x00040000
     fun live(key: String, on: Boolean) { val was = live; if (on) going.add(key) else going.remove(key); if (was != live) liveListener?.run() }
     fun live(all: List<String>) { val was = live; going.clear(); going.addAll(all); if (was != live) liveListener?.run() }
+
+    /**
+     * Se está grabando la pantalla: Huawei pone a la izquierda su contador, con el botón de detener, y empuja el reloj hasta la cámara. La
+     * cápsula se recoge, y la franja del panel, que está encima, pulsa ese botón por él. Es el aviso del grabador, o null.
+     */
+    var recording: String? = null
+        private set
+    fun isRecording(n: StatusBarNotification) = n.isOngoing && try { n.notification?.extras?.getString("notification.live.event") == "SCREEN_RECORDING" } catch (_: Throwable) { false }
+    /** El «Detener» del propio aviso: el de la píldora o, si no viene, el último de sus botones. */
+    var stopRecording: android.app.PendingIntent? = null
+        private set
+    fun stopOf(n: StatusBarNotification): android.app.PendingIntent? = try {
+        val x = n.notification
+        x.extras?.getBundle("notification.live.capsule")?.getParcelable("notification.live.capsuleIconAction", Notification.Action::class.java)?.actionIntent
+            ?: x.actions?.takeIf { it.size == 3 }?.last()?.actionIntent
+    } catch (_: Throwable) { null }
+    fun record(key: String?, stop: android.app.PendingIntent? = null) { stopRecording = stop; if (key != recording) { recording = key; listener?.run(); liveListener?.run() } }
 
     private val SYSTEM = arrayOf("com.android.", "com.huawei.", "com.hihonor.")
 

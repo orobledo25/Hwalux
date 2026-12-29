@@ -22,9 +22,10 @@
 
 **Home screen**
 - Glass folders, dock and widgets that blur and refract the real wallpaper behind them.
-- Immersive light wallpaper with ten palettes, or your own photo.
+- Immersive light wallpaper with thirteen palettes, or your own photo.
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
+- "Your day": a card that changes with the moment, with the weather, your events, your alarm and the battery. Drag the sun along its arc to see what is coming.
 - Clock (glass, analog and digital), map, weather, calendar, music, notes, battery and "living glass" widgets.
 - Optional panel to the left of the first page, with the widgets you choose.
 - Backup and restore of the whole home screen in one file.
@@ -36,10 +37,15 @@
 > [!NOTE]
 > **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call. To see Huawei's lock screen, press and hold the clock and it moves aside.
 
-**Gestures and music** (optional)
+**Notification and controls panels** (optional, experimental)
+- Your notifications on glass, with replies in the same card. "Clear all" takes them away in a whirl.
+- Controls when you swipe down from the right: Wi-Fi, Bluetooth, flashlight, music, brightness and volume. The phone's own panel stays one tap away.
+- A glass volume bar next to the side buttons, in calls too.
+
+**Gestures and capsule** (optional)
 - The app window follows your finger when you swipe up from the bar, and returns to its icon. *Huawei phones only.*
 - Double tap on an empty spot to lock.
-- Music capsule around the front camera.
+- Capsule around the front camera with your music, timers, downloads and directions.
 
 <p align="center">
 <img src="docs/en/reorder.jpg" width="190" alt="Move one icon and the rest make room">
@@ -52,7 +58,7 @@
 
 *The images are recreations with sample data.*
 
-Everything is free. There are no ads, accounts or analytics. It only goes online to get the weather, which you can turn off, and to draw the map widget if you add it.
+Everything is free. There are no ads, accounts or analytics. It only goes online to get the weather, to ask GitHub once a day at most whether there is a new version (you can turn both off) and to draw the map widget if you add it.
 
 ### Icons
 
@@ -105,17 +111,20 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 
 | Feature | Where to turn it on |
 |---|---|
-| Lock screen clock | **Settings → Lock screen**. Swipe up to unlock |
+| Lock screen clock | **Settings → Lock → Screen**. Swipe up to unlock |
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
-| Music capsule | **Settings → Music**. Tap it to open the controls and swipe up to close it |
+| Capsule: music, timers, downloads and directions | **Settings → Lock → Music**. Tap it to open the controls and swipe up to close it |
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
-| See or turn on a permission | **Settings → Permissions** |
-| Hide status bar icons | **Settings → System bars**, with Shizuku (optional) or a computer |
+| See or turn on a permission | **Settings → System → Permissions** |
+| Hide status bar icons | **Settings → Gestures → System bars**, with Shizuku (optional) or a computer |
 | Pause the service in banking apps | **Settings → System → Permissions**. No computer needed; with the permission above, it comes back by itself |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
-| Badges on the icons | **Settings → Notifications** |
-| Notification panel (experimental) | **Settings → Notifications**. Swipe down from the left of the camera |
-| Weather | **Settings → Weather**, with your approximate location or a city you choose |
+| Badges on the icons | **Settings → Lock → Notifications** |
+| Notification panel (experimental) | **Settings → Lock → Notifications**. Swipe down from the left of the camera |
+| Controls panel (experimental) | **Settings → Lock → Notifications**, with the notification panel on. Swipe down from the right |
+| Glass volume bar with the side buttons | **Settings → Lock → Notifications** |
+| New version notice | **Settings → System → General**. It never downloads anything by itself |
+| Weather | **Settings → Home → Weather**, with your approximate location or a city you choose |
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
 
@@ -129,11 +138,13 @@ They are all optional, and you grant them yourself.
 
 | Permission | What it is for |
 |---|---|
-| Accessibility service | Drawing the swipe-up gesture, double tap to lock, the lock screen clock and the music capsule. It does not read text or what you type |
-| Notification access | Badges on the icons, notifications and music on the lock screen, and the music widget |
+| Accessibility service | Drawing the swipe-up gesture, double tap to lock, the lock screen clock, the capsule, the panels and the glass volume bar. It does not read text or what you type. If you turn on volume with the side buttons, Android also hands it key presses: Hwalux only looks at the two volume keys |
+| Notification access | Badges on the icons, notifications and music on the lock screen, the notification panel, the capsule and the music widget |
 | Approximate location | Weather and the map widget for your area. You can also pick a city by hand |
-| Calendar | Optional: shows your events in the calendar widget. They are only read on the phone and never leave it |
-| Modify system settings | Optional: only to change brightness from the experimental notification panel |
+| Calendar | Optional: shows your events in the calendar and "Your day" widgets. They are only read on the phone and never leave it |
+| Modify system settings | Optional: only to change brightness and to lock or unlock rotation from the panels |
+| Nearby devices (Bluetooth) | Optional: only so the phone can ask whether to turn Bluetooth on or off from the controls panel |
+| Shizuku | Optional, a separate app: gives, once, the permission to hide status bar icons and to come back by itself after your bank, and switches Wi-Fi, Bluetooth or data with one tap |
 | Photos | Optional: only for Huawei's Gallery widget, which looks for them from inside Hwalux. Hwalux does not look at them, save them or send them |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.

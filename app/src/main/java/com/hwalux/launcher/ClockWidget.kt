@@ -268,9 +268,9 @@ class ClockView(ctx: Context) : LiveView(ctx) {
         val app = context.applicationContext
         try {
             if (isVisible) {
-                app.registerReceiver(changes, IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }, Context.RECEIVER_EXPORTED)
+                Ears.on(app, changes, IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) })
                 tick.run()
-            } else { app.unregisterReceiver(changes); removeCallbacks(tick) }
+            } else { Ears.off(app, changes); removeCallbacks(tick) }
         } catch (_: Throwable) { }
     }
 

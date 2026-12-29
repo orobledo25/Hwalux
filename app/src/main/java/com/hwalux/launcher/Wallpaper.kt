@@ -55,7 +55,7 @@ object Wallpaper {
 
     // ---------------- Bloqueo ----------------
 
-    private const val FOLLOW = -1
+    const val FOLLOW = -1
     private fun lockRaw(ctx: Context): Int { val m = prefs(ctx).getInt("lock_mode", FOLLOW); return if (m !in MODE_LIGHT..MODE_SCENE || m == MODE_PHOTO && !photoFile(ctx, true).exists()) FOLLOW else if (m == MODE_SCENE && !known(prefs(ctx).getInt("lock_scene", 0))) MODE_LIGHT else m }
     /** El bloqueo enseña el principal, sea cual sea. */
     fun lockFollows(ctx: Context) = lockRaw(ctx) == FOLLOW
@@ -63,7 +63,6 @@ object Wallpaper {
     fun lockOurs(ctx: Context) = prefs(ctx).getBoolean("lock_sys", false) || Edition.hasGesture(ctx) && LockActivity.wanted(ctx)
     fun lockMode(ctx: Context): Int = lockRaw(ctx).let { if (it == FOLLOW) mode(ctx) else it }
     fun lockScene(ctx: Context): Int = if (lockFollows(ctx)) scene(ctx) else prefs(ctx).getInt("lock_scene", 0).takeIf { known(it) } ?: 0
-    fun lockDeep(ctx: Context) = lockMode(ctx) == MODE_SCENE
     /** A partir de aquí también es el fondo de bloqueo del teléfono. */
     private fun lockEdit(ctx: Context, mode: Int) = prefs(ctx).edit().putInt("lock_mode", mode).putBoolean("lock_sys", true)
     fun setLockScene(ctx: Context, i: Int) { lockEdit(ctx, if (i < 0) MODE_LIGHT else MODE_SCENE).putInt("lock_scene", max(0, i)).apply() }
@@ -77,6 +76,53 @@ object Wallpaper {
                 .putInt("lock_frame_zoom", p.getInt("frame_zoom", 1000)).putInt("lock_frame_x", p.getInt("frame_x", 5000)).putInt("lock_frame_y", p.getInt("frame_y", 5000)).commit()
         } else true
     } catch (_: Throwable) { false }
+
+    /** Un fondo del bloqueo a prueba, sin guardar: el del escritorio ([FOLLOW]), la luz, una foto o uno de cristal, y la paleta de los dos fondos. */
+    data class LockWall(val mode: Int, val scene: Int, val palette: Int) {
+        fun shows(ctx: Context) = if (mode == FOLLOW) Wallpaper.mode(ctx) else mode
+    }
+    fun lockWall(ctx: Context) = LockWall(lockRaw(ctx), prefs(ctx).getInt("lock_scene", 0), Palettes.index(ctx))
+    /** Hay una foto propia del bloqueo a la que volver, aunque ahora enseñe otra cosa. */
+    fun hasLockPhoto(ctx: Context) = photoFile(ctx, true).exists()
+    /** La imagen de [w]; null con la luz. Fuera del hilo principal. */
+    fun trial(ctx: Context, w: LockWall): Bitmap? = when (w.shows(ctx)) {
+        MODE_SCENE -> makeScene(ctx, if (w.mode == FOLLOW) scene(ctx) else w.scene, w.palette)
+        MODE_PHOTO -> loadPhoto(ctx, w.mode != FOLLOW, false)
+        else -> null
+    }
+    /** Guarda [w] como el fondo del bloqueo. */
+    fun putLock(ctx: Context, w: LockWall) {
+        if (w.palette != Palettes.index(ctx)) Palettes.setIndex(ctx, w.palette)
+        val now = lockWall(ctx)
+        if (w.mode != now.mode || w.mode == MODE_SCENE && w.scene != now.scene) when (w.mode) {
+            FOLLOW -> followMain(ctx)
+            MODE_PHOTO -> lockEdit(ctx, MODE_PHOTO).commit()
+            else -> setLockScene(ctx, if (w.mode == MODE_LIGHT) -1 else w.scene)
+        }
+        keepLock(ctx)
+    }
+
+    private const val HOLD = "lock_was"
+    private fun wasFile(ctx: Context) = File(ctx.filesDir, "wallpaper_lock_was.jpg")
+    /** Al encuadrar una foto se pone ya: antes se aparta lo que había, para poder cancelar. Fuera del hilo principal. */
+    @Synchronized fun holdLock(ctx: Context) {
+        val p = prefs(ctx); if (p.contains(HOLD)) return
+        val f = photoFile(ctx, true); wasFile(ctx).delete()
+        try { if (f.exists()) f.copyTo(wasFile(ctx), overwrite = true) } catch (_: Throwable) { }
+        p.edit().putString(HOLD, listOf(p.getInt("lock_mode", FOLLOW), p.getInt("lock_frame_zoom", 1000), p.getInt("lock_frame_x", 5000), p.getInt("lock_frame_y", 5000),
+            if (p.getBoolean("lock_sys", false)) 1 else 0, if (Depth.on(ctx)) 1 else 0).joinToString(",")).commit()
+    }
+    fun lockHeld(ctx: Context) = prefs(ctx).contains(HOLD)
+    /** Se queda lo nuevo. */
+    @Synchronized fun keepLock(ctx: Context) { if (lockHeld(ctx)) prefs(ctx).edit().remove(HOLD).commit(); wasFile(ctx).delete() }
+    /** Vuelve lo que había. */
+    @Synchronized fun undoLock(ctx: Context) {
+        val p = prefs(ctx); val v = p.getString(HOLD, null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: return
+        val f = photoFile(ctx, true); f.delete(); if (wasFile(ctx).exists()) wasFile(ctx).renameTo(f)
+        val e = p.edit().remove(HOLD).putLong("lock_ver", System.currentTimeMillis())
+        if (v.size == 6) { e.putInt("lock_mode", v[0]).putInt("lock_frame_zoom", v[1]).putInt("lock_frame_x", v[2]).putInt("lock_frame_y", v[3]).putBoolean("lock_sys", v[4] == 1); if (Depth.on(ctx) != (v[5] == 1)) Depth.setOn(ctx, v[5] == 1) }
+        e.commit(); held = null
+    }
 
     private var held: Bitmap? = null
     private var heldKey = 0L
@@ -103,20 +149,21 @@ object Wallpaper {
         made?.let { if (madeKey == key) return it }
         return makeScene(ctx, scene(ctx))?.also { made = it; madeKey = key }
     }
-    private fun makeScene(ctx: Context, kind: Int): Bitmap? = try {
+    private fun makeScene(ctx: Context, kind: Int, palette: Int = Palettes.index(ctx)): Bitmap? = try {
             val b = screen(ctx)
             val s = RuntimeShader(Shaders.SCENE)
             // Algo más ancho que la pantalla: se desplaza al cambiar de página.
             val w = (b.width() * 1.15f).toInt(); val h = b.height()
-            paintScene(s, w.toFloat(), h.toFloat(), kind, Palettes.index(ctx), Palettes.level)
+            paintScene(s, w.toFloat(), h.toFloat(), kind, palette, Palettes.level, Prefs.isDark(ctx))
             render(s, w, h)
         } catch (_: Throwable) { null }
 
-    /** Los fondos de cristal son siempre profundos, también con el tono claro: la luz de los cantos solo se ve sobre lo oscuro. */
-    fun paintScene(s: RuntimeShader, w: Float, h: Float, kind: Int, palette: Int, level: Float) {
+    /** Cada fondo de cristal tiene su día y su noche: antes eran siempre oscuros, y con el tema claro no cambiaba nada. */
+    fun paintScene(s: RuntimeShader, w: Float, h: Float, kind: Int, palette: Int, level: Float, dark: Boolean) {
         s.setFloatUniform("iResolution", w, h); s.setFloatUniform("iAspect", w / h)
         s.setFloatUniform("iKind", kind.toFloat())
-        Palettes.apply(s, palette, true, level)
+        s.setFloatUniform("iDark", if (dark) 1f else 0f)
+        Palettes.apply(s, palette, dark, level)
     }
 
     fun screen(ctx: Context): android.graphics.Rect = try { ctx.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds }
@@ -268,12 +315,12 @@ object Wallpaper {
 
     private fun lightKey(ctx: Context) = "L${Palettes.index(ctx)}:${Palettes.levelPct(ctx)}:${Prefs.isDark(ctx)}"
     /** Sube cuando cambia el dibujo de los fondos de cristal: el teléfono recibe el nuevo. */
-    private const val SCENES_REV = "S3:"
+    private const val SCENES_REV = "S4:"
     private fun mainSys(ctx: Context) = when (mode(ctx)) { MODE_LIGHT -> lightKey(ctx); MODE_SCENE -> SCENES_REV + version(ctx); else -> "P" + version(ctx) }
     private fun lockSys(ctx: Context) = when (lockMode(ctx)) { MODE_LIGHT -> lightKey(ctx); MODE_SCENE -> SCENES_REV + lockKey(ctx); else -> "P" + lockKey(ctx) }
     /** Solo si alguna vez se eligió un fondo en Hwalux: recién instalado, el del teléfono no se toca. */
     private fun mainStale(ctx: Context) = prefs(ctx).let { it.contains("mode") && it.getString("sys_main", null) != mainSys(ctx) }
-    private fun lockStale(ctx: Context) = prefs(ctx).let { it.getBoolean("lock_sys", false) && it.getString("sys_lock", null) != lockSys(ctx) }
+    private fun lockStale(ctx: Context) = prefs(ctx).let { it.getBoolean("lock_sys", false) && !it.contains(HOLD) && it.getString("sys_lock", null) != lockSys(ctx) }
     /** El teléfono tiene puesto otro fondo que Hwalux. */
     fun stale(ctx: Context) = Edition.real(ctx) && (mainStale(ctx) || lockStale(ctx)) // una copia de pruebas nunca cambia el fondo del teléfono
 

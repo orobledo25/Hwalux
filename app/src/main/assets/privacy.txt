@@ -2,8 +2,9 @@ Hwalux Launcher works on your phone. It has no accounts, ads, usage analytics or
 
 # The only thing that leaves your phone
 If weather is turned on, the app asks the Norwegian Meteorological Institute (MET Norway, api.met.no) for the forecast. It sends coordinates rounded to about 1 km, plus the app's name and version. As with any internet connection, that service also sees your IP address. Nothing is sent that says who you are. In Settings → Weather you can pick another source, Open-Meteo (api.open-meteo.com): that service then receives the same data instead of MET Norway. According to its terms, its logs may include the coordinates and are deleted after 90 days.
-You can turn weather off or pick a city by hand in Hwalux settings, on the weather page. With weather off and no weather or map widget on the home screen, the app does not connect to the internet.
+You can turn weather off or pick a city by hand in Hwalux settings, on the weather page. With weather and the new version notice off, and no weather or map widget on the home screen, the app does not connect to the internet.
 If you add the map widget, it downloads the drawing of your area from OpenFreeMap (tiles.openfreemap.org). That service receives which pieces of the map are requested, about 4 km across, the app's name and version, and your IP address; it does not receive your coordinates. The pieces are kept on the phone so they are not requested again. Tapping the map opens your maps app at the approximate area, and from there that app's policy applies.
+To tell you about a new version, the edition installed from GitHub asks that site (api.github.com) which one is the latest, once a day at most and only while you are using Hwalux. GitHub receives the app's name and version and your IP address, nothing else. It never downloads or installs anything by itself. You can turn it off in Settings → General or in the introduction.
 
 # Location
 It is optional and only approximate. It is used for the weather, for the map widget and to show the name of your area, which is looked up in a list of cities stored inside the app. Only the last area stays on the phone, so it doesn't have to be requested again.
@@ -11,13 +12,17 @@ It is optional and only approximate. It is used for the weather, for the map wid
 # Notifications
 Notification access is optional and is used for the numbers on the icons. The app counts how many notifications each app has; it doesn't store or send their content.
 [bloqueo] If you turn on the full-screen lock clock, it also shows them there, respecting whatever your phone hides on that screen. The same access shows what music is playing: the title, artist and cover art are shown on that screen and are not stored or sent.
-If you turn on the notification panel (experimental), it shows what your notifications say while the phone is unlocked. They are read when it opens, stay only in memory and are forgotten when it closes. If you reply from it, the text goes to the app that sent the notification and to nobody else. When it opens it takes an image of the screen to show it blurred behind; it is neither saved nor sent. To change brightness, Android asks for the permission to modify system settings, which Hwalux uses only for that.
+If you turn on the notification panel (experimental), it shows what your notifications say while the phone is unlocked. They are read when it opens, stay only in memory and are forgotten when it closes. If you reply from it, the text goes to the app that sent the notification and to nobody else. When it opens it takes an image of the screen to show it blurred behind; it is neither saved nor sent. To change brightness and to lock or unlock rotation, Android asks for the permission to modify system settings, which Hwalux uses only for those two things.
+The capsule can show timers, downloads and routes. It reads them from the notifications those apps keep up while they last; it neither saves nor sends them.
 
 [bloqueo] # Shizuku
-[bloqueo] It is optional. If you have it and allow it, Hwalux uses it once to give itself the permission to hide status bar icons. It runs nothing else with it.
+[bloqueo] It is optional. If you have it and allow it, Hwalux uses it to give itself, once, the permission to hide status bar icons and to turn itself back on after your bank. It also uses it to change what you tap in the controls panel (Wi‑Fi, Bluetooth, data and others) and, while the Wi‑Fi window is open, to read which networks are nearby and which ones you have saved, to show them to you, and to connect to the one you choose. It doesn’t read their passwords, and network names are not saved and never leave the phone. It runs nothing else with it.
 [bloqueo] # Gestures and accessibility
 [bloqueo] The accessibility service is optional and you turn it on yourself. It is used to draw the swipe-up gesture from the bar, to lock with a double tap, for the lock screen clock and for the music capsule. When you swipe, it takes an image of the app you are using to animate it; those of the last 4 apps are kept only in memory, for half an hour at most, and are never saved or sent. It also sees which screen is in front, to know when to act, and notices that the keyboard has come up, so that the image it animates does not include it. It doesn't read text or what you type.
-If you choose banking apps in Settings → Permissions, Hwalux turns that service off when they open and back on when you return to the home screen, using the same permission that hides status bar icons. In that phone setting it only removes and restores its own entry, never other apps’ services. The list of apps you choose stays on the phone.
+[bloqueo] If you turn on volume from the side buttons, which is off by default, the service also receives key presses, because Android gives no way to ask for just those two. Hwalux only looks at the volume keys; any other key goes on its way without being read or saved. While that option is off, it doesn't ask for them.
+If you choose banking apps in Settings → Permissions, Hwalux turns that service off when they open and back on when you return to the home screen, using the same permission that hides status bar icons. Without that permission it only turns it off, and you turn it on with the volume buttons or in Accessibility. In that phone setting it only removes and restores its own entry, never other apps’ services. The list of apps you choose stays on the phone.
+To draw the signal icons, the controls panel checks whether there is Wi-Fi or mobile data and how strong it is. That neither identifies the network nor is saved.
+The Bluetooth permission (nearby devices) is only requested if you tap its button in the controls panel. It lets the phone ask whether to turn it on or off; Hwalux doesn’t scan for devices or store which ones you have.
 
 # Installed apps
 The app sees which apps can be opened, because that is what it shows on the home screen, and notes how many times you open each one to suggest the ones you use most. That list and that count stay on the phone.
@@ -32,6 +37,9 @@ The notes you write in Hwalux are kept only on your phone and are not sent to an
 # Widgets from other apps
 Widgets you add belong to their apps and follow those apps' own privacy policies.
 Huawei's Gallery widget runs inside Hwalux and looks for your photos with Hwalux's permission. It is only requested if you add that widget, and you can say no. Hwalux doesn't look at, save or send those photos.
+
+# Smoothness measurement
+If you turn it on in Settings → System → Smoothness, Hwalux counts late frames on its own screens, for three minutes at most. The report has the phone model, the Android and Hwalux versions, and those numbers; it doesn’t include your apps or notifications. It stays on the phone and only leaves if you copy or share it, after seeing all of it.
 
 # Deleting your data
 Uninstalling the app deletes everything it stores, except the backups you created, which you can delete like any other file. Permissions can be removed at any time in the phone's settings.

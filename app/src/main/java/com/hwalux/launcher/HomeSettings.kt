@@ -54,7 +54,13 @@ class HomeSettings(
         fun putBool(context: Context, key: String, v: Boolean) =
             context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(key, v).apply()
 
-        fun reset(context: Context) =
-            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+        /** El escritorio no cambia: con cajón o sin él se queda como estaba. */
+        fun reset(context: Context) { val d = load(context).drawer; context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().putBoolean("drawer_mode", d).apply() }
+
+        /** Quien llega nuevo empieza con cajón de apps. A quien ya tenía su escritorio no se le mueve nada al actualizar. */
+        fun firstRun(context: Context) {
+            val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            if (!p.contains("drawer_mode")) p.edit().putBoolean("drawer_mode", !HomeModel.saved(context)).apply()
+        }
     }
 }

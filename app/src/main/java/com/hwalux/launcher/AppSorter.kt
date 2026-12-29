@@ -39,6 +39,9 @@ object AppSorter {
         "com.huawei.appmarket com.android.vending",
     ).map { l -> l.split(' ') }
 
+    /** Se abre lo bastante como para fiarse. */
+    fun used(score: Float?) = (score ?: 0f) >= USED
+
     /** Hasta [max] apps para la primera página: primero las más usadas y después las esenciales. */
     fun relevant(apps: List<AppInfo>, dock: List<AppInfo>, scores: Map<String, Float>, max: Int): List<AppInfo> {
         val used = ArrayList<AppInfo>()

@@ -38,9 +38,12 @@ class GlassBackdrop(context: Context, var dark: Boolean) : View(context) {
     private val d = resources.displayMetrics.density
     var paused = false
     var palette = Palettes.index(context)
-    private val tick = Runnable { invalidate() }
+    /** La barra flotante enseña lo que hay debajo: cuando el fondo se mueve, ella también se repinta. */
+    private val tick = Runnable { invalidate(); (parent as? FloatStage)?.invalidate() }
 
     fun register(v: View) { cards.add(v) }
+    /** La página cambia y el fondo se queda, para que la luz no salte. */
+    fun forget() { cards.clear() }
 
     override fun onDraw(canvas: Canvas) {
         val w = width; val h = height
@@ -115,23 +118,35 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
         setPadding(px(8f), px(8f), px(8f), px(2f))
     }
 
-    /** Portada: el logo y el nombre, con «lux» (luz) en trazo fino. */
-    fun brandHeader(): LinearLayout = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(px(8f), px(18f), px(8f), px(10f))
-        addView(BrandLogo(ctx), LinearLayout.LayoutParams(px(84f), px(84f)))
+    /** El nombre de Hwalux con su logo al lado, del alto de los títulos de las demás pestañas. */
+    fun brandTitle(): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(8f), px(8f), px(8f), px(2f))
+        addView(BrandLogo(ctx), LinearLayout.LayoutParams(px(34f), px(34f)).apply { rightMargin = px(10f) })
         val name = android.text.SpannableString("Hwalux")
         fun weight(w: Int, from: Int, to: Int) = name.setSpan(android.text.style.TypefaceSpan(Typeface.create(Typeface.DEFAULT, w, false)), from, to, 0)
         weight(700, 0, 3); weight(200, 3, 6)
-        addView(TextView(ctx).apply {
-            text = name; textSize = 42f; letterSpacing = -0.03f; includeFontPadding = false
-            setTextColor(this@GlassUi.text); setPadding(0, px(16f), 0, px(6f))
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(TextView(ctx).apply {
-            text = L("Launcher inmersivo hecho con amor", "Immersive launcher made with love"); textSize = 14.5f; letterSpacing = 0.02f
-            typeface = Typeface.create(Typeface.DEFAULT, 400, false); setTextColor(text2)
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(TextView(ctx).apply { text = name; textSize = 30f; letterSpacing = -0.02f; setTextColor(this@GlassUi.text) })
+    }
+
+    /** Fichas en fila; si no caben, se desplazan de lado. */
+    fun chips(names: List<String>, chosen: Int, onPick: (Int) -> Unit): View {
+        val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(4f), px(10f), px(4f), px(2f)) }
+        for (i in names.indices) line.addView(TextView(ctx).apply {
+            val on = i == chosen
+            text = names[i]; textSize = 14f; maxLines = 1; gravity = Gravity.CENTER; isSelected = on; minHeight = px(38f)
+            typeface = Typeface.create(Typeface.DEFAULT, if (on) 600 else 450, false); setTextColor(if (on) Color.WHITE else this@GlassUi.text)
+            setPadding(px(15f), 0, px(15f), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = 19f * d
+                if (on) setColor(0xFF4F62FF.toInt()) else { setColor(if (dark) 0x1FFFFFFF else 0x55FFFFFF); setStroke(px(1f).coerceAtLeast(1), if (dark) 0x2EFFFFFF else 0x80FFFFFF.toInt()) }
+            }
+            setOnClickListener { if (!on) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); onPick(i) } }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = px(8f) })
+        val roll = android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; clipToPadding = false; addView(line) }
+        // La elegida, a la vista desde el principio.
+        roll.post { line.getChildAt(chosen)?.let { v -> roll.scrollTo((v.left - (roll.width - v.width) / 2).coerceAtLeast(0), 0) } }
+        return roll
     }
 
     fun subtitle(t: String) = TextView(ctx).apply {
@@ -177,7 +192,8 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
         if (sub != null) texts.addView(TextView(ctx).apply { text = sub; textSize = 13f; setTextColor(text2) })
         r.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         if (trailing is HgSwitch) trailing.contentDescription = title
-        if (trailing != null) r.addView(trailing)
+        // Con aire: los textos largos llegaban a tocar el interruptor.
+        if (trailing != null) r.addView(trailing, ((trailing.layoutParams as? LinearLayout.LayoutParams) ?: LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)).apply { if (leftMargin == 0) leftMargin = px(14f) })
         if (onClick != null) {
             r.isClickable = true
             r.setOnClickListener { onClick() }
@@ -201,24 +217,6 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
         }
     }.apply {
         layoutParams = LinearLayout.LayoutParams(px(32f), px(32f)).apply { rightMargin = px(14f) }
-    }
-
-    /** Encabezado de subpágina: flecha atrás y título. */
-    fun backHeader(title: String, onBack: () -> Unit): LinearLayout {
-        val r = LinearLayout(ctx)
-        r.orientation = LinearLayout.HORIZONTAL
-        r.gravity = Gravity.CENTER_VERTICAL
-        r.setPadding(0, px(4f), 0, px(6f))
-        r.addView(TextView(ctx).apply {
-            text = "‹"; contentDescription = L("Atrás", "Back"); textSize = 34f; setTextColor(this@GlassUi.text)
-            setPadding(px(8f), 0, px(14f), px(4f))
-            isClickable = true; setOnClickListener { onBack() }
-        })
-        r.addView(TextView(ctx).apply {
-            text = title; textSize = 26f; setTextColor(this@GlassUi.text)
-            typeface = Typeface.create(Typeface.DEFAULT, 700, false)
-        })
-        return r
     }
 
     fun chevron() = TextView(ctx).apply { text = "›"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; textSize = 22f; setTextColor(text2); setPadding(px(8f), 0, 0, px(2f)) }

@@ -93,6 +93,7 @@ uniform float2 iResolution;
 uniform float iAspect; // ancho entre alto de lo que se ve
 uniform float iKind;
 uniform float iLevel;
+uniform float iDark; // 1: de noche, láminas oscuras con el canto encendido; 0: de día, vidrio lechoso por el que entra el color
 uniform float3 iBg;
 uniform float3 iC1;
 uniform float3 iC2;
@@ -104,6 +105,12 @@ float3 hash3(float2 p) {
     float3 q = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
     return fract((q.xxy + q.yzz) * q.zyx);
+}
+// El vidrio es casi el mismo en todas: el color lo pone la luz.
+float3 glass(float lift) {
+    // Las paletas hondas (Petróleo, Estelar, Magma) llevan poco blanco: con más, el rojo de la lava se volvía salmón.
+    if (iDark < 0.5) { return mix(mix(iBg, (iC1 + iC2 + iC5) / 3.0, 0.16), float3(1.0), (0.10 + 0.22 * lift) * mix(0.28, 1.0, smoothstep(0.50, 0.78, dot(iBg, float3(0.2126, 0.7152, 0.0722))))); }
+    return iBg * 0.70 + (iC1 + iC2) * (0.045 + 0.035 * lift) + 0.026 + 0.020 * lift;
 }
 // Un arco de luz visto a través de láminas de cristal, casi a oscuras.
 float3 horizon(float2 p) {
@@ -127,6 +134,17 @@ float3 horizon(float2 p) {
     float edge = i > 0.5 ? (exp(-right / 0.0012) * 0.75 + exp(-right / 0.010) * 0.28 + exp(-left / 0.006) * 0.14) * exp(-ey * ey) : 0.0;
     float hd = d / 0.0042; float h1 = x / (a * 0.20); float h2 = x / (a * 0.30);
     float hot = exp(-hd * hd - h1 * h1) + 0.35 * exp(-abs(d) / 0.018 - h2 * h2);
+    if (iDark < 0.5) {
+        // De día el arco es color, no luz: sobre lo claro, sumar luz solo lo borraría.
+        float3 day = mix(glass(0.4), mix(iC5, iC2, k), 0.10 + 0.16 * smoothstep(0.55, 1.1, p.y));
+        day = mix(day, tone, halo * side * 0.50);
+        // El centro se aclara: mezclado con el cuarto color, como de noche, dos tonos opuestos daban un verde sucio.
+        day = mix(day, mix(tone, mix(tone / max(max(tone.r, tone.g), max(tone.b, 0.001)), float3(1.0), 0.40), exp(-cx * cx) * 0.75), clamp(ins * side * 0.90, 0.0, 1.0));
+        day = mix(day, float3(1.0), clamp(hot * 0.80, 0.0, 1.0));
+        float seam = i > 0.5 ? exp(-left / 0.010) * 0.10 + exp(-left / 0.0025) * 0.10 : 0.0;
+        day *= 1.0 - seam * (1.0 - tone * 0.5);
+        return mix(day, float3(1.0), clamp(edge * 0.55, 0.0, 0.8));
+    }
     float l1 = p.x / a / 0.45; float l2 = (p.x / a - 1.0) / 0.45; float m1 = (p.y - 0.86) / 0.22; float m2 = (p.y - 0.78) / 0.24;
     // Abajo no se apaga del todo: queda algo de luz y de color en las esquinas.
     float low = (p.y - 1.02) / 0.30;
@@ -144,11 +162,19 @@ float box(float2 p, float2 c, float2 b, float r) {
 }
 float bell(float x, float w) { float v = x / w; return exp(-v * v); }
 float3 glow(float3 c) { float m = max(max(c.r, c.g), max(c.b, 0.001)); return mix(c / m, float3(1.0), 0.30); }
-// El vidrio es casi el mismo en todas: el color lo pone la luz.
-float3 glass(float lift) { return iBg * 0.70 + (iC1 + iC2) * (0.045 + 0.035 * lift) + 0.026 + 0.020 * lift; }
 // La lámina [d] < 0 tapa lo que tiene debajo y le da sombra; [k], cuánta luz lleva su canto en este punto.
 float3 sheet(float3 col, float d, float3 tone, float k, float lift) {
-    float3 lit = glow(tone); float out1 = max(d, 0.0);
+    float out1 = max(d, 0.0);
+    if (iDark < 0.5) {
+        // De día la sombra va teñida del color de la lámina y el color entra por el canto y se deshace hacia dentro.
+        float3 shade = mix(tone, iBg, 0.20) * 0.68;
+        col = mix(col, shade, exp(-out1 / 0.030) * (0.20 + 0.16 * k) + exp(-out1 / 0.006) * (0.08 + 0.10 * k));
+        float3 milk = mix(glass(lift), tone, 0.07);
+        milk = mix(milk, tone, clamp((exp(d / 0.120) * 0.52 + exp(d / 0.024) * 0.34) * k, 0.0, 0.92));
+        col = mix(col, milk, smoothstep(0.0006, -0.0006, d));
+        return mix(col, float3(1.0), bell(d + 0.0008, 0.00120) * (0.34 + 0.62 * min(k, 1.0)));
+    }
+    float3 lit = glow(tone);
     // Donde el canto está apagado, sombra; donde está encendido, su luz cae también sobre la de abajo.
     col *= 1.0 - 0.45 * exp(-out1 / 0.028) * (1.0 - 0.75 * min(k, 1.0));
     col += lit * (exp(-out1 / 0.034) * 0.10 + exp(-out1 / 0.007) * 0.12) * k;
@@ -159,7 +185,7 @@ float3 sheet(float3 col, float d, float3 tone, float k, float lift) {
     return col;
 }
 float power() { return 0.45 + 0.55 * iLevel; }
-float3 base(float2 p) { return glass(0.0) * 0.80; }
+float3 base(float2 p) { return iDark < 0.5 ? mix(glass(0.0), iC2, 0.12) : glass(0.0) * 0.80; }
 
 // Láminas: hojas de esquinas muy redondas que entran por un lado y por el otro.
 float3 sheets(float2 p) {
@@ -460,6 +486,13 @@ half4 main(float2 p) {
     val GLASS_TWO: String by lazy {
         val sb = StringBuilder()
         for (line in GLASS.lineSequence()) if (!line.startsWith("    d = smin(d, sdRR(") || "iRect1" in line) sb.append(line).append('\n')
+        sb.toString()
+    }
+
+    /** GLASS para tres: un aviso y los dos botones que se desprenden de él. */
+    val GLASS_THREE: String by lazy {
+        val sb = StringBuilder()
+        for (line in GLASS.lineSequence()) if (!line.startsWith("    d = smin(d, sdRR(") || "iRect1" in line || "iRect2" in line) sb.append(line).append('\n')
         sb.toString()
     }
 

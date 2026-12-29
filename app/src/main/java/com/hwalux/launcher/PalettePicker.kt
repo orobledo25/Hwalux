@@ -24,6 +24,7 @@ class PaletteSwatch(context: Context, index: Int, private val dark: Boolean, pri
     /** Cambia si se elige otra paleta: los fondos de cristal la siguen. */
     var index = index
         set(v) { field = v; invalidate() }
+    fun indexIs(i: Int) = index == i
     private val shader = RuntimeShader(if (scene >= 0) Shaders.SCENE else Shaders.LIGHT)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@PaletteSwatch.shader }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -42,7 +43,7 @@ class PaletteSwatch(context: Context, index: Int, private val dark: Boolean, pri
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        if (scene >= 0) Wallpaper.paintScene(shader, w, h, scene, index, 1f) else {
+        if (scene >= 0) Wallpaper.paintScene(shader, w, h, scene, index, 1f, dark) else {
         shader.setFloatUniform("iResolution", w, h)
         shader.setFloatUniform("iTime", 6f)
         shader.setFloatUniform("iTilt", 0f, 0f)

@@ -49,6 +49,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private lateinit var home: HomeView
     private lateinit var drawer: AppDrawer
     private lateinit var side: SidePanel
+    /** Qué se está viendo, para la medida de fluidez: 0 escritorio, 1 cajón, 2 carpeta, 3 panel lateral. */
+    internal fun spot(): Int = when { !::side.isInitialized || !::drawer.isInitialized || !::home.isInitialized -> 0; drawer.isOpen -> 1; side.isOpen -> 3; home.folderShown != null -> 2; else -> 0 }
     private var drawerMode = false
     private var needPage = true
     private lateinit var anchor: View
@@ -60,6 +62,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private var loading = false
     /** Se pidió otra recarga mientras había una en curso (solo hilo principal). */
     private var reloadPending = false
+    /** Ya se esperó a una app que se había quedado sin icono. */
+    private var gaveTime = false
     private var launchedApp = false
     private var lastSpecKey = ""
     private var lastFit = ""
@@ -141,8 +145,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         home.sideCorner = { id -> side.cornerOf(id) }
         side.overlay = { c -> home.drawLaunchOverDrawer(c) }
         home.onWindowFrame = {
+            if (NativeOpen.leaving) {
+                // Ya es un icono, o se cogió otra cosa: la ventana de verdad ha terminado.
+                if (!(home.closingHeld || home.held && (NativeOpen.holding || NativeOpen.returning)) || home.closingHeld && home.alive && home.liveAlpha <= 0.004f) endLive()
+                else if (home.windowShape(live)) NativeOpen.follow(live, home.windowRadius, home.liveZoom)
+            }
             if (side.isOpen) side.window(home.windowWidget, home.homeScale, home.windowShown)
-            if (home.isLaunching != openFast) { openFast = home.isLaunching; askFast() }
+            if (home.isLaunching != openFast) {
+                openFast = home.isLaunching
+                // Dejar de pedirlos recoloca la ventana, y esto acaba justo al volver de la app, con ella aún volando hacia su icono.
+                RecentsGesture.quick(openFast)
+                home.removeCallbacks(slowDown); if (openFast) askFast() else home.postDelayed(slowDown, 1200L)
+            }
             if (drawer.launching != null) {
                 if (home.windowShown) drawer.zoom = home.homeScale else drawer.launching = null
                 drawer.invalidate()
@@ -152,10 +166,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
         root.addView(drawer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(side, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        home.onOpenStep = { t -> NativeOpen.beat(t) }
+        NativeOpen.renew(this)
         drawerMode = HomeSettings.load(this).drawer
         iconShape = iconLook()
         anchor = View(this)
         root.addView(anchor, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START))
+        watchBarBack(root)
         root.setOnApplyWindowInsetsListener { _, insets ->
             keepBarHidden(insets)
             // Medidas de las barras aunque otra pantalla las oculte ahora (el reloj del bloqueo esconde la de abajo):
@@ -239,9 +256,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (isDestroyed) return
         // No interrumpir un arrastre ni un cambio de tamaño: esperar a que termine.
         if (home.isEditing) { home.postDelayed({ finishReload(m, revision) }, 300L); return }
+        // Ni la ventana que se abre o vuelve a su icono: al cambiar una app de icono, este saltaba de uno a otro dentro de ella.
+        if (home.held || resumedNow && home.windowShown) { home.postDelayed({ finishReload(m, revision) }, 60L); return }
         loading = false
         if (HomeModel.revision != revision) { reload(); return }
+        // Una app a medio cambiar de icono: aceptar esto la quitaría del escritorio. Si de verdad se ha quedado sin él, la segunda vez se acepta.
+        if (m.halfway && !gaveTime && model != null) { gaveTime = true; home.postDelayed({ if (!isDestroyed) reload() }, SWAP_WAIT_MS); return }
+        gaveTime = false
         if (restored) { restored = false; Backup.dropUnused(widgetHost, m.widgets().flatMapTo(HashSet()) { it.allIds() }.also { it.addAll(side.ids) }) }
+        val gaps = ArrayList<Reorder.Cell>()
         if (uninstalled.isNotEmpty()) {
             val kept = m.allApps.mapTo(HashSet()) { it.component }
             model?.let { old ->
@@ -252,6 +275,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 val held = HomeModel.holdPage
                 val oldMax = old.items.maxOfOrNull { it.page } ?: 0; val newMax = m.items.maxOfOrNull { it.page } ?: 0
                 if (held > 0 && newMax < oldMax && held <= newMax) for (it in m.items) if (it.page >= held) it.page++
+                // Las casillas que dejan. En una página que se quedó vacía no hay nada que correr.
+                fun left(it: HomeItem) = when (it) { is AppItem -> listOf(it.app); is FolderItem -> it.apps; is WidgetItem -> emptyList() }.let { l -> l.isNotEmpty() && l.all { a -> a.component.packageName in uninstalled && a.component !in kept } }
+                for (it in old.items) if (it.spanX == 1 && it.spanY == 1 && left(it)) {
+                    val page = old.items.filter { o -> o.page == it.page }.firstNotNullOfOrNull { o -> m.twin(o) }?.page ?: continue
+                    gaps.add(Reorder.Cell(page, it.col, it.row))
+                }
+                gaps.sortByDescending { it.row * m.spec.cols + it.col }
             }
             uninstalled.clear()
         }
@@ -259,8 +289,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         cachedModel = m
         model = m
         home.model = m
+        for ((old, app) in m.swaps) {
+            android.util.Log.i("Hwalux", "icono cambiado por la app: ${old.substringAfterLast('.')} -> ${app.key.substringAfterLast('.')}")
+            Usage.moved(this, old, app.key); home.swapped(old, app)
+        }
+        if (gaps.isNotEmpty()) { android.util.Log.i("Hwalux", "desinstalar: ${gaps.size} hueco(s)"); home.sliding { for (g in gaps) m.closeGap(g.page, g.col, g.row) } }
         m.save()
         bindWidgetViews(m)
+        if (m.newborn) { m.newborn = false; if (drawerMode) HomeSettings.putBool(this, SUGGEST, true) }
+        suggestWidgets(-1)
         drawer.setApps(m.allApps)
         home.refresh()
         if (needPage) { needPage = false; home.restorePage(lastPage) }
@@ -307,6 +344,67 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     }
     private var clockTried = false
 
+    /** Los de la segunda página al empezar: funcionan sin dar ningún permiso. */
+    private val firstWidgets get() = listOf(Triple(DayWidget::class.java, 4, 2), Triple(CalendarWidget::class.java, 2, 2), Triple(BatteryWidget::class.java, 2, 2))
+
+    /** Los pone, si Android deja sin preguntar. [first]: el primero, si la persona acaba de aceptarlo; o -1. */
+    private fun suggestWidgets(first: Int) {
+        val m = model ?: return; val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        if (first < 0 && !sp.getBoolean(SUGGEST, false)) return
+        var n = 0
+        for ((i, x) in firstWidgets.withIndex()) {
+            val cn = ComponentName(this, x.first); val given = i == 0 && first >= 0
+            val id = if (given) first else widgetHost.allocateAppWidgetId()
+            val w = if (given || try { awm.bindAppWidgetIdIfAllowed(id, cn) } catch (_: Throwable) { false }) WidgetItem(id, cn, x.second.coerceAtMost(m.spec.cols), x.third) else null
+            if (w == null || !m.placeFree(w, 1)) { try { widgetHost.deleteAppWidgetId(id) } catch (_: Throwable) { }; if (w == null) break else continue }
+            m.items.add(w); createWidgetView(w); n++
+        }
+        if (n == 0) return
+        sp.edit().remove(SUGGEST).apply(); m.save(); home.refresh()
+        android.util.Log.i("Hwalux", "widgets sugeridos: $n")
+    }
+
+    /** Una sola vez, ya como inicio y con la bienvenida vista: Android tiene que preguntar antes de dejar poner widgets. */
+    private val askWidgets = Runnable {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        if (!resumedNow || isFinishing || home.isEditing || !sp.getBoolean(SUGGEST, false) || Tour.pending(this) || !Safety.isHome(this)) return@Runnable
+        sp.edit().remove(SUGGEST).apply()
+        GlassConfirm.show(this, home.dark, L("Widgets para empezar", "Widgets to start with"),
+            L("«Tu día», calendario y batería en tu segunda página. Android te preguntará si Hwalux puede poner widgets: marca «Permitir siempre» para no repetirlo.\n\nSe quitan manteniéndolos pulsados.",
+              "“Your day”, calendar and battery on your second page. Android will ask whether Hwalux can add widgets: tick “Always allow” so it won’t ask again.\n\nTouch and hold one to remove it."),
+            L("Añadir", "Add"), false) {
+            val id = widgetHost.allocateAppWidgetId(); suggested = id
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, ComponentName(this, firstWidgets[0].first)), REQ_SUGGEST)
+            } catch (_: Throwable) { widgetHost.deleteAppWidgetId(id); suggested = -1 }
+        }
+    }
+    private var suggested = -1
+
+    /** Una vez en la vida, con el escritorio tranquilo: ver [Donate.due]. */
+    private val askSupport = Runnable {
+        if (!resumedNow || isFinishing || home.isEditing || drawer.isOpen || side.isOpen || !hasWindowFocus() || Tour.pending(this) || !Donate.due(this) || !Safety.isHome(this)) return@Runnable
+        Donate.done(this)
+        GlassConfirm.show(this, home.dark, L("Gracias por usar Hwalux", "Thanks for using Hwalux"),
+            L("Ya llevas una semana con él. Hwalux es gratis, de código abierto y no tiene anuncios.\n\nSi te gusta, puedes ayudar a que siga creciendo con lo que gustes. No desbloquea nada: ya lo tienes todo.\n\nNo te lo volveré a pedir.",
+              "You’ve been using it for a week. Hwalux is free, open source and has no ads.\n\nIf you like it, you can help it keep growing with any amount. It doesn’t unlock anything: you already have it all.\n\nI won’t ask again."),
+            L("Apoyar", "Support"), false, other = Pair(L("Ahora no", "Not now")) { }) {
+            if (!Donate.open(this, Donate.KOFI)) Notice.show(this, Donate.KOFI.removePrefix("https://"), true)
+        }
+    }
+
+    /** Encendido por la persona: una vez al día, con el escritorio fuera de la vista. */
+    private fun freshen() {
+        val sp = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE); val now = System.currentTimeMillis()
+        if (!drawerMode || !sp.getBoolean(FRESH, false) || loading || home.isEditing || now - sp.getLong("first_page_at", 0L) in 0L..DAY_MS) return
+        val m = model ?: return
+        sp.edit().putLong("first_page_at", now).apply()
+        val n = m.freshenFirst(); android.util.Log.i("Hwalux", "primera página: $n cambio(s)")
+        if (n > 0) home.refresh()
+    }
+
     private fun bindWidgetViews(m: HomeModel) {
         val keep = HashSet<Int>()
         for (w in m.widgets()) for (id in w.allIds()) {
@@ -342,6 +440,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         // Lo trae el reloj del bloqueo al irse, no el botón de inicio: se queda como estaba.
         if (intent.getBooleanExtra(LockActivity.QUIET, false)) return
         if (LockActivity.homeLocked(this)) return
+        // Llega con la app en el dedo: ni se cambia de página ni se cierra nada.
+        if (home.held) return
         splitAt = 0L
         // Botón/gesto de inicio estando ya en el escritorio. Si volvemos de una app,
         // nos quedamos en la página desde la que se abrió.
@@ -402,6 +502,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private var shownAt = 0L
     /** El escritorio ha estado delante en algún momento después de [t]. */
     fun shownSince(t: Long) = shownAt >= t
+    /** Se acaba de abrir una app y ya crece, aunque el sistema aún no la haya puesto delante: con prisa, el dedo llega antes que ella. */
+    val goingAway: Boolean get() = resumedNow && launchedApp && home.isLaunching
+    private var tappedAt = 0L
+    fun openedSince(t: Long) = tappedAt >= t
 
     /** Lo que se dibuja mientras el dedo lleva la app: el escritorio con su ventana encima; null si no se puede. */
     /** El icono de una app, como se ve en el escritorio. */
@@ -421,6 +525,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     fun dropApp() = home.dropHeld()
     /** Hacia la vista de recientes: la ventana va a su tarjeta; luego el escritorio se desvanece y ella no. */
     fun cardApp(centered: Boolean, response: Float = 0.36f) = home.toCard(centered, response)
+    /** Pide la ventana real y las recientes de EMUI, si la opción está encendida: ver [NativeOpen.peek]. */
+    fun peekRecents(pkg: String, took: (Boolean) -> Unit, landed: () -> Unit, lost: () -> Unit): Boolean {
+        val card = android.graphics.RectF(); val corner = home.cardPlace(card)
+        return NativeOpen.peek(pkg, home.width, home.height, home.insetTop, home.insetBottom, card, corner, home.pace, took, landed, lost)
+    }
+    fun floatApp() = home.floatHeld()
+    fun endFloat() = home.endFloat()
+    val floating: Boolean get() = home.floating
     fun setApart(on: Boolean) { home.apart = on; if (drawer.isOpen) drawer.invalidate(); if (side.isOpen) side.invalidate() }
     /** Tras un buen rato fuera se vuelve al escritorio, no al cajón ni al panel. */
     private fun foldStale() {
@@ -438,6 +550,10 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     fun windowShape(out: RectF) = home.windowShape(out)
     /** La app crece con su última imagen, y no con un color. */
     val growing: Boolean get() = home.growing
+    val growPicture: android.graphics.Bitmap? get() = home.growPicture
+    /** Lo mismo cuando lo que crece es la ventana de verdad: cómo se dejó esa app, para cogerla al vuelo sin hacerle una foto. */
+    val flownPicture: android.graphics.Bitmap? get() = flown?.takeIf { NativeOpen.flies && !it.isRecycled && home.midLaunch }
+    private var flown: android.graphics.Bitmap? = null
     val heldPicture: android.graphics.Bitmap? get() = home.heldPicture
     val picAlpha: Float get() = home.picAlpha
     val bare: Boolean get() = home.bare
@@ -482,14 +598,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (!resumedNow || isDestroyed) return
         // Solo se espera a que la ventana acabe de llegar. Una carpeta abierta no cuenta: el banco puede estar dentro de ella.
         if ((home.isLaunching || home.returning) && SystemClock.uptimeMillis() - shownAt < 3000L) { home.postDelayed(this, 150L); return }
-        Pause.wake(this@HomeActivity)
+        if (Pause.auto(this@HomeActivity)) Pause.wake(this@HomeActivity) else Pause.remind(this@HomeActivity, home.dark)
     } }
 
     private val startWidgets = Runnable { try { widgetHost.startListening() } catch (_: Throwable) { } }
 
     private val stopWidgets = Runnable { try { widgetHost.stopListening() } catch (_: Throwable) { } }
     override fun onStop() {
-        away = true; entered = false; splitAt = 0L
+        home.removeCallbacks(askWidgets); home.removeCallbacks(askSupport); freshen()
+        away = true; entered = false; barCame = false; barComing = false; splitAt = 0L
         lockAway.drop()
         lockedAway = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
@@ -529,7 +646,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 if (LockActivity.quick && waited < 400L && !(display?.state == android.view.Display.STATE_ON && waited > litAfter)) { home.postDelayed(this, 16L); return }
                 // Si entretanto se abrió una app (un aviso tocado en el reloj) y ya está volviendo, la entrada y la luz
                 // del desbloqueo se quedaron sin su momento: aquí cruzarían la pantalla al terminar la vuelta.
-                if (held && !home.returning) { home.playRise(); if (waveOn) home.playWave() }
+                if (held && !home.returning) enter()
                 LockActivity.homeDrawn()
             }
         }
@@ -557,8 +674,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             val waited = SystemClock.uptimeMillis() - waitedFrom
             val lit = display?.state == android.view.Display.STATE_ON && waited > litAfter
             if (home.returning) return
-            if (lit || waited > 400L) { home.playRise(); if (waveOn) home.playWave() } else home.postDelayed(this, 16L)
+            if (lit || waited > 400L) enter() else home.postDelayed(this, 16L)
         }
+    }
+    /** El escritorio nace: con la huella, desde el lector y con su luz; si no, de arriba abajo con el recorrido de siempre. */
+    private fun enter() {
+        val drop = LockActivity.byTouch && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("unlock_touch", 0) == 1
+        val touch = drop || waveOn && LockActivity.byTouch
+        home.playRise(touch, drop); if (waveOn && !touch) home.playWave()
     }
     private val waveOn: Boolean get() = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("unlock_wave", true)
 
@@ -615,6 +738,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         // El que se ve es el que cuenta. Al cerrarse un segundo escritorio se quedaba sin ninguno, y desde ahí los cierres y el
         // desbloqueo los hacía EMUI, a su manera.
         if (current !== this) adopt()
+        NativeOpen.renew(this)
         home.removeCallbacks(warmUp); if (!warmed) home.postDelayed(warmUp, 700)
         home.removeCallbacks(warmStage); if (warmed && !stageWarm) home.postDelayed(warmStage, 1300)
         resumedNow = true; away = false; shownAt = SystemClock.uptimeMillis()
@@ -635,7 +759,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         home.badgesOn = Badges.enabled(this)
         Badges.ensureConnected(this)
         applySystemBars()
-        val sc = when (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("anim_speed", 1)) { 0 -> 1f; 2 -> 0.6f; else -> 0.75f }
+        // 0,75 es lo normal. Rápida dura la mitad, como 0,5 en las opciones de desarrollador: con un 20 % menos no se distinguía. Suave, solo un poco más.
+        val sc = when (getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("anim_speed", 1)) { 0 -> 0.87f; 2 -> 0.375f; else -> 0.75f }
         home.animScale = sc; drawer.animScale = sc; side.animScale = sc
         home.pageFx = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("page_fx", 0)
         drawer.iconPx = home.iconPx
@@ -697,12 +822,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             wp.edit().putBoolean("asked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOC)
         }
+        home.removeCallbacks(askWidgets); home.postDelayed(askWidgets, 1600L)
+        home.removeCallbacks(askSupport); home.postDelayed(askSupport, 2600L)
         // Desde la vista de recientes la app ya no está a pantalla completa: solo se acerca el escritorio.
         val fromRecents = RecentsGesture.browsing
         RecentsGesture.homeShown(home.held)
         if (home.held) {
             // La ventana ya viene de camino, dibujada por el gesto: aquí solo se toma el relevo.
-            launchedApp = false
+            wasLaunched = launchedApp; launchedApp = false
             takeOver()
         } else if (launchedApp || fromRecents) {
             launchedApp = false
@@ -732,7 +859,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             override fun onPreDraw(): Boolean {
                 val now = SystemClock.uptimeMillis()
                 if (since == 0L) since = now
-                if (resumedNow && home.held && now - since < TAKE_OVER_MS) return false
+                // Con la app viva en el dedo, en cambio, Android no la entrega hasta que esto esté pintado.
+                if (resumedNow && home.held && !NativeOpen.holding && now - since < TAKE_OVER_MS) return false
                 home.viewTreeObserver.removeOnPreDrawListener(this)
                 // Este dibujo se queda quieto un rato (ver waitUnder): si la ventana que vuelve pisa la barra de estado, no se puede enseñar.
                 barCurrent = !(home.windowShape(under) && under.top < barHeight + 8f * resources.displayMetrics.density)
@@ -741,6 +869,45 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 return true
             }
         })
+    }
+
+    /** El sistema está devolviendo la barra de estado, y si ya lo ha hecho desde que se volvió. */
+    var barComing = false
+        private set
+    var barCame = false
+        private set
+    private fun watchBarBack(v: android.view.View) = v.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        private fun mine(a: android.view.WindowInsetsAnimation) = a.typeMask and WindowInsets.Type.statusBars() != 0
+        override fun onPrepare(a: android.view.WindowInsetsAnimation) { if (mine(a)) barComing = true }
+        override fun onProgress(i: WindowInsets, all: MutableList<android.view.WindowInsetsAnimation>) = i
+        override fun onEnd(a: android.view.WindowInsetsAnimation) { if (mine(a)) { barComing = false; barCame = true; android.util.Log.i("Hwalux", "barra de estado de vuelta"); home.post { RecentsGesture.barArrived() } } }
+    })
+
+    private val live = RectF()
+    val liveAlpha: Float get() = home.liveAlpha
+    fun drawLiveHaze(c: android.graphics.Canvas) = home.drawLiveHaze(c)
+    /** La ventana de verdad ya no hace falta: lo poco que quede lo sigue dibujando su imagen. */
+    fun endLive() { home.alive = false; if (NativeOpen.holding) NativeOpen.giveBack { heldBack() } else NativeOpen.arrived() }
+    /** La app se quedó: el escritorio solo pasó por detrás, y sigue recordando desde dónde se abrió. */
+    fun heldBack() { if (wasLaunched) launchedApp = true; wasLaunched = false }
+    private var wasLaunched = false
+    val liveNow: Boolean get() = home.alive
+    /** Se tapa con su imagen, sin soltarla aún. */
+    fun coverLive() { home.alive = false; RecentsGesture.frame() }
+    /** La ventana de [pkg] sigue viva en el dedo, si la opción está encendida: ver [NativeOpen.hold]. */
+    fun holdLive(pkg: String, lost: (Boolean) -> Unit): Boolean {
+        if (!isHome || resumedNow || !home.held || home.closingHeld || splitOpen || home.windowWidget >= 0 || !home.windowShape(live)) return false
+        wasLaunched = false
+        return NativeOpen.hold(pkg, home.width, home.height, live, home.windowRadius, {
+            if (home.held && NativeOpen.holding || home.worthLive) { home.alive = true; home.invalidate(); RecentsGesture.frame() } else NativeOpen.arrived()
+        }, lost)
+    }
+    /** Al escritorio con la ventana de [pkg] viva hasta su icono, si la opción está encendida: ver [NativeOpen.leave]. */
+    fun leaveLive(pkg: String, stay: () -> Unit): Boolean {
+        if (!isHome || resumedNow || !home.closingHeld || home.windowWidget >= 0 || !home.windowShape(live)) return false
+        return NativeOpen.leave(pkg, taskId, home.width, home.height, live, home.windowRadius, {
+            if (home.worthLive) { home.alive = true; home.invalidate(); RecentsGesture.frame() } else NativeOpen.arrived()
+        }, stay)
     }
 
     private val under = RectF()
@@ -753,8 +920,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
      * en plena vuelta. Tras el primero, esta ventana espera y retoma unos cuadros antes de quedarse a la vista.
      */
     private fun waitUnder() {
-        val from = SystemClock.uptimeMillis()
+        var from = SystemClock.uptimeMillis()
         waitWhile({ home.post { barCurrent = true; RecentsGesture.homeFresh() } }) {
+            if (NativeOpen.holding) from = SystemClock.uptimeMillis()
             resumedNow && home.returning && RecentsGesture.onTop && (SystemClock.uptimeMillis() - from).let { it < UNDER_MS || !entered && it < ENTER_MAX_MS }
         }
     }
@@ -834,7 +1002,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 5 -> PalettePicker.scenes(this, home.dark) { i -> if (i < 0) Wallpaper.setMode(this, Wallpaper.MODE_LIGHT) else Wallpaper.setScene(this, i); syncWallpaper() }
                 2 -> pickPhoto()
                 6 -> FramingActivity.start(this, null, REQ_FRAME)
-                3 -> startSafely(Intent(this, HomeSettingsActivity::class.java).putExtra(HomeSettingsActivity.LOCK_WALL, true))
+                // Con el reloj de Hwalux, directo a verlo con su fondo; si no, a los ajustes del fondo.
+                3 -> startSafely(if (Edition.hasGesture(this) && LockActivity.wanted(this)) Intent(this, LockEditor::class.java).putExtra(LockEditor.WALL, true)
+                    else Intent(this, HomeSettingsActivity::class.java).putExtra(HomeSettingsActivity.LOCK_WALL, true))
             }
         }
     }
@@ -856,6 +1026,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 runOnUiThread { home.weather = Weather.current(this@HomeActivity); home.invalidate() }
             })
             WeatherWidget.update(this@HomeActivity)
+            Updates.refreshIfNeeded(this@HomeActivity)
             home.postDelayed(this, 15 * 60 * 1000L)
         }
     }
@@ -918,7 +1089,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (requestCode == REQ_MEDIA) {
             if (grantResults.isNotEmpty()) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).edit().putBoolean("media_asked", true).apply()
             checkPhotos()
-            if (!WidgetPhotos.allowed(this)) toast(L("Sin acceso a las fotos, este widget sale vacío. Puedes darlo en Ajustes → Permisos", "Without access to photos, this widget stays empty. You can allow it in Settings → Permissions"))
+            if (!WidgetPhotos.allowed(this)) toast(L("Sin acceso a las fotos, este widget sale vacío. Puedes darlo en Ajustes → Sistema → Permisos", "Without access to photos, this widget stays empty. You can allow it in Settings → System → Permissions"))
             val then = afterPhotos; afterPhotos = null; then?.invoke()
         }
         if (requestCode == REQ_LOC) {
@@ -926,13 +1097,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 getSharedPreferences(Weather.FILE, MODE_PRIVATE).edit().putLong("next", 0L).apply()
                 weatherTick.run()
-            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Clima", "No location: choose your city in Settings → Weather"))
+            } else toast(L("Sin ubicación: elige tu ciudad en Ajustes → Inicio → Clima", "No location: choose your city in Settings → Home → Weather"))
         }
     }
 
     /** Cuándo se salió del escritorio por última vez. */
     private var leftAt = 0L
     private val TAKE_OVER_MS = 60L
+    /** Lo que se espera a una app que se ha quedado sin icono: Android avisa del cambio en torno a un segundo después. */
+    private val SWAP_WAIT_MS = 1500L
     /** Menos que OVERLAP_MS: el resto es lo que tiene esta ventana para ponerse al día antes de verse. */
     private val UNDER_MS = 150L
     /** Lo más que se espera a que el sistema diga que terminó ([entered]). */
@@ -1023,7 +1196,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
      */
     /** Recién vuelto al escritorio, con la ventana de la app parada encima y sin abrirse nada: sobra. */
     private val uncover = Runnable {
-        if (resumedNow && !launchedApp && home.windowStill) {
+        if (resumedNow && !launchedApp && !NativeOpen.holding && home.windowStill) {
             note("tapado")
             drawer.launching = null; home.playReturn()
         }
@@ -1039,7 +1212,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         private var seen = 0
         override fun run() {
             if (!resumedNow) { seen = 0; return }
-            seen = if (home.windowStill) seen + 1 else 0
+            seen = if (home.windowStill && !NativeOpen.holding) seen + 1 else 0
             if (seen >= 3) {
                 seen = 0
                 val what = "${System.currentTimeMillis()} launched=$launchedApp aside=$aside ${home.windowState()}"
@@ -1138,7 +1311,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             openWindowed(app, WINDOW_SPLIT_LOW)
             return
         }
-        Usage.record(this, app.key)
+        Usage.record(this, app.key); tappedAt = SystemClock.uptimeMillis()
         val useSystem = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("open_anim", 0) == 1
         // Una app de banco elegida: el servicio se apaga antes y ella espera a que Android lo confirme. El crecimiento lo dibuja el escritorio.
         if (Pause.wants(this, app.component.packageName) && Pause.rest(this)) {
@@ -1167,6 +1340,13 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             // Con el servicio encendido, el crecimiento se dibuja por encima de todo y la app se pide ya: carga mientras tanto.
             val last = RecentsGesture.leftAs(app.component)
             val go = Runnable { startApp(app, bounds, false) }
+            // El experimento: la ventana de verdad crece por encima de la que se dibuja aquí, con la misma curva. Si no sale, como siempre.
+            if (app.shortcut == null && NativeOpen.open(app.component, bounds, home.width, home.height, home.fullCorner, home.pace) { ok -> if (!ok && !isDestroyed) go.run() }) {
+                launchedApp = true; flown = last
+                home.removeCallbacks(neverOpened); home.postDelayed(neverOpened, 3000)
+                home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, true, null, Runnable { })
+                return
+            }
             val early = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("open_early", true) && RecentsGesture.cover(this, go)
             home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, early, if (early) last else null, if (early) Runnable { } else go)
         }
@@ -1224,7 +1404,21 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (drawer.isOpen) drawer.close()
     }
 
+    /** Un toque puede abrir una app: ver [RecentsGesture.sightBar]. Si el dedo se mueve es para pasar de página, y ahí no se pide nada. */
+    private val sight = Runnable { sightWait = false; if (resumedNow) RecentsGesture.sightBar(this) }
+    private var sightWait = false
+    private var sightX = 0f; private var sightY = 0f
+    private fun watchTap(e: android.view.MotionEvent) {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { sightX = e.rawX; sightY = e.rawY; sightWait = true; home.removeCallbacks(sight); home.postDelayed(sight, 35L) }
+            android.view.MotionEvent.ACTION_MOVE -> if (sightWait && kotlin.math.hypot(e.rawX - sightX, e.rawY - sightY) > 6f * resources.displayMetrics.density) { sightWait = false; home.removeCallbacks(sight) }
+            android.view.MotionEvent.ACTION_UP -> if (sightWait) { home.removeCallbacks(sight); sight.run() }
+            android.view.MotionEvent.ACTION_CANCEL -> { sightWait = false; home.removeCallbacks(sight) }
+        }
+    }
+
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        watchTap(e)
         // Al volver con «atrás» el sistema aún mete esta ventana de lado, tapada por el escenario, y los toques llegan medidos desde ella: con
         // el dedo quieto parecía que iba hacia la izquierda, y deslizar una pila pasaba de página. Cuenta dónde está el dedo en la pantalla.
         val ox = e.rawX - e.x; val oy = e.rawY - e.y
@@ -1327,6 +1521,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             if (id == 11) { pickWidget(from = app); return@menu }
             if (id == 12) {
                 Pause.set(this, app.component.packageName, !rests)
+                if (!rests && !Pause.auto(this) && !Pause.shortcut(this)) home.postDelayed({ if (resumedNow) Pause.guide(this, home.dark) }, 350L)
                 Notice.show(this, if (rests) L("El servicio de Hwalux seguirá encendido en ${app.label}", "Hwalux’s service will stay on in ${app.label}") else L("El servicio de Hwalux se apagará al abrir ${app.label} y volverá en el escritorio", "Hwalux’s service will turn off when ${app.label} opens and come back on the home screen"))
                 return@menu
             }
@@ -1341,7 +1536,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 2 -> if (!m.pinToDock(app)) toast(L("El dock admite ${HomeModel.MAX_DOCK} apps", "The dock holds ${HomeModel.MAX_DOCK} apps"))
                 3 -> chooseFolder(m, app, x, y)
                 4 -> m.takeOutOfFolder(app)
-                7 -> { home.dissolve(app, false); m.removeFromDesktop(app) }
+                7 -> { home.dissolve(app, false); home.sliding { m.removeFromDesktop(app, close = true) } }
                 5 -> startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
                 6 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
             }
@@ -1419,7 +1614,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private var openFast = false
     /** También al abrir una app: sin pedirlos, el teléfono dibujaba la apertura a 90 Hz. */
     private fun askFast() {
-        val want = if (drawerFast || openFast) 120f else 0f
+        val want = if (drawerFast || openFast && !RecentsGesture.quickens) 120f else 0f
         val lp = window.attributes
         if (lp.preferredRefreshRate != want) { lp.preferredRefreshRate = want; window.attributes = lp }
     }
@@ -1477,7 +1672,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         val m = model ?: return
         if (drawer.isOpen) { drawer.dissolve(app); drawer.setApps(m.allApps.filter { it !== app }) }
         else if (m.isOnDesktop(app) || m.isInDock(app)) home.dissolve(app, true)
-        m.removeFromDesktop(app)
+        home.sliding { m.removeFromDesktop(app, close = true) }
         home.refresh()
         Pins.unpin(this, app)
     }
@@ -1694,6 +1889,8 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         menu(x, y, L("Tono", "Theme"), list) { id ->
             Prefs.setDarkMode(this, id - 1)
             home.dark = Prefs.isDark(this)
+            // Los fondos de cristal tienen su versión clara y su versión oscura.
+            syncWallpaper()
             applySystemBars(); home.invalidate()
         }
     }
@@ -1716,6 +1913,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     }
 
     override fun expandNotifications() {
+        if (RecentsGesture.openShade()) return
         try {
             val sbm = getSystemService("statusbar")
             sbm.javaClass.getMethod("expandNotificationsPanel").invoke(sbm)
@@ -1897,6 +2095,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
             REQ_BIND -> if (resultCode == RESULT_OK && pendingWidgetId >= 0) configureOrFinish(pendingWidgetId) else cancelPendingWidget()
+            REQ_SUGGEST -> { val id = suggested; suggested = -1; if (id >= 0) { if (resultCode == RESULT_OK) suggestWidgets(id) else widgetHost.deleteAppWidgetId(id) } }
             REQ_CONFIG -> if (resultCode == RESULT_OK && pendingWidgetId >= 0) finishAddWidget(pendingWidgetId) else cancelPendingWidget()
             REQ_RECONFIG -> home.invalidate()
             REQ_PHOTO -> {
@@ -2000,6 +2199,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             return (m.items.filterIsInstance<AppItem>().sortedBy { it.page * 100 + it.row * 10 + it.col }.map { it.app } + m.dock + m.allApps).distinct().take(n)
         }
         private const val REQ_BIND = 41
+        private const val REQ_SUGGEST = 4117
+        /** Falta poner los widgets del principio. */
+        private const val SUGGEST = "suggest_widgets"
+        const val FRESH = "first_page_fresh"
+        private const val DAY_MS = 20 * 3_600_000L
         private const val REQ_CONFIG = 42
         private const val REQ_RECONFIG = 43
         private const val REQ_LOC = 44

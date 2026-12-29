@@ -22,9 +22,10 @@
 
 **Escritorio**
 - Carpetas, dock y widgets de cristal que desenfocan y refractan el fondo real que tienen detrás.
-- Fondo de luz inmersiva con diez paletas, o tu propia foto.
+- Fondo de luz inmersiva con trece paletas, o tu propia foto.
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
+- «Tu día»: una tarjeta que cambia con el momento, con el tiempo, tus citas, tu alarma y la batería. Arrastra el sol por su arco para ver lo que viene.
 - Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».
 - Panel opcional a la izquierda de la primera página, con los widgets que elijas.
 - Copia de seguridad de todo el escritorio en un archivo.
@@ -36,10 +37,15 @@
 > [!NOTE]
 > **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada. Para ver la de Huawei, mantén pulsado el reloj y se aparta.
 
-**Gestos y música** (opcional)
+**Panel de avisos y controles** (opcional, experimental)
+- Tus avisos en cristal, con respuesta en la misma tarjeta. «Borrar todo» se los lleva en un remolino.
+- Controles al bajar por la derecha: Wi-Fi, Bluetooth, linterna, música, brillo y volumen. El panel del teléfono sigue a un toque.
+- Barra de volumen de cristal junto a los botones laterales, también en llamadas.
+
+**Gestos y cápsula** (opcional)
 - La ventana de la app sigue al dedo al subir desde la barra y vuelve a su icono. *Solo en teléfonos Huawei.*
 - Doble toque en un hueco vacío para bloquear.
-- Cápsula de música alrededor de la cámara frontal.
+- Cápsula alrededor de la cámara frontal con tu música, temporizadores, descargas y rutas.
 
 <p align="center">
 <img src="docs/es/reorder.jpg" width="190" alt="Mueve uno y todos hacen sitio">
@@ -52,7 +58,7 @@
 
 *Las imágenes son recreaciones con datos de muestra.*
 
-Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conecta a internet para pedir el clima, que se puede apagar, y para dibujar el widget de mapa si lo pones.
+Todo es gratis. No hay anuncios, cuentas ni estadísticas de uso. Solo se conecta a internet para pedir el clima, para preguntar a GitHub una vez al día como mucho si hay una versión nueva (las dos cosas se pueden apagar) y para dibujar el widget de mapa si lo pones.
 
 ### Iconos
 
@@ -105,17 +111,20 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 
 | Función | Dónde se enciende |
 |---|---|
-| Reloj del bloqueo | **Ajustes → Pantalla de bloqueo**. Desliza hacia arriba para desbloquear |
+| Reloj del bloqueo | **Ajustes → Bloqueo → Pantalla**. Desliza hacia arriba para desbloquear |
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
-| Cápsula de música | **Ajustes → Música**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
+| Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Bloqueo → Música**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
-| Ver o activar un permiso | **Ajustes → Permisos** |
-| Ocultar iconos de la barra de estado | **Ajustes → Barras del sistema**, con Shizuku (opcional) o una computadora |
+| Ver o activar un permiso | **Ajustes → Sistema → Permisos** |
+| Ocultar iconos de la barra de estado | **Ajustes → Gestos → Barras del sistema**, con Shizuku (opcional) o una computadora |
 | Pausar el servicio en apps de bancos | **Ajustes → Sistema → Permisos**. No necesita computadora; con el permiso de arriba, vuelve solo |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
-| Globos en los iconos | **Ajustes → Avisos** |
-| Panel de avisos (experimental) | **Ajustes → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
-| Clima | **Ajustes → Clima**, con tu ubicación aproximada o una ciudad que elijas |
+| Globos en los iconos | **Ajustes → Bloqueo → Avisos** |
+| Panel de avisos (experimental) | **Ajustes → Bloqueo → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
+| Panel de controles (experimental) | **Ajustes → Bloqueo → Avisos**, con el panel de avisos encendido. Desliza hacia abajo desde la derecha |
+| Volumen de cristal con los botones laterales | **Ajustes → Bloqueo → Avisos** |
+| Aviso de versiones nuevas | **Ajustes → Sistema → General**. No descarga nada por su cuenta |
+| Clima | **Ajustes → Inicio → Clima**, con tu ubicación aproximada o una ciudad que elijas |
 
 > **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
 
@@ -129,11 +138,13 @@ Todos son opcionales y los das tú.
 
 | Permiso | Para qué sirve |
 |---|---|
-| Servicio de accesibilidad | Dibujar el gesto de subir desde la barra, el doble toque para bloquear, el reloj del bloqueo y la cápsula de música. No lee textos ni lo que escribes |
-| Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, y el widget de música |
+| Servicio de accesibilidad | Dibujar el gesto de subir desde la barra, el doble toque para bloquear, el reloj del bloqueo, la cápsula, los paneles y el volumen de cristal. No lee textos ni lo que escribes. Si enciendes el volumen con los botones laterales, Android le entrega también las teclas: Hwalux solo mira las dos de volumen |
+| Acceso a notificaciones | Los globos de los iconos, los avisos y la música en el bloqueo, el panel de avisos, la cápsula y el widget de música |
 | Ubicación aproximada | El clima y el widget de mapa de tu zona. También puedes elegir una ciudad a mano |
-| Calendario | Opcional: enseña tus eventos en el widget de calendario. Solo se leen en el teléfono y no salen de él |
-| Modificar ajustes del sistema | Opcional: solo para mover el brillo desde el panel de avisos experimental |
+| Calendario | Opcional: enseña tus eventos en los widgets de calendario y «Tu día». Solo se leen en el teléfono y no salen de él |
+| Modificar ajustes del sistema | Opcional: solo para mover el brillo y fijar o soltar el giro desde los paneles |
+| Dispositivos cercanos (Bluetooth) | Opcional: solo para que el teléfono te pregunte si enciende o apaga el Bluetooth desde el panel de controles |
+| Shizuku | Opcional, es otra app: da una sola vez el permiso para ocultar iconos de la barra y volver solo tras abrir tu banco, y cambia Wi-Fi, Bluetooth o datos de un toque |
 | Fotos | Opcional: solo para el widget de Galería de Huawei, que las busca desde dentro de Hwalux. Hwalux no las mira, guarda ni envía |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.

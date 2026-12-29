@@ -48,26 +48,29 @@ class TourActivity : Activity() {
     private lateinit var fast: FastRoll
     private lateinit var lock: LockView
     private lateinit var buttons: LinearLayout
+    /** El paso de activar: null donde no hay nada que activar. */
+    private var setup: LinearLayout? = null
+    private val switches by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
     private lateinit var skip: TextView
     private val d by lazy { resources.displayMetrics.density }
     private var askedAt = 0L
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        Tour.seen(this)
         window.setDecorFitsSystemWindows(false)
         fast = FastRoll(this)
         val root = FrameLayout(this)
-        val scenes = if (Edition.hasGesture(this) && Edition.huawei) Tour.ALL else Tour.ALL.filter { it.id != Tour.LOCK }
+        val scenes = if (Edition.hasGesture(this) && Edition.huawei) Tour.ALL else Tour.ALL.filter { it.id != Tour.LOCK && it.id != Tour.PANEL && it.id != Tour.BARS && it.id != Tour.SETUP }
         view = TourView(this, scenes, ::stage, ::ended)
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        if (Tour.halfway(this)) view.post { view.jump(Tour.SETUP) }
 
         // El bloqueo es el de verdad, en pequeño, igual que en su editor.
         lock = LockView(this, fast, editing = true, {}, {}).apply {
             visibility = View.GONE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, TourView.ROUND * d) }
-            clipToOutline = true
+            clipToOutline = true; pinned = true
             setOnTouchListener { _, _ -> false }
         }
         root.addView(lock, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -80,22 +83,29 @@ class TourActivity : Activity() {
 
         buttons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.INVISIBLE; alpha = 0f; isClickable = true }
         buttons.addView(choices(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        val row = LinearLayout(this)
-        if (Safety.isHome(this)) row.addView(pill(L("Listo", "Done"), true) { finish() }, LinearLayout.LayoutParams(0, px(52f), 1f))
+        val last = LinearLayout(this)
+        if (Safety.isHome(this)) last.addView(pill(L("Listo", "Done"), true) { finish() }, LinearLayout.LayoutParams(0, px(52f), 1f))
         else {
-            row.addView(pill(L("Ahora no", "Not now"), false) { finish() }, LinearLayout.LayoutParams(0, px(52f), 0.8f).apply { rightMargin = px(10f) })
-            row.addView(pill(L("Usar como inicio", "Use as home"), true) { useAsHome() }, LinearLayout.LayoutParams(0, px(52f), 1.2f))
+            last.addView(pill(L("Ahora no", "Not now"), false) { finish() }, LinearLayout.LayoutParams(0, px(52f), 0.8f).apply { rightMargin = px(10f) })
+            last.addView(pill(L("Usar como inicio", "Use as home"), true) { useAsHome() }, LinearLayout.LayoutParams(0, px(52f), 1.2f))
         }
-        buttons.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(14f) })
-        buttons.addOnLayoutChangeListener { _, _, t, _, _, _, _, _, _ -> view.room = t.toFloat(); view.invalidate() }
-        root.addView(buttons, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        val more = scenes.last().id == Tour.SETUP
+        val end = if (more) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.INVISIBLE; alpha = 0f; isClickable = true; addView(switches, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) } else buttons
+        if (more) { setup = end; buttons.addView(pill(L("Siguiente", "Next"), true) { view.performClick() }, LinearLayout.LayoutParams(MATCH_PARENT, px(52f)).apply { topMargin = px(14f) }) }
+        end.addView(last, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(14f) })
+        if (Donate.offered(this)) end.addView(donate(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(12f) })
+        val sheets = listOfNotNull(buttons, setup)
+        for (o in sheets) {
+            o.addOnLayoutChangeListener { _, _, t, _, _, _, _, _, _ -> if (o === shown) { view.room = t.toFloat(); view.invalidate() } }
+            root.addView(o, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        }
         root.addView(fast)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             view.top = bars.top.toFloat()
             (skip.layoutParams as FrameLayout.LayoutParams).apply { topMargin = bars.top + px(16f); rightMargin = px(8f) }
-            (buttons.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = px(18f); rightMargin = px(18f); bottomMargin = bars.bottom + px(14f) }
-            skip.requestLayout(); buttons.requestLayout()
+            for (o in sheets) { (o.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = px(18f); rightMargin = px(18f); bottomMargin = bars.bottom + px(14f) }; o.requestLayout() }
+            skip.requestLayout()
             insets
         }
         // Dura más que el apagado automático de muchos teléfonos.
@@ -105,6 +115,18 @@ class TourActivity : Activity() {
     }
 
     private fun px(v: Float) = (v * d).toInt()
+
+    /** Al final y sin estorbar: se termina igual sin tocarlo, y al volver de la página la bienvenida sigue aquí. */
+    private fun donate() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL; setPadding(px(4f), 0, 0, 0)
+        addView(TextView(context).apply {
+            text = L("¿Te interesa ayudar a que Hwalux llegue a más personas y a más plataformas?", "Want to help Hwalux reach more people and more platforms?")
+            textSize = 13f; setTextColor(0xD9FFFFFF.toInt())
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = px(12f) })
+        addView(pill(L("\u2665\uFE0E Donar", "\u2665\uFE0E Donate"), false) {
+            if (!Donate.open(this@TourActivity, Donate.KOFI)) Notice.show(this@TourActivity, Donate.KOFI.removePrefix("https://"))
+        }.apply { textSize = 14f; setPadding(px(16f), 0, px(16f), 0) }, LinearLayout.LayoutParams(WRAP_CONTENT, px(48f)))
+    }
 
     private val swatches = ArrayList<PaletteSwatch>()
 
@@ -121,7 +143,9 @@ class TourActivity : Activity() {
         }
         part(L("Cristal", "Glass"), ui.segmented(listOf(L("Luminoso", "Luminous"), L("Espacial", "Space")), if (GlassMaterial.space) 1 else 0) { i -> HomeSettings.putInt(this, "glass_style", i); GlassMaterial.space = i == 1; view.changed() })
         val photo = Wallpaper.mode(this) != Wallpaper.MODE_LIGHT
+        // Un renglón que se desliza: con tantas paletas, repartidas en el ancho los círculos se encimaban. La foto, delante, para que se vea.
         val row = LinearLayout(this)
+        val cell = LinearLayout.LayoutParams(px(46f), px(42f))
         for (i in Palettes.shown) {
             val sw = PaletteSwatch(this, i, true, Color.WHITE)
             sw.contentDescription = Palettes.all[i].name; sw.chosen = !photo && i == Palettes.index(this)
@@ -131,19 +155,30 @@ class TourActivity : Activity() {
                 Palettes.setIndex(this, i); Wallpaper.setMode(this, Wallpaper.MODE_LIGHT); view.photo = null; view.pick(i)
             }
             swatches.add(sw)
-            row.addView(LinearLayout(this).apply { gravity = Gravity.CENTER; addView(sw, LinearLayout.LayoutParams(px(32f), px(32f))) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            row.addView(LinearLayout(this).apply { gravity = Gravity.CENTER; addView(sw, LinearLayout.LayoutParams(px(34f), px(34f))) }, LinearLayout.LayoutParams(cell))
         }
         row.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER; contentDescription = L("Elegir una foto", "Choose a photo")
             addView(object : View(context) {
                 val p = Paint(Paint.ANTI_ALIAS_FLAG)
                 override fun onDraw(c: Canvas) { p.style = Paint.Style.FILL; p.color = 0x33FFFFFF; c.drawCircle(width / 2f, height / 2f, width / 2f, p); p.color = Color.WHITE; p.strokeCap = Paint.Cap.ROUND; Glyphs.draw(c, G_IMAGE, width / 2f, height / 2f, 19f * d, p) }
-            }, LinearLayout.LayoutParams(px(32f), px(32f)))
+            }, LinearLayout.LayoutParams(px(34f), px(34f)))
             setOnClickListener { pickPhoto() }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        part(L("Fondo", "Wallpaper"), row)
+        }, 0, LinearLayout.LayoutParams(cell))
+        part(L("Fondo", "Wallpaper"), android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(px(28f)); overScrollMode = View.OVER_SCROLL_NEVER
+            addView(row)
+            // Empieza con la elegida a la vista.
+            post { scrollTo(cell.width * (1 + Palettes.shown.indexOf(Palettes.index(context))) - (width - cell.width) / 2, 0) }
+        })
         part(L("Tono", "Theme"), ui.segmented(listOf(L("Sistema", "System"), L("Claro", "Light"), L("Oscuro", "Dark")), when (Prefs.darkMode(this)) { 0 -> 1; 1 -> 2; else -> 0 }) { i -> Prefs.setDarkMode(this, when (i) { 1 -> 0; 2 -> 1; else -> -1 }); view.night = Prefs.isDark(this); view.changed() })
-        part("Apps", ui.segmented(listOf(L("Todas en el escritorio", "All on the home screen"), L("Cajón de apps", "App drawer")), if (s.drawer) 1 else 0) { i -> HomeSettings.putBool(this, "drawer_mode", i == 1) })
+        part("Apps", ui.segmented(listOf(L("Todas en el escritorio", "All on the home screen"), L("Cajón de apps", "App drawer")), if (s.drawer) 1 else 0) { i ->
+            HomeSettings.putBool(this, "drawer_mode", i == 1)
+            // Recién llegado: el escritorio se rehace a la medida de lo que elija, porque aún no ha colocado nada suyo.
+            if (Tour.fresh(this)) HomeSettings.putBool(this, "reset_layout", true)
+        })
+        if (Updates.offered(this)) box.addView(ui.row(L("Avisar de versiones nuevas", "Tell me about new versions"), L("Pregunta a GitHub una vez al día", "Asks GitHub once a day"),
+            ui.switchView(Updates.on(this)) { on -> Updates.set(this, on) }).apply { setPadding(px(4f), px(8f), 0, 0); minimumHeight = 0 })
         if (photo) loadPhoto {}
         return box
     }
@@ -165,27 +200,87 @@ class TourActivity : Activity() {
 
     /** Cada cuadro: dónde va el teléfono de muestra y si toca el bloqueo. [alpha] 0 a 1; [t]: segundos de escena. */
     private var locked = false
+    private var face = 0
+    private var rolled = 0L
     private fun stage(on: Boolean, alpha: Float, scale: Float, cy: Float, t: Float) {
+        // Lo que pide los 120 Hz se agota a los pocos segundos: se renueva mientras dure.
+        val now = SystemClock.uptimeMillis(); if (!view.over && now - rolled > 1000L) { rolled = now; fast.roll(true) }
         if (on != locked) {
             locked = on
-            if (on) { lock.visibility = View.VISIBLE; lock.wake(); lock.tour(0) } else { lock.rest(); lock.tour(3); lock.visibility = View.GONE }
+            if (on) { face = 0; lock.trial = FACES[0]; lock.visibility = View.VISIBLE; lock.wake(); lock.tour(0) } else { lock.rest(); lock.tour(4); lock.visibility = View.GONE }
         }
         if (!on) return
         lock.pivotX = lock.width / 2f; lock.pivotY = lock.height / 2f
         lock.scaleX = scale; lock.scaleY = scale; lock.translationY = cy - lock.height / 2f; lock.alpha = alpha
-        if (t > 0.9f) lock.tour(1)
-        if (t > 3.0f) lock.tour(2)
+        // Primero unos cuantos relojes; luego llegan los avisos y la música.
+        val n = (t / FACE_S).toInt().coerceIn(0, FACES.size - 1); if (n != face) { face = n; lock.trial = FACES[n] }
+        // Un solo paso por cuadro: pidiéndolos todos cada vez, volvían a empezar sin parar y la píldora no llegaba a moverse.
+        lock.tour(if (t > 6.6f) 3 else if (t > 5.4f) 2 else if (t > 4.2f) 1 else 0)
     }
 
-    private fun ended(on: Boolean) {
+    /** Los controles del paso [id], o ninguno mientras se pasa de uno a otro. [on]: se llega o se está en un paso con controles. */
+    private var shown: View? = null
+    private fun ended(id: Int, on: Boolean) {
         skip.animate().alpha(if (on) 0f else 1f).setDuration(220).start(); skip.isEnabled = !on
-        if (on) buttons.visibility = View.VISIBLE
-        buttons.animate().alpha(if (on) 1f else 0f).setStartDelay(if (on) 350L else 0L).setDuration(320).withEndAction { if (!on) buttons.visibility = View.INVISIBLE }.start()
+        val next = when (id) { Tour.END -> buttons; Tour.SETUP -> setup; else -> null }
+        shown?.takeIf { it !== next }?.let { v -> v.animate().alpha(0f).setStartDelay(0L).setDuration(220).withEndAction { v.visibility = View.INVISIBLE }.start() }
+        shown = next
+        if (next != null) {
+            if (next === setup) { fill(); Tour.reached(this) }
+            view.room = next.top.toFloat(); next.visibility = View.VISIBLE
+            next.animate().alpha(1f).setStartDelay(350L).setDuration(320).withEndAction(null).start()
+        }
         fast.roll(!on); fast.rootView.findViewById<android.view.ViewGroup>(android.R.id.content)?.getChildAt(0)?.keepScreenOn = !on
     }
 
+    /**
+     * Lo que viene apagado y necesita un permiso, junto y con su porqué. Los permisos solo los puede dar la persona en los ajustes de Android:
+     * aquí se explica cada uno y se abre su sitio. Al volver se rehace, con lo que ya esté dado.
+     */
+    private fun fill() {
+        val ui = GlassUi(this, true); switches.removeAllViews()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(16f), px(6f), px(16f), px(6f))
+            background = GradientDrawable().apply { cornerRadius = 28f * d; setColor(0x24FFFFFF); setStroke(px(1f), 0x38FFFFFF) }
+        }
+        val prefs = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE)
+        val service = RecentsGesture.isOn(this); val access = Badges.hasAccess(this)
+        val panel = prefs.getBoolean(Shade.ON, false)
+        fun state(on: Boolean) = ui.valueText(if (on) L("Activo", "On") else L("Activar", "Turn on")).apply { setTextColor(if (on) 0x99FFFFFF.toInt() else Color.WHITE); textSize = 15f }
+        val rows = listOfNotNull(
+            ui.row(L("Accesibilidad", "Accessibility"), L("Para el gesto, el reloj del bloqueo, la cápsula y los paneles", "For the gesture, the lock clock, the capsule and the panels"), state(service), if (service) null else ({ askService() })),
+            ui.row(L("Acceso a notificaciones", "Notification access"), L("Para enseñar tus avisos y la música", "To show your notifications and music"), state(access), if (access) null else ({ askAccess() })),
+            ui.row(L("Panel de avisos (en pruebas)", "Notification panel (in testing)"), if (panel && !(service && access)) L("Funcionará cuando actives los dos permisos de arriba", "It will work once you turn on both permissions above") else L("Desliza hacia abajo desde la izquierda de la cámara", "Swipe down from the left of the camera"),
+                ui.switchView(panel) { on -> HomeSettings.putBool(this, Shade.ON, on); RecentsGesture.shadeChanged(this); switches.postDelayed({ if (!isDestroyed) fill() }, 320L) }),
+            ui.row(L("Panel de controles", "Controls panel"), L("Desde la derecha: Wi‑Fi, linterna, brillo y música", "From the right: Wi‑Fi, torch, brightness and music"),
+                // Va dentro del otro: encenderlo enciende los dos.
+                ui.switchView(panel && Shade.rights(this)) { on -> HomeSettings.putBool(this, Shade.RIGHT, on); if (on) HomeSettings.putBool(this, Shade.ON, true); RecentsGesture.shadeChanged(this); switches.postDelayed({ if (!isDestroyed) fill() }, 320L) }),
+        )
+        for ((i, o) in rows.withIndex()) {
+            if (i > 0) box.addView(View(this).apply { setBackgroundColor(0x1FFFFFFF) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
+            box.addView(o.apply { setPadding(px(4f), px(9f), 0, px(9f)) })
+        }
+        switches.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    private val gray get() = L("\n\nSi sale en gris: ajustes del teléfono → Aplicaciones → Hwalux Launcher → menú de arriba a la derecha → «Permitir ajustes restringidos».",
+        "\n\nIf it’s grayed out: phone settings → Apps → Hwalux Launcher → menu at the top right → “Allow restricted settings”.")
+    private fun askService() = GlassConfirm.show(this, true, L("Permiso de accesibilidad", "Accessibility permission"),
+        L("En la pantalla que se abre, entra en Apps instaladas → Hwalux Launcher y enciéndelo.\n\nNo lee textos ni lo que escribes. Para animar las apps y desenfocar el fondo toma imágenes de la pantalla, que se quedan solo en memoria y no se envían.\n\nAlgunas apps de bancos avisan si está encendido: puedes pausarlo para ellas en Ajustes → Sistema → Permisos.",
+          "On the screen that opens, go to Installed apps → Hwalux Launcher and turn it on.\n\nIt doesn’t read text or what you type. To animate apps and blur the background it takes images of the screen, which stay only in memory and are never sent.\n\nSome banking apps warn you while it’s on: you can pause it for them in Settings → System → Permissions.") + gray,
+        L("Ir a Accesibilidad", "Go to Accessibility"), false) { try { RecentsGesture.openSettings(this) } catch (_: Throwable) { } }
+    private fun askAccess() = GlassConfirm.show(this, true, L("Acceso a notificaciones", "Notification access"),
+        L("Es distinto del permiso normal de notificaciones. Actívalo para Hwalux Launcher: sirve para enseñar tus avisos en el panel y en el bloqueo, contarlos en los iconos y saber qué música suena. Se quedan en tu teléfono.",
+          "It’s different from the normal notification permission. Turn it on for Hwalux Launcher: it’s used to show your notifications in the panel and on the lock screen, count them on the icons and know what music is playing. They stay on your phone.") + gray,
+        L("Activar", "Turn on"), false) { Badges.openAccess(this) }
+
     /** La pregunta del sistema y, si el teléfono no la ofrece, su pantalla para elegir. */
+    /** Vista es terminada, saltada o cerrada con «atrás». Quien sale a los ajustes de Android a dar un permiso y no sabe volver, la encuentra otra vez. */
+    override fun finish() { Tour.seen(this); super.finish() }
+
     private fun useAsHome() {
+        // Al aceptar, Android abre ya el escritorio: que no la encuentre pendiente.
+        Tour.seen(this)
         askedAt = SystemClock.uptimeMillis()
         try { @Suppress("DEPRECATION") startActivityForResult(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_HOME), 1) } catch (_: Throwable) { choose() }
     }
@@ -204,36 +299,51 @@ class TourActivity : Activity() {
         else if (SystemClock.uptimeMillis() - askedAt < 700L) choose()
     }
 
-    override fun onResume() { super.onResume(); view.run(true); if (!view.over) fast.roll(true); if (locked) lock.wake() }
+    override fun onResume() { super.onResume(); if (setup != null && shown === setup) { fill(); RecentsGesture.shadeChanged(this) }; view.run(true); if (!view.over) fast.roll(true); if (locked) lock.wake() }
     override fun onPause() { view.run(false); fast.roll(false); if (locked) lock.rest(); super.onPause() }
+
+    private companion object {
+        /** Los relojes que se ven y cuánto dura cada uno: solo en la presentación, no cambian el de la persona. */
+        val FACES = listOf(LockLook(LockLook.TALL, 0, 0, 8, LockLook.CLEAR, LockLook.WEIGHT), LockLook(LockLook.BLOCK, 0, 4, 14, LockLook.CLEAR, LockLook.WEIGHT), LockLook(LockLook.DROPS, 0, 2, LockLook.STEPS, LockLook.CLEAR, LockLook.WEIGHT))
+        const val FACE_S = 1.35f
+    }
 }
 
 /** Las escenas y cuándo enseñarlas. */
 object Tour {
     class Scene(val id: Int, val title: String, val text: String, val seconds: Float)
-    const val HELLO = 0; const val GLASS = 1; const val WIDGETS = 2; const val STYLE = 3; const val LOCK = 4; const val END = 5
+    const val HELLO = 0; const val GLASS = 1; const val WIDGETS = 2; const val STYLE = 3; const val LOCK = 4; const val END = 5; const val PANEL = 6; const val BARS = 7; const val SETUP = 8
     val ALL = listOf(
         Scene(HELLO, "Hwalux", L("Launcher inmersivo hecho con amor", "Immersive launcher made with love"), 3.4f),
         Scene(GLASS, L("Cristal que reacciona", "Glass that reacts"), L("Carpetas, dock y widgets dejan ver el fondo y siguen la luz al inclinar el teléfono", "Folders, dock and widgets let the wallpaper show through and follow the light as you tilt the phone"), 5.6f),
+        Scene(PANEL, L("Avisos de cristal", "Glass notifications"), L("Bórralos y se van en un remolino; quita una app y se hace polvo. El panel se enciende al final de esta presentación", "Clear them all and they swirl away; remove an app and it turns to dust. You can turn the panel on at the end of this tour"), 7.1f),
         Scene(WIDGETS, L("Widgets vivos", "Living widgets"), L("Relojes, mapa, clima, calendario, música, batería y notas para tu escritorio", "Clocks, map, weather, calendar, music, battery and notes for your home screen"), 8f),
+        Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Relojes de cristal, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Bloqueo", "Glass clocks, notifications and music, full screen. It starts off: turn it on in Settings → Lock"), 8.4f),
+        Scene(BARS, L("Luz y sonido", "Light and sound"), L("Brillo y volumen en barras de cristal que sueltan estrellas al subir", "Brightness and volume in glass bars that shed stars as they rise"), 4.8f),
         Scene(STYLE, L("A tu manera", "Your way"), L("Elige los colores de la luz, una foto tuya, la forma de los iconos y las transiciones", "Choose the light colors, your own photo, the icon shape and the transitions"), 5.4f),
-        Scene(LOCK, L("También en el bloqueo", "On the lock screen too"), L("Reloj, avisos y música a pantalla completa. Viene apagado: se enciende en Ajustes → Pantalla de bloqueo", "Full-screen clock, notifications and music. It starts off: turn it on in Settings → Lock screen"), 7f),
         Scene(END, L("Hazlo tuyo", "Make it yours"), L("Podrás cambiarlo todo después en Ajustes", "You can change everything later in Settings"), 4f),
+        Scene(SETUP, L("Activa lo nuevo", "Turn on what’s new"), L("Todo es opcional y se cambia después en Ajustes", "It’s all optional, and you can change it later in Settings"), 4f),
     )
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("hwalux_tour", Context.MODE_PRIVATE)
+    /** Llegó a los permisos: si vuelve, sigue ahí y no desde el principio. */
+    fun reached(ctx: Context) = prefs(ctx).edit().putBoolean("reached", true).apply()
+    fun halfway(ctx: Context) = prefs(ctx).let { it.getBoolean("reached", false) && !it.getBoolean("seen", false) }
+    fun fresh(ctx: Context) = !prefs(ctx).getBoolean("seen", false)
     fun seen(ctx: Context) = prefs(ctx).edit().putBoolean("seen", true).apply()
+    /** Sin terminarla se ofrece unas pocas veces, no más: hay quien va dos veces a los ajustes de Android, una por permiso. */
+    private const val TRIES = 4
 
     /** Solo en una instalación nueva: a quien ya usaba Hwalux no se le interrumpe al actualizar. */
-    fun pending(ctx: Context): Boolean = !prefs(ctx).getBoolean("seen", false) && try {
+    fun pending(ctx: Context): Boolean = !prefs(ctx).getBoolean("seen", false) && prefs(ctx).getInt("tries", 0) < TRIES && try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
     } catch (_: Throwable) { false }
 
-    fun open(act: Activity) = try { act.startActivity(Intent(act, TourActivity::class.java)) } catch (_: Throwable) { }
+    fun open(act: Activity) = try { prefs(act).let { it.edit().putInt("tries", it.getInt("tries", 0) + 1).apply() }; act.startActivity(Intent(act, TourActivity::class.java)) } catch (_: Throwable) { }
 }
 
 /** Dibuja las escenas: la luz, un teléfono de muestra y el texto. */
-internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, private val stage: (Boolean, Float, Float, Float, Float) -> Unit, private val ended: (Boolean) -> Unit) : View(ctx) {
+internal class TourView(private val ctx: Context, private val scenes: List<Tour.Scene>, private val stage: (Boolean, Float, Float, Float, Float) -> Unit, private val ended: (Int, Boolean) -> Unit) : View(ctx) {
     private val d = resources.displayMetrics.density
     /** Borde de arriba libre. */
     var top = 0f
@@ -252,7 +362,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
     var photo: android.graphics.Bitmap? = null
     fun changed() { if (running) invalidate() }
     fun pick(p: Int) { first = p; tint(p); changed() }
-    val over: Boolean get() = scenes[at].id == Tour.END
+    /** En un paso con controles, que espera a la persona. */
+    val over: Boolean get() = still(at)
+    private fun still(i: Int) = scenes[i].id == Tour.END || scenes[i].id == Tour.SETUP
 
     private val lightPaint = Paint(Paint.DITHER_FLAG)
     private val soft = Array(4) { SoftBackdrop() }
@@ -292,9 +404,10 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
     init { isFocusable = true; say() }
     private fun say() { contentDescription = scenes[at].title + ". " + scenes[at].text }
 
+    fun jump(id: Int) = go(scenes.indexOfFirst { it.id == id })
     fun run(on: Boolean) { running = on; last = 0L; if (on) invalidate() }
 
-    private fun go(next: Int) { if (leaving >= 0f || next !in scenes.indices || next == at) return; to = next; leaving = 0f }
+    private fun go(next: Int) { if (leaving >= 0f || next !in scenes.indices || next == at) return; to = next; leaving = 0f; if (over) ended(-1, still(next)); /* Quieta solo se dibuja al cambiar el minuto. */ changed() }
 
     private fun step() {
         val n = SystemClock.uptimeMillis(); val dt = if (last == 0L) 0f else min((n - last) / 1000f, 0.05f); last = n
@@ -304,10 +417,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         if (leaving >= 0f) {
             leaving += dt
             if (leaving >= OUT) {
-                val was = over
-                at = to; t = 0f; leaving = -1f; say(); announceForAccessibility(contentDescription)
+                at = to; t = 0f; leaving = -1f; enter(scenes[at].id); say(); announceForAccessibility(contentDescription)
                 if (scenes[at].id != Tour.STYLE) tint(first)
-                if (was != over) ended(over)
+                if (over) ended(scenes[at].id, true)
             }
         } else if (!held) { t += dt; if (t >= scenes[at].seconds && !over) go(at + 1) }
     }
@@ -337,7 +449,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
 
         val seen = if (leaving >= 0f) 1f - smooth(leaving / OUT) else smooth(t / 0.45f)
         // En el último paso el teléfono ocupa lo que dejan los controles.
-        val low = if (over && room > 0f) room - 88f * d else 0f; val high = top + 34f * d
+        // El título se apoya donde quepa todo su texto encima de ellos: con dos líneas, o con la letra grande, se metía debajo.
+        val stand = if (over && room > 0f) room - layouts[at].height - 24f * d else h * 0.752f
+        val low = if (over && room > 0f) stand - title.textSize - 14f * d else 0f; val high = top + 34f * d
         val full = if (over && low > high) (low - high) / h else PHONE
         val scale = full * (if (leaving >= 0f) 1f - 0.05f * (1f - seen) else 0.93f + 0.07f * min(1.04f, Motion.spring(t, 0.6f, 0.85f)))
         val cy = if (over && low > high) (low + high) / 2f else h * CENTER
@@ -347,7 +461,7 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
 
         // Texto, que llega un poco después.
         val say = if (leaving >= 0f) seen else smooth((t - 0.15f) / 0.5f)
-        val y = (if (over && room > 0f) room - 44f * d else h * 0.752f) + (1f - say) * 14f * d
+        val y = stand + (1f - say) * 14f * d
         title.alpha = (255 * say).toInt(); c.drawText(s.title, w / 2f, y, title)
         body.alpha = (205 * say).toInt()
         c.save(); c.translate(32f * d, y + (if (over) 8f else 14f) * d); layouts[at].draw(c); c.restore()
@@ -403,14 +517,15 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         c.save(); c.translate(w / 2f - w * scale / 2f, cy - h * scale / 2f); c.scale(scale, scale)
         clip.reset(); clip.addRoundRect(box, ROUND * d, ROUND * d, Path.Direction.CW); c.clipPath(clip)
         val layer = if (seen < 0.999f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (255 * seen).toInt()) else c.save()
-        dark = id != Tour.END || night
-        val own = if (id == Tour.END) photo else null
+        val mine = id == Tour.END || id == Tour.SETUP
+        dark = !mine || night
+        val own = if (mine) photo else null
         val back = if (own != null) {
             val k = max(w / own.width.toFloat(), h / own.height.toFloat()); val pw = own.width * k; val ph = own.height * k
             whole.set((w - pw) / 2f, (h - ph) / 2f, (w + pw) / 2f, (h + ph) / 2f); c.drawBitmap(own, null, whole, sharp)
             behindPhoto.photo(own, whole, 18f * d, dark)
         } else { light(c, w, h, tx, ty); behind(w, h, tx, ty) }
-        when (id) { Tour.WIDGETS -> widgets(c, w, h, back, tx, ty); else -> desktop(c, w, h, back, tx, ty, id) }
+        when (id) { Tour.WIDGETS -> widgets(c, w, h, back, tx, ty); Tour.PANEL -> { desktop(c, w, h, back, tx, ty, id); panel(c, w, h, back, tx, ty) }; Tour.BARS -> { desktop(c, w, h, back, tx, ty, id); bars(c, w, h, back) }; else -> desktop(c, w, h, back, tx, ty, id) }
         c.restoreToCount(layer); c.restore()
         dark = true
     }
@@ -436,7 +551,7 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         c.saveLayerAlpha(0f, 0f, w.toFloat(), h * 0.34f, (255 * (k0 * dim).coerceIn(0f, 1f)).toInt()); face.draw(c, box, back, 0f, 0f, tx, ty, dark, false, SKY); c.restore()
 
         for (i in 0 until 12) {
-            if (i == FOLDER) continue
+            if (i == FOLDER || i == CRUMB && id == Tour.PANEL && crumb != null) continue
             val k = arrive(i / 4 + i % 4); val x = 18f * d + cw * (i % 4 + 0.5f); val y = y0 + rh * (i / 4) + (1f - k) * 40f * d
             tile(c, i, x, y, icon * (0.6f + 0.4f * k), round, k * dim)
         }
@@ -474,6 +589,79 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
                 if (on) { line.strokeWidth = 2.5f * d; line.color = Color.WHITE; line.alpha = (255 * smooth(blend) * k.coerceIn(0f, 1f)).toInt(); c.drawCircle(x, cy, r + 5f * d, line) }
             }
         }
+    }
+
+    // ---- El panel y las barras: también los de verdad. ----
+    private fun enter(id: Int) {
+        if (id == Tour.PANEL) { deck.reset(); alerts = notices; wiped = false; crumb = null }
+        if (id == Tour.BARS) levels.fresh()
+    }
+    private var alerts: List<LockAlert> = emptyList()
+    private var wiped = false
+    private val deck = NoticeCards(d, true, { gone -> alerts = LockNotices.without(alerts, gone) }, true) { changed() }
+    private var crumb: Dissolve? = null
+    private val veil = Paint(Paint.DITHER_FLAG)
+    private val hour = text(27f, 400)
+    private val clock by lazy { java.text.SimpleDateFormat(Lang.hours(ctx) + ":mm", java.util.Locale.getDefault()).format(java.util.Date()) }
+
+    private fun shot(i: Int): Bitmap { val s = (60f * d).toInt(); val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); tile(Canvas(b), i, s / 2f, s / 2f, s.toFloat(), 0.28f, 1f); return b }
+    /** Inventados: ni apps ni personas reales. */
+    private val notices by lazy {
+        val now = System.currentTimeMillis()
+        fun one(i: Int, app: String, text: String, ago: Int, vararg more: String): LockAlert {
+            val icon = android.graphics.drawable.BitmapDrawable(resources, shot(i))
+            val parts = if (more.isEmpty()) emptyList() else (listOf(text) + more).mapIndexed { n, s -> LockAlert("$app/$n", "", app, icon, app, s, now - (ago + n) * 60_000L, 1, null, null, listOf("$n")) }
+            return LockAlert(app, "", app, icon, app, text, now - ago * 60_000L, 1 + more.size, null, null, listOf(app), parts)
+        }
+        listOf(one(4, L("Mensajes", "Messages"), L("¿Vienes esta noche?", "Are you coming tonight?"), 0, L("Llevo el postre", "I’ll bring dessert"), L("¡Nos vemos allí!", "See you there!")),
+            one(0, L("Fotos", "Photos"), L("Tu viaje a la playa ya tiene álbum", "Your beach trip now has an album"), 8),
+            one(3, L("Tareas", "Tasks"), L("Regar las plantas", "Water the plants"), 24),
+            one(8, L("Archivos", "Files"), L("Descarga terminada", "Download complete"), 51),
+            one(7, L("Noticias", "News"), L("Esta noche habrá lluvia de estrellas", "There’s a meteor shower tonight"), 93))
+    }
+
+    /** Un dedo de luz que enseña el gesto. */
+    private fun finger(c: Canvas, x: Float, y: Float, a: Float, press: Float) {
+        if (a <= 0f) return
+        val r = (30f - 7f * press) * d
+        fill.color = Color.WHITE; fill.alpha = (70 * a).toInt(); c.drawCircle(x, y, r, fill)
+        line.color = Color.WHITE; line.alpha = (190 * a).toInt(); line.strokeWidth = 2f * d; c.drawCircle(x, y, r, line)
+    }
+
+    /** Baja con el dedo, se borra entero en un remolino y, ya en el escritorio, una app se hace polvo. */
+    private fun panel(c: Canvas, w: Int, h: Int, back: Shader, tx: Float, ty: Float) {
+        val pull = smooth((t - 0.55f) / 0.7f); val amt = (pull - smooth((t - 4.2f) / 0.45f)).coerceIn(0f, 1f)
+        if (amt > 0f) {
+            val shown = smooth(amt / 0.55f)
+            veil.shader = back; veil.alpha = (255 * shown).toInt(); c.drawPaint(veil)
+            c.drawColor((54 * shown).toInt() shl 24)
+            c.save(); c.translate(0f, (amt - 1f) * 90f * d)
+            val layer = c.saveLayerAlpha(0f, 0f, w.toFloat(), h + 100f * d, (255 * ((amt - 0.3f) / 0.5f).coerceIn(0f, 1f)).toInt())
+            c.drawText(clock, 30f * d, 66f * d, hour)
+            val y = 84f * d
+            if (alerts.isNotEmpty()) deck.top(c, alerts, w, y + 16f * d, 1f, back, tx, ty)
+            deck.draw(c, alerts, w, y + 42f * d, h - 40f * d, h - 40f * d, 1f, back, tx, ty, true, 1f, -h.toFloat())
+            c.restoreToCount(layer); c.restore()
+            if (!wiped && t > 2.75f && alerts.isNotEmpty()) { wiped = true; post { deck.wipeAll(alerts) } }
+        }
+        if (t < 1.7f) finger(c, w * 0.32f, 20f * d + h * 0.52f * pull, smooth((t - 0.2f) / 0.25f) - smooth((t - 1.3f) / 0.3f), 1f)
+        if (!wiped || t < 3.0f) { val s = deck.wipeSpot; if (!s.isEmpty) finger(c, s.centerX(), s.centerY(), smooth((t - 2.25f) / 0.25f) - smooth((t - 2.75f) / 0.2f), smooth((t - 2.5f) / 0.2f)) }
+
+        val icon = 60f * d; val x = 18f * d + (w - 36f * d) / 4f * (CRUMB % 4 + 0.5f); val y = h * 0.375f + 104f * d * (CRUMB / 4)
+        if (crumb == null && t > 5.15f) crumb = Dissolve(shot(CRUMB), RectF(x - icon / 2f, y - icon / 2f, x + icon / 2f, y + icon / 2f), true, null, true, d, 1f, 1.5f)
+        crumb?.let { val p = it.progress(SystemClock.uptimeMillis(), false); if (p < 1f) it.draw(c, p, 0f) }
+    }
+
+    private val levels by lazy { Levels(ctx, d, true, false, { }) { changed() } }
+    /** El brillo aclara la pantalla mientras sube; después, el volumen. */
+    private fun bars(c: Canvas, w: Int, h: Int, back: Shader) {
+        val k = pop(0.2f, 0.5f, 0.82f); val a = k.coerceIn(0f, 1f); if (a <= 0f) return
+        val bright = 0.20f + 0.70f * smooth((t - 0.85f) / 1.3f); val loud = 0.18f + 0.66f * smooth((t - 2.65f) / 1.2f)
+        c.drawColor((165 * (1f - bright) * a).toInt() shl 24)
+        levels.play(bright, loud, t < 2.45f)
+        c.save(); c.scale(1.7f, 1.7f, w / 2f, h * 0.47f)
+        levels.draw(c, w, h * 0.47f + Levels.HIGH / 2f * d + (1f - k) * 50f * d, back, a, 0f, null)
+        c.restore()
     }
 
     /** Las esquinas de los iconos pasan por varias formas. */
@@ -565,7 +753,9 @@ internal class TourView(ctx: Context, private val scenes: List<Tour.Scene>, priv
         const val ROUND = 48f
         private const val OUT = 0.30f
         private const val FOLDER = 5
-        private val CHOICES = intArrayOf(0, 1, 2, 3, 5)
+        /** La app que se hace polvo en la escena de los avisos. */
+        private const val CRUMB = 6
+        private val CHOICES = intArrayOf(0, 8, 2, 3, 5)
         private val SKY: Weather.Now? = null
         /** En dp: lo que separa los widgets, sus esquinas y a qué tamaño se guardan, algo más que el del teléfono de muestra. */
         private const val GAP = 14f

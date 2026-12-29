@@ -42,7 +42,7 @@ object Weather {
     class Now(val tempC: Int, val symbol: String)
     class Hour(val at: Long, val tempC: Int, val symbol: String)
     /** [hi] y [lo]: máxima y mínima de hoy, o null si aún no se conoce el día entero. [next]: las horas que vienen. */
-    class Outlook(val now: Now, val hi: Int?, val lo: Int?, val next: List<Hour>)
+    class Outlook(val now: Now, val hi: Int?, val lo: Int?, val next: List<Hour>, /** Hasta mañana por la noche. */ val ahead: List<Hour> = next)
 
     /** Lo que enseña el widget. Lee bastante texto: fuera del hilo principal. */
     fun outlook(ctx: Context): Outlook? {
@@ -62,7 +62,7 @@ object Weather {
             if (t > now && next.size < NEXT) next.add(h)
         }
         val day = today(ctx, hours, now)
-        return Outlook(n, day?.first?.let { maxOf(it, n.tempC) }, day?.second?.let { minOf(it, n.tempC) }, next)
+        return Outlook(n, day?.first?.let { maxOf(it, n.tempC) }, day?.second?.let { minOf(it, n.tempC) }, next, hours)
     }
     private const val NEXT = 6
     private fun utc() = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
