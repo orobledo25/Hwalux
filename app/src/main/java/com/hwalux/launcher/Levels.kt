@@ -260,8 +260,16 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         if (left < 1f) other.box.setEmpty()
     }
     private fun seat(b: Bar, x: Float, wide: Float, bottom: Float) = b.box.set(x - wide / 2f, bottom - HIGH * d, x + wide / 2f, bottom)
+    /** Sin imagen de detrás no hay nada que doblar: la luz que baja por el cristal es lo que lo hace parecer cristal. */
+    private val gleam by lazy {
+        android.graphics.LinearGradient(0f, 0f, 0f, HIGH * d, intArrayOf(0x3DFFFFFF, 0x12FFFFFF, 0x0AFFFFFF, 0x24FFFFFF), floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val lift = android.graphics.Matrix()
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private fun sheet(c: Canvas, round: Float, alpha: Float) {
-        fill.color = if (dark) 0xFF1B2350.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.42f else 0.32f) * 255 * alpha).toInt()
+        // En oscuro era azul noche casi macizo: tras un video, que sale siempre así, la barra parecía una pastilla negra.
+        fill.color = if (dark) 0xFF323C74.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.26f else 0.32f) * 255 * alpha).toInt()
+        if (dark) { lift.setTranslate(0f, r.top); gleam.setLocalMatrix(lift); shine.shader = gleam; shine.alpha = (255 * alpha).toInt() }
         if (born < 1f) {
             // Mientras no llega la imagen de detrás, la misma gota dibujada: la barra y el hilo que la une al borde.
             body.rewind(); body.addRoundRect(r, round, round, Path.Direction.CW)
@@ -271,9 +279,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
                 neck.rewind(); neck.moveTo(x, y - s * 0.8f); neck.quadTo(a - 2f * d, y - s * 0.8f, far, y - s * 1.7f); neck.lineTo(far, y + s * 1.7f); neck.quadTo(a - 2f * d, y + s * 0.8f, x, y + s * 0.8f); neck.close()
                 body.op(neck, Path.Op.UNION)
             }
-            c.drawPath(body, fill); brim.alpha = (150 * alpha).toInt(); c.drawPath(body, brim); return
+            c.drawPath(body, fill); if (dark) c.drawPath(body, shine); brim.alpha = (150 * alpha).toInt(); c.drawPath(body, brim); return
         }
-        c.drawRoundRect(r, round, round, fill)
+        c.drawRoundRect(r, round, round, fill); if (dark) c.drawRoundRect(r, round, round, shine)
         brim.alpha = (150 * alpha).toInt(); c.drawRoundRect(r, round, round, brim)
     }
     private fun bar(c: Canvas, b: Bar, soft: Shader?, alpha: Float) {
@@ -290,8 +298,8 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
         // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
         // Y un velo esmerilado en toda la barra: sobre algo con mucho detalle se perdía. El borde y la luz siguen siendo los del cristal.
-        fill.color = if (dark) 0xFF2A3266.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.20f else 0.17f) * 255 * alpha).toInt(); c.drawRect(r, fill)
-        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.12f else 0.09f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = if (dark) 0xFF2A3266.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.13f else 0.17f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.07f else 0.09f) * 255 * alpha).toInt(); c.drawRect(r, fill)
         fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.26f else 0.46f) + 0.08f * k) * 255 * alpha).toInt()
         // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
         if (b.shown > 0.002f) {
@@ -299,6 +307,12 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
             c.drawRoundRect(r.left, y, r.right, foot, round, round, fill)
             // Y su borde coge la luz como el del cristal.
             brim.alpha = ((if (dark) 90 else 120) * alpha).toInt(); c.drawRoundRect(r.left + 0.25f * d, y + 0.25f * d, r.right - 0.25f * d, foot, round, round, brim)
+        }
+        // Bajo el dedo el relleno se enciende desde el frente, y el dibujo que queda encima pasa a oscuro para seguir leyéndose.
+        val hot = k.coerceIn(0f, 1f)
+        if (hot > 0.01f && b.shown > 0.002f) {
+            lift.setTranslate(0f, y); blaze.setLocalMatrix(lift); shine.shader = blaze; shine.alpha = ((if (dark) 0.80f else 0.62f) * 255 * alpha * hot).toInt()
+            c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, shine)
         }
         // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
         c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
@@ -313,19 +327,25 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         c.restore()
         // Naciendo, el dibujo espera a que haya sitio.
         val seen = if (born < 1f) ((born - 0.45f) / 0.35f).coerceIn(0f, 1f) else 1f; if (seen <= 0f) return
-        ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha * seen).toInt()
         val x = r.centerX(); val low = r.bottom - 30f * d
+        ink.color = over(hot * ((low - y) / (14f * d)).coerceIn(0f, 1f)); ink.alpha = (240 * alpha * seen).toInt()
         c.save(); c.scale(1.25f, 1.25f, x, low)
         if (b === light) sun(c, x, low, b.shown) else device(c, x, low, b.shown)
         c.restore()
-        if (b === light) letter(c, x, r.top + 26f * d, alpha)
+        if (b === light) letter(c, x, r.top + 26f * d, alpha, over(hot * ((r.top + 26f * d - y) / (14f * d)).coerceIn(0f, 1f)))
     }
     private val lying = RectF()
+    private val blaze by lazy { android.graphics.LinearGradient(0f, 0f, 0f, 120f * d, intArrayOf(0xFFFFFFFF.toInt(), 0x9EFFFFFF.toInt(), 0x80FFFFFF.toInt()), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP) }
+    /** La tinta del dibujo; [k]: cuánto lo tapa el relleno encendido. */
+    private fun over(k: Float): Int {
+        if (!dark) return 0xFF141A2E.toInt()
+        fun ch(to: Int): Int = (255 + (to - 255) * k).toInt()
+        return Color.rgb(ch(0x14), ch(0x1A), ch(0x2E))
+    }
     private val brim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.5f * d; color = Color.WHITE }
     /** La «A» del brillo automático: llena si está activo. */
     private val auto1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
-    private fun letter(c: Canvas, x: Float, y: Float, alpha: Float) {
-        val tone = if (dark) Color.WHITE else 0xFF141A2E.toInt()
+    private fun letter(c: Canvas, x: Float, y: Float, alpha: Float, tone: Int) {
         if (auto) { fill.color = tone; fill.alpha = (225 * alpha).toInt(); c.drawCircle(x, y, 9f * d, fill) }
         auto1.color = if (!auto) tone else if (dark) 0xFF1B2350.toInt() else Color.WHITE; auto1.alpha = ((if (auto) 255 else 150) * alpha).toInt()
         c.drawText("A", x, y + 4.1f * d, auto1)

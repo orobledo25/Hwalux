@@ -808,13 +808,13 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             launchWidget = -1
         }
         if (m != null && app != null) {
-            val i = m.dock.indexOfFirst { it.component == app.component }
+            val i = m.dock.indexOfFirst { it.key == app.key }
             if (i >= 0) { found = m.dock[i]; dockIcon(i, m.dock.size, r) }
             else for (it in m.items) {
                 if (it.page != currentPage) continue
-                if (it is AppItem && it.app.component == app.component) { found = it.app; targetRect(it, r); r.offset(-scrollX0, 0f); break }
+                if (it is AppItem && it.app.key == app.key) { found = it.app; targetRect(it, r); r.offset(-scrollX0, 0f); break }
                 if (it !is FolderItem) continue
-                val k = it.apps.indexOfFirst { a -> a.component == app.component }
+                val k = it.apps.indexOfFirst { a -> a.key == app.key }
                 if (k < 0 || k >= (if (it.big) it.directApps else 9)) continue
                 found = it.apps[k]; miniSlot(it, targetRect(it, RectF()), k, r); r.offset(-scrollX0, 0f); break
             }
@@ -836,8 +836,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * (dentro de su carpeta, hacia la página de al lado, o abajo si solo está en el cajón).
      */
     private fun fadeTowards(m: HomeModel, app: AppInfo): Boolean {
-        val it = m.items.firstOrNull { i -> i is AppItem && i.app.component == app.component }
-            ?: m.items.firstOrNull { i -> i is FolderItem && i.apps.any { a -> a.component == app.component } }
+        val it = m.items.firstOrNull { i -> i is AppItem && i.app.key == app.key }
+            ?: m.items.firstOrNull { i -> i is FolderItem && i.apps.any { a -> a.key == app.key } }
         if (it == null) { fadeAt(width / 2f, (height - insetBottom - iconPx).toFloat()); return true }
         val r = targetRect(it, RectF())
         if (it is FolderItem && it.page == currentPage) {
@@ -863,7 +863,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (launchWidget >= 0 || launchIn == IN_DRAWER) return
         val p = panelLayout(f, RectF())
         val app = launchApp
-        val i = if (app == null) -1 else f.apps.indexOfFirst { it.component == app.component }
+        val i = if (app == null) -1 else f.apps.indexOfFirst { it.key == app.key }
         if (i >= 0) {
             val at = (i / panelPerPage) * p.width()
             if (abs(at - folderScroll) >= 0.5f || folderScrollAnim.isRunning) { folderScrollAnim.cancel(); panelPos.clear(); folderScroll = at }
@@ -966,6 +966,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** La app a cuyo icono vuelve una pantalla de [pkg]: la que la abrió, si le hizo el relevo, o la suya. */
     private fun ownerOf(pkg: String?, apps: List<AppInfo>): AppInfo? {
+        // Se abrió la gemela desde su icono: vuelve a él. Android no dice cuál de las dos está delante, solo de qué app es.
+        val twin = launchApp
+        if (twin?.user != null && twin.component.packageName == pkg) apps.firstOrNull { it.key == twin.key }?.let { return it }
         val icon = Relay.of(pkg)
         return (if (icon == null) null else apps.firstOrNull { it.component == icon }) ?: apps.firstOrNull { it.component.packageName == pkg }
     }
@@ -1593,6 +1596,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
     /** Va hacia su icono y aún se ve la app: merece la pena traer la de verdad. */
     val worthLive: Boolean get() = closing && held && launchWidget < 0 && shot != null && picAlpha * (1f - picSoft) > 0.6f
+    /** Cuánto se ve nítida, sin contar lo que ya se ha desenfocado. */
+    val picSharp: Float get() = picAlpha * (1f - picSoft)
     /** Cuánto se ve ahora la imagen de la app dentro de su ventana. */
     var picAlpha = 0f
         private set
@@ -3949,7 +3954,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     private val badgeWide = HashMap<String, Float>()
-    private fun badgeCount(a: AppInfo) = if (badgesOn) max(Badges.of(a.component.packageName), updateBadge(a)) else 0
+    private fun badgeCount(a: AppInfo) = if (badgesOn) max(Badges.of(a.badge), updateBadge(a)) else 0
     /** Una versión nueva de Hwalux cuenta como un aviso en el icono de sus ajustes, hasta que se abren. */
     private fun updateBadge(a: AppInfo) = if (Updates.fresh && a.component.className == HomeSettingsActivity::class.java.name && a.component.packageName == context.packageName) 1 else 0
 
@@ -3959,10 +3964,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         if (Updates.fresh) for (i in apps.indices) if (Badges.of(apps[i].component.packageName) == 0) n += updateBadge(apps[i])
         if (Badges.counts.isEmpty()) return n
         for (i in apps.indices) {
-            val p = apps[i].component.packageName
+            val p = apps[i].badge
             val k = Badges.of(p); if (k == 0) continue
             var twice = false
-            for (j in 0 until i) if (apps[j].component.packageName == p) { twice = true; break }
+            for (j in 0 until i) if (apps[j].badge == p) { twice = true; break }
             if (!twice) n += k
         }
         return n

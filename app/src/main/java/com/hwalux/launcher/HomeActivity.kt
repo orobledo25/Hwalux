@@ -87,9 +87,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     /** Accesos directos fijados que cambian (uno nuevo de GBox, uno quitado): se recarga. Lo de los paquetes ya lo cuenta [packageReceiver]. */
     private val pinWatch = object : android.content.pm.LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) {}
-        override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) {}
-        override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) {}
+        // Las gemelas viven en otro perfil, y [packageReceiver] no se entera de lo que pasa en él.
+        private fun twin(user: android.os.UserHandle?) { if (user != null && user != android.os.Process.myUserHandle() && !isDestroyed) reload() }
+        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) = twin(user)
+        override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) = twin(user)
+        override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) = twin(user)
         override fun onPackagesAvailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
         override fun onPackagesUnavailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
         override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<android.content.pm.ShortcutInfo>, user: android.os.UserHandle) {
@@ -556,6 +558,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     private var flown: android.graphics.Bitmap? = null
     val heldPicture: android.graphics.Bitmap? get() = home.heldPicture
     val picAlpha: Float get() = home.picAlpha
+    val picSharp: Float get() = home.picSharp
     val bare: Boolean get() = home.bare
     /** La hora y la batería van en blanco sobre el fondo. */
     var lightIcons = true
@@ -1304,7 +1307,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     override fun launch(app: AppInfo, bounds: RectF) = launch(app, bounds, false)
 
     private fun launch(app: AppInfo, bounds: RectF, fromDrawer: Boolean) {
-        Unread.opened(app.component.packageName)
+        Unread.opened(app.badge)
         if (home.isLaunching) return
         if (splitOpen) {
             if (fromDrawer) drawer.close(false)
@@ -1341,7 +1344,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             val last = RecentsGesture.leftAs(app.component)
             val go = Runnable { startApp(app, bounds, false) }
             // El experimento: la ventana de verdad crece por encima de la que se dibuja aquí, con la misma curva. Si no sale, como siempre.
-            if (app.shortcut == null && NativeOpen.open(app.component, bounds, home.width, home.height, home.fullCorner, home.pace) { ok -> if (!ok && !isDestroyed) go.run() }) {
+            if (app.shortcut == null && app.user == null && NativeOpen.open(app.component, bounds, home.width, home.height, home.fullCorner, home.pace) { ok -> if (!ok && !isDestroyed) go.run() }) {
                 launchedApp = true; flown = last
                 home.removeCallbacks(neverOpened); home.postDelayed(neverOpened, 3000)
                 home.playLaunch(app, RectF(bounds), LaunchColors.known(app, isNight), fromDrawer, true, null, Runnable { })
@@ -1367,6 +1370,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             else ActivityOptions.makeCustomAnimation(this, 0, 0)
         try {
             if (app.shortcut != null) { if (!Pins.start(this, app, r, opts.toBundle())) throw IllegalStateException() }
+            else if (app.user != null) Twins.start(this, app, r, opts.toBundle())
             else SideDoor.start(this, intent, opts.toBundle())
             if (!systemAnim) {
                 @Suppress("DEPRECATION")
@@ -1447,7 +1451,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic().toBundle() ?: Bundle()
         opts.putInt("android.activity.windowingMode", mode)
-        try { if (app.shortcut != null) { if (!Pins.start(this, app, null, opts)) throw IllegalStateException() } else SideDoor.start(this, intent, opts) }
+        try { if (app.shortcut != null) { if (!Pins.start(this, app, null, opts)) throw IllegalStateException() } else if (app.user != null) Twins.start(this, app, null, opts) else SideDoor.start(this, intent, opts) }
         catch (t: Throwable) { Notice.show(this, SideDoor.why(t, app.label)) }
     }
 
@@ -1490,7 +1494,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 .setPackage(app.component.packageName)
                 .setQueryFlags(android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
                     android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
-            val all = la.getShortcuts(q, android.os.Process.myUserHandle()) ?: return emptyList()
+            val all = la.getShortcuts(q, app.user ?: android.os.Process.myUserHandle()) ?: return emptyList()
             val out = ArrayList<android.content.pm.ShortcutInfo>()
             for (s in all) if (s.isEnabled && (s.activity == null || s.activity == app.component)) out.add(s)
             out.sortWith(Comparator { a, b -> a.rank - b.rank })
@@ -1508,7 +1512,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
         if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
         if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
-        if (!pin && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
+        if (!pin && app.user == null && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
         // Solo en las de bancos y en las ya elegidas: en las demás estorbaría.
         val rests = app.component.packageName in Pause.apps(this)
         if (!pin && Pause.ready(this) && (rests || Pause.looksLikeBank(app))) list.add(e(12, if (rests) L("No pausar Hwalux aquí", "Don’t pause Hwalux here") else L("Pausar Hwalux aquí", "Pause Hwalux here"), false, G_KEY))
@@ -1537,7 +1541,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 3 -> chooseFolder(m, app, x, y)
                 4 -> m.takeOutOfFolder(app)
                 7 -> { home.dissolve(app, false); home.sliding { m.removeFromDesktop(app, close = true) } }
-                5 -> startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
+                5 -> if (app.user != null) Twins.info(this, app) else startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
                 6 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
             }
             home.refresh()
@@ -1661,7 +1665,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                     else toast(L("No hay espacio", "No room"))
                 }
                 1, 2 -> { drawer.close(false); openWindowed(app, if (i == 1) WINDOW_FLOAT else WINDOW_SPLIT) }
-                3 -> startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
+                3 -> if (app.user != null) Twins.info(this, app) else startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
                 4 -> startSafely(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
             }
         }
@@ -1929,7 +1933,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
      * Si la app se puede desinstalar. Las del sistema no: Android solo enseñaría un aviso de que no se puede. Huawei trae además unas
      * cuantas suyas que sí se quitan (la calculadora, la brújula); van como del sistema, pero con una marca propia.
      */
-    private fun removable(app: AppInfo): Boolean = try {
+    private fun removable(app: AppInfo): Boolean = if (app.user != null) false /* Android quitaría la original: la gemela se quita donde se creó. */ else try {
         val info = packageManager.getApplicationInfo(app.component.packageName, 0)
         info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 || huaweiFlags(info) and HW_REMOVABLE != 0
     } catch (_: Throwable) { true }

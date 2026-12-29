@@ -142,6 +142,7 @@ internal object Clocks {
         }
         val max = e.getInt(Notification.EXTRA_PROGRESS_MAX); val done = e.getInt(Notification.EXTRA_PROGRESS)
         // Sin saber cuánto falta no hay nada que enseñar, y muchas apps ponen una barra así solo por estar despiertas.
+        if (counts(n.packageName, x.category, e)) return null
         if (!whole || max <= 0 || done >= max || done < 0 || e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) return null
         val pct = (done * 100L / max).toInt()
         val label = title.ifEmpty { text }.ifEmpty { L("Descarga", "Download") }
@@ -152,6 +153,15 @@ internal object Clocks {
     private const val PETAL_ROUTE = "10000"
     private val STILL = Ticking(0L, false, 0L, false)
     private val TONE = 0xFF6E6BFF.toInt()
+    /**
+     * Una barra que avanza no siempre es una descarga: Salud enseña así los pasos del día, y salía en la cápsula como si bajara algo hasta
+     * que se cumplía la meta.
+     */
+    private fun counts(pkg: String, kind: String?, e: android.os.Bundle): Boolean =
+        kind == Notification.CATEGORY_WORKOUT || kind == Notification.CATEGORY_STOPWATCH || kind == Notification.CATEGORY_TRANSPORT || BODY.containsMatchIn(pkg) ||
+            listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT).any { k -> e.getCharSequence(k)?.let { STEPS.containsMatchIn(it) } == true }
+    private val BODY = Regex("health|fitness|pedomet|step_?(count|track)|strava|runkeeper|runtastic", RegexOption.IGNORE_CASE)
+    private val STEPS = Regex("\\b(pasos|steps|passos|schritte|kcal)\\b|步", RegexOption.IGNORE_CASE)
     private val LOAD_TONE = 0xFF4A9BFF.toInt()
     private val ROUTE_TONE = 0xFF2AA9B8.toInt()
     /** Notification.EXTRA_SHORT_CRITICAL_TEXT, de Android 16: lo que la app quiere que se lea en una píldora. */

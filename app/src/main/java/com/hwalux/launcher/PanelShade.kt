@@ -178,7 +178,12 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         val h = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top.coerceAtLeast((24f * d).toInt())
         val on = !km.isKeyguardLocked && !full && !aside && (!pill || right) && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         return params(w.toInt().coerceAtLeast(1), h, (if (held && on) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            (if (on) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE), "Hwalux avisos franja").apply { x = from.toInt() }
+            (if (on) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE), "Hwalux avisos franja").apply {
+                x = from.toInt()
+                // Aun transparente, la pantalla la mezcla en cada cuadro. Con un video apaisado sobraba, y empujaba a la tarjeta gráfica trabajo
+                // que hace gratis la pantalla. Oculta del todo sigue enterándose de cuándo vuelve la barra.
+                alpha = if (on) 1f else 0f
+            }
     }
     /**
      * Grabando la pantalla, a la izquierda está el contador rojo de Huawei. Se le cedía toda la esquina, y quien bajaba el dedo desde ahí se

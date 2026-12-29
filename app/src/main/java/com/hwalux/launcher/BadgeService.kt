@@ -68,7 +68,7 @@ class BadgeService : NotificationListenerService() {
             REASON_CANCEL, REASON_CANCEL_ALL, REASON_LISTENER_CANCEL, REASON_LISTENER_CANCEL_ALL -> Unread.swept(sbn.key, sbn.groupKey)
             // Cayó con el resumen de su grupo: cuenta igual si fue la persona quien quitó el resumen.
             REASON_GROUP_SUMMARY_CANCELED -> Unread.withGroup(sbn.key, sbn.groupKey)
-            REASON_CLICK -> Unread.opened(sbn.packageName)
+            REASON_CLICK -> Unread.opened(Twins.who(sbn.packageName, sbn.user))
         }
         super.onNotificationRemoved(sbn, ranks, reason)
     }
@@ -91,8 +91,9 @@ class BadgeService : NotificationListenerService() {
                 keys.add(sbn.key)
                 if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
                 val add = if (n.number > 0) n.number else 1
-                counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + add
-                live[sbn.key] = Unread.One(sbn.packageName, add, Unread.isMessage(n))
+                val who = Twins.who(sbn.packageName, sbn.user)
+                counts[who] = (counts[who] ?: 0) + add
+                live[sbn.key] = Unread.One(who, add, Unread.isMessage(n))
             }
             main.post { reading = false; if (list != null && Badges.connected) { counted = keys; Badges.update(if (Unread.on(this)) Unread.join(counts, live) else counts); bar?.let { BarIcons.update(it) }; going?.let { BarIcons.live(it) } } }
         }

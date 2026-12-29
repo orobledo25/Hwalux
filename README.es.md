@@ -113,7 +113,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 |---|---|
 | Reloj del bloqueo | **Ajustes → Bloqueo → Pantalla**. Desliza hacia arriba para desbloquear |
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
-| Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Bloqueo → Música**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
+| Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Inicio → Cápsula**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
 | Ver o activar un permiso | **Ajustes → Sistema → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Gestos → Barras del sistema**, con Shizuku (opcional) o una computadora |

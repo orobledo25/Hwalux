@@ -36,7 +36,7 @@ class HomeSettingsActivity : Activity() {
         val full = Edition.hasGesture(this)
         val alerts = PageDef("globos", L("Avisos", "Notifications"))
         listOf(
-            TabDef(L("Inicio", "Home"), G_HOME, listOf(PageDef(FIRST, L("Escritorio", "Home screen")), PageDef("cajon", L("Cajón de apps", "App drawer")), PageDef("clima", L("Clima", "Weather")))),
+            TabDef(L("Inicio", "Home"), G_HOME, listOfNotNull(PageDef(FIRST, L("Escritorio", "Home screen")), PageDef("cajon", L("Cajón de apps", "App drawer")), PageDef("clima", L("Clima", "Weather")), if (Edition.hasGesture(this)) PageDef("capsula", L("Cápsula", "Capsule")) else null)),
             TabDef(L("Aspecto", "Look"), G_THEME, listOf(PageDef("fondo", L("Fondo", "Wallpaper")), PageDef("colores", L("Colores", "Colors")), PageDef("cristal", L("Cristal", "Glass")), PageDef("anim", L("Animaciones", "Animations")))),
             if (full) TabDef(L("Bloqueo", "Lock"), G_LOCK, listOf(PageDef("reloj", L("Pantalla", "Screen")), PageDef("musica", L("Música", "Music")), alerts)) else TabDef(alerts.title, G_INFO, listOf(alerts)),
             TabDef(L("Gestos", "Gestures"), G_SWIPE, listOf(PageDef("gestos", L("Gestos", "Gestures")), PageDef("barra", L("Barras del sistema", "System bars")))),
@@ -213,7 +213,7 @@ class HomeSettingsActivity : Activity() {
             askedRecents = false; recreate()
         }
         // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
-        else if (::ui.isInitialized && accessNext) { accessNext = false; if (page == "musica" && recentsGesture) askAccess() else if (page == "globos" && recentsGesture) askAccess(L("Para leer los avisos,", "To read your notifications,")) }
+        else if (::ui.isInitialized && accessNext) { accessNext = false; if ((page == "musica" || page == "capsula") && recentsGesture) askAccess() else if (page == "globos" && recentsGesture) askAccess(L("Para leer los avisos,", "To read your notifications,")) }
         else if (::ui.isInitialized && (backFromPhone || page == "permisos" || page == "barra" || page == "shizuku" && NativeOpen.wanted(this))) { backFromPhone = false; if (page == "shizuku") NativeOpen.renew(this, true); goPage(page) }
         else if (::ui.isInitialized) Notice.next?.let { t -> Notice.next = null; Notice.show(this, t) }
     }
@@ -397,14 +397,13 @@ class HomeSettingsActivity : Activity() {
         )
 
         }
-        if (page == "musica" && Edition.hasGesture(this)) {
-        // Música
-        section(L("Música", "Music"))
+        if (page == "capsula" && Edition.hasGesture(this)) {
+        section(L("Cápsula de la cámara", "Camera capsule"))
         val access = Badges.hasAccess(this)
         val needs = noAccess
         val give: (() -> Unit)? = if (access) null else ({ Badges.openAccess(this) })
         card(
-            ui.row(L("Cápsula sobre la cámara", "Capsule over the camera"), if (access) L("Mientras suena algo, un halo alrededor de la cámara, sin tapar los iconos de arriba. Tócalo para ver la canción y sus controles; desliza hacia abajo para abrir los avisos", "While something plays, a glow around the camera that doesn’t cover the icons at the top. Tap it to see the song and its controls; swipe down to open notifications") else needs,
+            ui.row(L("Cápsula sobre la cámara", "Capsule over the camera"), if (access) L("Un halo alrededor de la cámara con lo que está en marcha, encima de cualquier app. Tócalo para ver sus controles; desliza hacia abajo para abrir los avisos", "A glow around the camera with whatever is going on, over any app. Tap it to see its controls; swipe down to open your notifications") else needs,
                 ui.switchView(recentsGesture && RecentsGesture.islandOn(this)) { on ->
                     HomeSettings.putBool(this, "music_island", on)
                     if (on && !RecentsGesture.isOn(this)) askService(L("Cápsula de música", "Music capsule"),
@@ -412,6 +411,19 @@ class HomeSettingsActivity : Activity() {
                         onCancel = { HomeSettings.putBool(this, "music_island", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false); accessNext = true })
                     else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess() }
                 }, give).missing(!access),
+        )
+        section(L("Qué enseña", "What it shows"))
+        card(
+            ui.row(L("Música", "Music"), L("Siempre que suene algo", "Whenever something plays"), null),
+            ui.row(L("Temporizador", "Timer"), L("El tiempo que queda, junto a la cámara, y sus botones al tocarla. Si también sale la píldora del teléfono, apaga ahí la info actualizada del reloj", "The time left, next to the camera, and its buttons when you tap it. If your phone’s own pill shows too, turn off live info for the clock there"),
+                ui.switchView(sp.getBoolean("island_clock", true)) { on -> HomeSettings.putBool(this, "island_clock", on); Clocks.listener?.run() }),
+            ui.row(L("Descargas", "Downloads"), L("Lo que lleva cada descarga. Con música, espera en la burbuja de al lado", "How far each download has got. With music playing, it waits in the bubble next to it"),
+                ui.switchView(sp.getBoolean("island_load", true)) { on -> HomeSettings.putBool(this, "island_load", on); Clocks.listener?.run() }),
+            ui.row(L("Rutas", "Directions"), L("Los metros hasta el próximo giro cuando sales de la app de mapas. Petal Maps no los publica: ahí solo avisa de que hay una ruta", "How far the next turn is once you leave the maps app. Petal Maps doesn’t share it, so there it only shows that a route is on"),
+                ui.switchView(sp.getBoolean("island_route", true)) { on -> HomeSettings.putBool(this, "island_route", on); Clocks.listener?.run() }),
+        )
+        section(L("Forma y tamaño", "Shape and size"))
+        card(
             ui.row(L("Forma de la cápsula", "Capsule shape"), L("Ancha: la carátula a un lado de la cámara y las barras al otro.", "Wide: the cover on one side of the camera and the bars on the other."),
                 null).apply { tag = "nodiv" },
             // El control va debajo, a todo lo ancho: al lado dejaba la explicación en una columna estrecha.
@@ -420,19 +432,23 @@ class HomeSettingsActivity : Activity() {
             }, -1f),
             ui.row(L("Encoger si no cabe", "Shrink when it doesn’t fit"), L("La cápsula ancha se queda en el halo de la cámara cuando los iconos de avisos llegan hasta ella, y se abre al quitarlos", "The wide capsule becomes just the glow around the camera when notification icons reach it, and opens again once they’re gone"),
                 ui.switchView(sp.getBoolean("island_fit", true)) { on -> HomeSettings.putBool(this, "island_fit", on); RecentsGesture.islandPlace() }),
-            ui.row(L("Temporizador en la cápsula", "Timer in the capsule"), L("El tiempo que queda, junto a la cámara, y sus botones al tocarla. Si también sale la píldora del teléfono, apaga ahí la info actualizada del reloj", "The time left, next to the camera, and its buttons when you tap it. If your phone’s own pill shows too, turn off live info for the clock there"),
-                ui.switchView(sp.getBoolean("island_clock", true)) { on -> HomeSettings.putBool(this, "island_clock", on); Clocks.listener?.run() }),
-            ui.row(L("Rutas en la cápsula", "Directions in the capsule"), L("Los metros hasta el próximo giro cuando sales de la app de mapas. Petal Maps no los publica: ahí solo avisa de que hay una ruta", "How far the next turn is once you leave the maps app. Petal Maps doesn’t share it, so there it only shows that a route is on"),
-                ui.switchView(sp.getBoolean("island_route", true)) { on -> HomeSettings.putBool(this, "island_route", on); Clocks.listener?.run() }),
-            ui.row(L("Descargas en la cápsula", "Downloads in the capsule"), L("Lo que lleva cada descarga. Con música, espera en la burbuja de al lado", "How far each download has got. With music playing, it waits in the bubble next to it"),
-                ui.switchView(sp.getBoolean("island_load", true)) { on -> HomeSettings.putBool(this, "island_load", on); Clocks.listener?.run() }),
             *(if (!NativeOpen.offered || !Shizu.offered(this)) emptyArray() else arrayOf<View>(ui.row(L("Hacer sitio arriba", "Make room at the top"), L("Ocultar iconos de la barra de estado mientras está la cápsula. Está en Sistema → Shizuku", "Hide status bar icons while the capsule is there. It’s in System → Shizuku"), ui.chevron(), { goPage("shizuku") }))),
             spacer(10f),
             ui.dividerView(),
             sliderRow(L("Posición (− sube, + baja)", "Position (− up, + down)"), -8, 8, sp.getInt("island_y", 0), " dp") { v -> HomeSettings.putInt(this, "island_y", v); RecentsGesture.islandPlace() },
             sliderRow(L("Tamaño", "Size"), -6, 6, sp.getInt("island_size", 0), " dp") { v -> HomeSettings.putInt(this, "island_size", v); RecentsGesture.islandPlace() },
+        )
+        }
+        if (page == "musica" && Edition.hasGesture(this)) {
+        // Música
+        section(L("Música", "Music"))
+        val access = Badges.hasAccess(this)
+        val needs = noAccess
+        val give: (() -> Unit)? = if (access) null else ({ Badges.openAccess(this) })
+        card(
             ui.row(L("Música en el bloqueo", "Music on the lock screen"), if (access) L("Lo que suena, con sus controles. Toca la tarjeta para ver el álbum a pantalla completa", "What’s playing, with its controls. Tap the card to see the album full screen") else needs,
                 ui.switchView(sp.getBoolean("lock_music", true)) { on -> HomeSettings.putBool(this, "lock_music", on); if (on) askAccess() }, give).missing(!access),
+            ui.row(L("Cápsula de la cámara", "Camera capsule"), L("La música, los temporizadores, las descargas y las rutas, junto a la cámara", "Music, timers, downloads and directions, next to the camera"), ui.chevron(), { goPage("capsula") }),
         )
         // Qué apps salen en el bloqueo: de entrada, todas menos las de video. La cápsula de la cámara las muestra todas.
         section(L("Apps en el bloqueo", "Apps on the lock screen"))
@@ -1298,6 +1314,7 @@ class HomeSettingsActivity : Activity() {
         val can = StatusIcons.canWrite(this)
         card(ui.row(L("Ocultar siempre los que elijas", "Always hide the ones you choose"), if (can) L("Permiso dado: para esto ya no hace falta Shizuku", "Permission given: Shizuku is no longer needed for this") else L("Se da el permiso una sola vez y se conserva aunque la apagues", "The permission is given once and stays even if you turn it off"), ui.chevron(), { goPage("barra") }).missing(!can))
         // Quitarlos solo mientras está la cápsula lo hace el mismo ayudante.
+        if (NativeOpen.offered) list.addView(spacer(14f))
         if (NativeOpen.offered) card(ui.row(L("Ocultar iconos de avisos", "Hide notification icons"), L("Dejan la barra de estado mientras está la cápsula y vuelven solos. Necesita Shizuku", "They leave the status bar while the capsule is there and come back on their own. Needs Shizuku"),
                 clearSwitch(NativeOpen.ICONS)),
             ui.row(L("Ocultar iconos del sistema", "Hide system icons"), L("Lo mismo con el wifi, la señal y la batería. La hora se queda", "The same for Wi‑Fi, signal and battery. The clock stays"),
@@ -1305,7 +1322,7 @@ class HomeSettingsActivity : Activity() {
             ui.row(L("Cuándo ocultarlos", "When to hide them"), L("Con cualquier cápsula, o solo si hay dos cosas a la vez", "With any capsule, or only with two things at once"), null).apply { tag = "nodiv" },
             sized(ui.segmented(listOf(L("Con cualquiera", "With any"), L("Solo con dos", "Only with two")), if (sp.getBoolean("island_clear_any", false)) 0 else 1) { i ->
                 HomeSettings.putBool(this, "island_clear_any", i == 0); Clocks.listener?.run()
-            }, -1f))
+            }, -1f), spacer(10f))
         section(L("Controles del panel", "Panel controls"))
         card(ui.row(L("Con Shizuku, de un toque", "With Shizuku, one tap"), L("Wi‑Fi, Bluetooth, datos, avión, NFC, ubicación y oscuro. Sin él, Wi‑Fi, datos y NFC abren una ventana encima, Bluetooth pregunta antes y los demás abren Ajustes", "Wi‑Fi, Bluetooth, data, airplane, NFC, location and dark. Without it, Wi‑Fi, data and NFC open a window on top, Bluetooth asks first and the rest open Settings"), null),
             ui.row(L("No la necesitan", "Don’t need it"), L("Linterna, sonido, giro, No molestar, música, brillo y volumen", "Torch, sound, rotation, Focus, music, brightness and volume"), null),

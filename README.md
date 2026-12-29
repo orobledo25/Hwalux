@@ -113,7 +113,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 |---|---|
 | Lock screen clock | **Settings → Lock → Screen**. Swipe up to unlock |
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
-| Capsule: music, timers, downloads and directions | **Settings → Lock → Music**. Tap it to open the controls and swipe up to close it |
+| Capsule: music, timers, downloads and directions | **Settings → Home → Capsule**. Tap it to open the controls and swipe up to close it |
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
 | See or turn on a permission | **Settings → System → Permissions** |
 | Hide status bar icons | **Settings → Gestures → System bars**, with Shizuku (optional) or a computer |
