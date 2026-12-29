@@ -311,7 +311,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val down = sp.getInt("island_y", 0).toFloat(); val grow = sp.getInt("island_size", 0).toFloat()
         // Huawei y Honor declaran un rectángulo más alto que el lente, que queda en su parte baja: ahí la cápsula baja un poco
         // y crece un poco para que el borde real de la cámara no asome. Si el sistema declara el círculo del lente, se usa tal cual.
-        // Lo demás lo afina cada quien en Ajustes → Música.
+        // Lo demás lo afina cada quien en Ajustes → Cápsula.
         // Ancha (cámara y sensor 3D juntos, como en los Mate): la cápsula toma su alto y se estira a lo ancho para taparla entera.
         flat = 0f
         if (cut != null) {
