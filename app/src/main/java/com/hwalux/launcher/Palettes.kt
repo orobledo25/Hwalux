@@ -71,6 +71,21 @@ object Palettes {
             f(1.00f, 0.84f, 0.54f, 0.82f, 0.70f, 0.44f), f(1.00f, 0.95f, 0.84f, 0.62f, 0.55f, 0.42f),
             f(0.95f, 0.77f, 0.50f, 0.10f, 0.11f, 0.16f), f(0.98f, 0.90f, 0.72f, 0.34f, 0.24f, 0.12f),
             f(0.92f, 0.80f, 0.68f, 0.08f, 0.09f, 0.13f)),
+        // Magma: roca al rojo y lava. Solo rojos y naranjas, sin el magenta ni el violeta de Brasa, y honda también en claro.
+        p("Magma", "Magma", f(0.90f, 0.36f, 0.27f, 0.05f, 0.012f, 0.012f),
+            f(0.80f, 0.13f, 0.11f, 0.74f, 0.05f, 0.03f), f(1.00f, 0.48f, 0.17f, 0.94f, 0.30f, 0.02f),
+            f(0.72f, 0.12f, 0.14f, 0.36f, 0.02f, 0.04f), f(1.00f, 0.66f, 0.28f, 0.98f, 0.56f, 0.10f),
+            f(0.95f, 0.28f, 0.16f, 0.62f, 0.10f, 0.03f)),
+        // Esmeralda: verde de joya con un reflejo de oro. Honda, para no repetir el verde claro de Bosque.
+        p("Esmeralda", "Emerald", f(0.14f, 0.46f, 0.36f, 0.005f, 0.045f, 0.035f),
+            f(0.10f, 0.54f, 0.39f, 0.00f, 0.36f, 0.22f), f(0.08f, 0.41f, 0.37f, 0.00f, 0.17f, 0.15f),
+            f(0.36f, 0.74f, 0.52f, 0.14f, 0.60f, 0.38f), f(0.86f, 0.74f, 0.42f, 0.62f, 0.48f, 0.16f),
+            f(0.10f, 0.45f, 0.43f, 0.01f, 0.25f, 0.24f)),
+        // Bronce: cacao, cuero y champán. Tonos medios también en claro, sin el rojo de Magma ni la luz de Solar.
+        p("Bronce", "Bronze", f(0.54f, 0.40f, 0.32f, 0.045f, 0.028f, 0.02f),
+            f(0.52f, 0.34f, 0.25f, 0.27f, 0.14f, 0.08f), f(0.74f, 0.54f, 0.40f, 0.52f, 0.33f, 0.20f),
+            f(0.45f, 0.31f, 0.26f, 0.13f, 0.07f, 0.05f), f(0.86f, 0.72f, 0.58f, 0.62f, 0.46f, 0.32f),
+            f(0.60f, 0.37f, 0.28f, 0.36f, 0.18f, 0.12f)),
     )
 
     /**
@@ -78,12 +93,18 @@ object Palettes {
      * guarda es el puesto en [all], que no cambia: nadie pierde la que tiene puesta.
      */
     val shown: List<Int> by lazy {
-        val order = listOf("Stellar", "Ocean", "Aurora", "Lavender", "Sunset", "Ember", "Sunrise", "Gold", "Solar", "Graphite", "Forest", "Petrol")
+        val order = listOf("Stellar", "Ocean", "Aurora", "Lavender", "Sunset", "Ember", "Magma", "Bronze", "Solar", "Graphite", "Forest", "Emerald", "Petrol")
         val at = all.indices.associateBy { all[it].en }
         // Una paleta nueva que falte en la lista sale al final, en vez de no salir.
         val known = order.mapNotNull { at[it] }
-        known + (all.indices - known.toSet())
+        known + (all.indices - known.toSet() - RETIRED.keys)
     }
+
+    /**
+     * Retiradas por parecerse demasiado a otra: Amanecer a Brasa y Dorado a Solar. Siguen en [all] para no mover el puesto de las demás, y
+     * quien las tuviera pasa a su pareja.
+     */
+    private val RETIRED = mapOf(1 to 8, 7 to 11)
 
     /** Claridad media de la paleta [i] en tema claro (0..1), con la intensidad elegida. */
     fun lightness(i: Int): Float {
@@ -112,7 +133,7 @@ object Palettes {
     /** Paleta elegida. Todo el que pinta la luz pasa por aquí antes: de paso carga la intensidad. */
     fun index(ctx: Context): Int {
         level = levelPct(ctx) / 100f
-        return prefs(ctx).getInt("palette", 0).coerceIn(0, all.size - 1)
+        return prefs(ctx).getInt("palette", 0).coerceIn(0, all.size - 1).let { RETIRED[it] ?: it }
     }
 
     /** Fondo y las 5 manchas (r, g, b seguidos), más cerca o más lejos del fondo según [lvl]. */

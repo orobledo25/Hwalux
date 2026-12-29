@@ -57,6 +57,10 @@ class Spring(private val onUpdate: (Float) -> Unit) : Choreographer.FrameCallbac
     private var startMs = 0L
     private val clock = FrameTime()
     private var onEnd: (() -> Unit)? = null
+    /** Lo deprisa que va: para cambiarle el destino a medio camino sin que se frene. */
+    var speed = 0f
+        get() = if (isRunning) field else 0f
+        private set
 
     /**
      * [response]: segundos aproximados del movimiento. [damping]: 1 = sin rebote.
@@ -70,7 +74,7 @@ class Spring(private val onUpdate: (Float) -> Unit) : Choreographer.FrameCallbac
         val limit = w * abs(to - from)
         v0 = if (damping >= 1f) velocity.coerceIn(-limit, limit) else velocity
         if (!ValueAnimator.areAnimatorsEnabled() || abs(to - from) < epsilon) { finish(); return }
-        isRunning = true; clock.reset()
+        isRunning = true; speed = v0; clock.reset()
         startMs = AnimationUtils.currentAnimationTimeMillis()
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -96,12 +100,13 @@ class Spring(private val onUpdate: (Float) -> Unit) : Choreographer.FrameCallbac
         if (zeta >= 1f) {
             val b = v0 + w * c
             val e = exp(-w * t)
-            x = (c + b * t) * e; envelope = (abs(c) + abs(b) * t) * e
+            x = (c + b * t) * e; envelope = (abs(c) + abs(b) * t) * e; speed = (b - w * (c + b * t)) * e
         } else {
             val wd = w * sqrt(1f - zeta * zeta)
             val b = (v0 + zeta * w * c) / wd
             val e = exp(-zeta * w * t)
             x = (c * cos(wd * t) + b * sin(wd * t)) * e; envelope = (abs(c) + abs(b)) * e
+            speed = ((b * wd - zeta * w * c) * cos(wd * t) - (c * wd + zeta * w * b) * sin(wd * t)) * e
         }
         if (envelope < eps) { finish(); return }
         Choreographer.getInstance().postFrameCallback(this)

@@ -15,7 +15,7 @@ import kotlin.math.max
  * [kind]: MANY (hasta 8), ONE (una; más barata), TWO (dos que se funden) o GRID (iguales en cuadrícula, ver [setGrid]).
  */
 class GlassMaterial(private val kind: Int = MANY) {
-    val shader = RuntimeShader(when (kind) { ONE -> Shaders.GLASS_ONE; TWO -> Shaders.GLASS_TWO; GRID -> Shaders.GLASS_GRID; else -> Shaders.GLASS })
+    val shader = RuntimeShader(when (kind) { ONE -> Shaders.GLASS_ONE; TWO -> Shaders.GLASS_TWO; THREE -> Shaders.GLASS_THREE; GRID -> Shaders.GLASS_GRID; else -> Shaders.GLASS })
 
     var refractPx = 40f
     var bezelPx = 40f
@@ -58,7 +58,7 @@ class GlassMaterial(private val kind: Int = MANY) {
 
     /** Añade una superficie; devuelve false si ya no hay sitio. */
     fun add(r: RectF, radius: Float): Boolean {
-        if (count >= (when (kind) { MANY -> MAX; TWO -> 2; else -> 1 })) return false
+        if (count >= (when (kind) { MANY -> MAX; TWO -> 2; THREE -> 3; else -> 1 })) return false
         rects[count * 4] = r.left; rects[count * 4 + 1] = r.top
         rects[count * 4 + 2] = r.right; rects[count * 4 + 3] = r.bottom
         radii[count] = radius
@@ -126,7 +126,7 @@ class GlassMaterial(private val kind: Int = MANY) {
 
     private fun setUniforms(tiltX: Float, tiltY: Float) {
         // Cada clase solo mira sus superficies: la de una o la cuadrícula, iRect0; la de dos, las dos primeras.
-        val used = when (kind) { MANY -> MAX; TWO -> 2; else -> 1 }
+        val used = when (kind) { MANY -> MAX; TWO -> 2; THREE -> 3; else -> 1 }
         for (i in 0 until used) {
             val name = RECT_NAMES[i]
             if (i < count) {
@@ -182,7 +182,7 @@ class GlassMaterial(private val kind: Int = MANY) {
         /** Estilo del cristal en toda la app: luminoso o espacial (pref "glass_style"). */
         @Volatile var space = false
         val DP = android.content.res.Resources.getSystem().displayMetrics.density
-        const val MAX = 8; const val MANY = 0; const val ONE = 1; const val GRID = 2; const val TWO = 3
+        const val MAX = 8; const val MANY = 0; const val ONE = 1; const val GRID = 2; const val TWO = 3; const val THREE = 4
         private const val KEY_MAX = MAX * 5 + 26 + 16
         private val RECT_NAMES = Array(MAX) { "iRect$it" }
     }

@@ -236,6 +236,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             DialWidget::class.java.name -> DialView(ctx)
             DigitsWidget::class.java.name -> DigitsView(ctx)
             MapWidget::class.java.name -> MapView(ctx)
+            DayWidget::class.java.name -> DayView(ctx)
             else -> null
         }
 
@@ -245,6 +246,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             BatteryWidget::class.java.name -> listOf(Pair(2, 1), Pair(4, 2))
             WeatherWidget::class.java.name, MusicWidget::class.java.name, MapWidget::class.java.name -> listOf(Pair(4, 2))
             CalendarWidget::class.java.name, NotesWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
+            DayWidget::class.java.name -> listOf(Pair(4, 4))
             else -> emptyList()
         }
 
@@ -279,6 +281,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             (v as? NotesView)?.sample()
             (v as? TimeCard)?.fixed = java.time.ZonedDateTime.now().withHour(10).withMinute(9)
             (v as? MapView)?.sample()
+            (v as? DayView)?.sample()
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
             c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)

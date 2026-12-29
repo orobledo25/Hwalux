@@ -46,6 +46,17 @@ class LightClock(private val calmMs: Long = 8000L) {
     }
 }
 
+/**
+ * Apuntarse a los avisos del sistema es esperar su respuesta, y varios widgets lo hacen a la vez justo cuando el escritorio vuelve a verse:
+ * hasta 13 ms del hilo que dibuja, con la app aún volando hacia su icono. Aparte y en orden, para que darse de baja nunca se adelante.
+ */
+object Ears {
+    private val worker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    fun run(what: () -> Unit) = worker.execute { try { what() } catch (_: Throwable) { } }
+    fun on(ctx: Context, r: BroadcastReceiver, f: IntentFilter) { val app = ctx.applicationContext; run { app.registerReceiver(r, f, Context.RECEIVER_EXPORTED) } }
+    fun off(ctx: Context, r: BroadcastReceiver) { val app = ctx.applicationContext; run { app.unregisterReceiver(r) } }
+}
+
 /** El ahorro de energía del teléfono. Se mira al volver a la pantalla y, con ella delante, avisa si cambia. */
 object PowerSave {
     var on = false
@@ -63,7 +74,7 @@ object PowerSave {
     fun watch(ctx: Context, changed: () -> Unit) {
         unwatch(ctx); read(ctx)
         val r = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { val was = on; if (read(c) != was) changed() } }
-        try { ctx.applicationContext.registerReceiver(r, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_EXPORTED); receiver = r } catch (_: Throwable) { }
+        Ears.on(ctx, r, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)); receiver = r
     }
-    fun unwatch(ctx: Context) { receiver?.let { receiver = null; try { ctx.applicationContext.unregisterReceiver(it) } catch (_: Throwable) { } } }
+    fun unwatch(ctx: Context) { receiver?.let { receiver = null; Ears.off(ctx, it) } }
 }

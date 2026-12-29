@@ -1,5 +1,65 @@
 # Changelog
 
+## 2.0
+
+**English**
+
+New
+- "Your day", a glass card that changes with the moment: the weather and what comes next during the day, your alarm and the battery at night. The sun follows its real arc, your events are points of light on it, and you can drag the sun to look ahead.
+- Controls panel (experimental, off by default): swipe down from the right for Wi-Fi, Bluetooth, flashlight, music, brightness and more. The phone's own panel stays one tap away. With Shizuku, connections switch with one tap; without it, the phone asks or opens its own window.
+- Notification panel (still experimental): it hangs from your finger as you pull it, ongoing notifications stay at the top, timers run live, and you reply inside the card.
+- Glass volume bar next to the side buttons, in calls too. Off by default.
+- The capsule also shows timers, downloads and turn-by-turn directions. With two things at once, tap to switch.
+- Fingerprint unlock starts from the sensor: move the whole screen, or just a glass drop under your thumb.
+- Choose the lock screen wallpaper next to the clock, seeing how it looks.
+- Redesigned settings: a floating glass bar with five sections. The welcome tour is new too, and picks up where you left it.
+- New users start with the app drawer, their most used apps and a few widgets. If you already use Hwalux, nothing moves.
+- Three more palettes: Magma, Emerald and Bronze. Sunrise and Gold were almost the same as Ember and Solar, so they became them.
+- The glass wallpapers have a real light version, and text turns to dark ink over very light backgrounds.
+- Banking apps: Hwalux can pause without a computer and come back with the two volume buttons, or by itself with a permission given once.
+- New version notice. It asks GitHub once a day at most, downloads nothing and can be turned off.
+- Smoothness check in Settings → System. The report stays on your phone unless you share it.
+
+Smoother
+- Closing apps melt into their icon, and you can catch one while it is still opening.
+- Slow, Normal and Fast speeds are now clearly different. The "Tide" page change is more jelly-like.
+- Removing an app closes the gap it leaves on the home screen.
+- Less stutter when unlocking and closing the camera, and no more status bar flicker.
+
+Fixes
+- An app that switches its own icon keeps its place on the home screen.
+- The music capsule works with players that only listen to media keys, and makes room during calls and screen recording.
+- Notification groups you dismissed no longer come back.
+
+**Español**
+
+Novedades
+- «Tu día», una tarjeta de cristal que cambia con el momento: el tiempo y lo que sigue durante el día, tu alarma y la batería por la noche. El sol recorre su arco real, tus citas son puntos de luz sobre él y puedes arrastrarlo para ver lo que viene.
+- Panel de controles (experimental, viene apagado): desliza hacia abajo por la derecha para Wi-Fi, Bluetooth, linterna, música, brillo y más. El del teléfono sigue a un toque. Con Shizuku, las conexiones cambian de un toque; sin él, el teléfono pregunta o abre su propia ventana.
+- Panel de avisos (sigue siendo experimental): cuelga del dedo al jalarlo, los avisos fijos quedan arriba, los temporizadores corren en vivo y respondes dentro de la tarjeta.
+- Barra de volumen de cristal junto a los botones laterales, también en llamadas. Viene apagada.
+- La cápsula muestra también temporizadores, descargas y rutas. Con dos cosas a la vez, tócala para cambiar.
+- El desbloqueo con huella nace del lector: mueve toda la pantalla o solo una gota de cristal bajo tu pulgar.
+- Elige el fondo del bloqueo junto al reloj, viendo cómo queda.
+- Ajustes rediseñados: una barra flotante de cristal con cinco secciones. La bienvenida también es nueva y sigue donde la dejaste.
+- Quien empieza de cero encuentra el cajón de apps, sus apps más usadas y unos primeros widgets. Si ya usas Hwalux, no se mueve nada.
+- Tres paletas más: Magma, Esmeralda y Bronce. Amanecer y Dorado eran casi iguales a Brasa y Solar, así que pasan a ser ellas.
+- Los fondos de cristal tienen una versión clara de verdad, y los textos pasan a tinta oscura sobre fondos muy claros.
+- Apps de bancos: Hwalux puede pausarse sin computadora y volver con los dos botones de volumen, o volver solo con un permiso que se da una vez.
+- Aviso de versiones nuevas. Pregunta a GitHub una vez al día como mucho, no descarga nada y se puede apagar.
+- Medida de fluidez en Ajustes → Sistema. El informe se queda en tu teléfono si no lo compartes.
+
+Más fluido
+- Las apps se funden con su icono al cerrarse, y puedes atraparlas mientras aún se abren.
+- Las velocidades Suave, Normal y Rápida ahora se distinguen de verdad. El cambio de página «Marea» es más gelatinoso.
+- Al quitar una app, el escritorio cierra el hueco que deja.
+- Menos tirones al desbloquear y al cerrar la cámara, y la barra de estado ya no parpadea.
+
+Correcciones
+- Una app que cambia su propio icono conserva su sitio en el escritorio.
+- La cápsula de música funciona con reproductores que solo atienden a los botones multimedia, y deja sitio en las llamadas y al grabar la pantalla.
+- Los grupos de avisos que quitaste ya no vuelven a salir.
+
 ## 1.1.16 (beta)
 
 **English**

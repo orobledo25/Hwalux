@@ -113,7 +113,7 @@ object WidgetGuard {
  *   calendario) si quien aloja el widget es una app de sistema.
  */
 class App : Application() {
-    override fun onCreate() { super.onCreate(); WidgetGuard.load(this) }
+    override fun onCreate() { super.onCreate(); WidgetGuard.load(this); HomeSettings.firstRun(this) }
 
     override fun getApplicationInfo(): ApplicationInfo {
         val info = super.getApplicationInfo()

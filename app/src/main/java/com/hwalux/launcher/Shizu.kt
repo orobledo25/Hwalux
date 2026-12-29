@@ -17,8 +17,9 @@ import moe.shizuku.api.BinderContainer
 
 /**
  * Shizuku, opcional: una app aparte que presta los permisos de la depuración (los de adb) a las que la persona autorice en ella. Hwalux
- * funciona igual sin él. Aquí está lo justo de su protocolo (versión 13), sin su biblioteca. Solo se le pide una cosa: conceder a Hwalux
- * el permiso de [StatusIcons]. Ninguna orden sale de fuera de este archivo.
+ * funciona igual sin él. Aquí está lo justo de su protocolo (versión 13), sin su biblioteca. Se le piden cuatro cosas: conceder a Hwalux el
+ * permiso de [StatusIcons]; si la edición lo lleva y se enciende, el ayudante de [NativeOpen]; las órdenes de [flip], una por cada control que la
+ * persona toca en el panel; y, mientras está abierta la ventana de las redes, [WifiHand]. Ninguna otra sale de aquí.
  */
 object Shizu {
     const val APP = "moe.shizuku.privileged.api"
@@ -28,7 +29,7 @@ object Shizu {
     // Números de sus llamadas.
     private const val NEW_PROCESS = 8; private const val ASK = 15; private const val CHECK = 16; private const val ATTACH = 18
     private const val BOUND = 2; private const val ANSWERED = 3
-    private const val ERRORS = 3; private const val WAIT = 4; private const val DESTROY = 6
+    private const val INTO = 1; private const val FROM = 2; private const val ERRORS = 3; private const val WAIT = 4; private const val DESTROY = 6
     private const val API = 13
 
     @Volatile private var server: IBinder? = null
@@ -44,6 +45,9 @@ object Shizu {
     val running: Boolean get() = server?.isBinderAlive == true
     /** La persona ya dejó que Hwalux lo use. */
     fun allowed(): Boolean = try { call(CHECK) { }.use { it.readInt() != 0 } } catch (_: Throwable) { false }
+
+    /** Encendido y autorizado. Encendido para otras apps no basta: las órdenes fallan, y el control se quedaba sin hacer nada. */
+    val usable: Boolean get() = running && allowed()
 
     fun open(ctx: Context): Boolean = try {
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(APP)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
@@ -67,6 +71,45 @@ object Shizu {
         }.start()
     }
 
+    /** Enciende o apaga una conexión o un modo desde los controles del panel. Las órdenes son estas, escritas enteras aquí, y ninguna más. */
+    internal fun flip(k: Switches.Id, on: Boolean, done: (Boolean) -> Unit) {
+        val able = if (on) "enable" else "disable"
+        val cmd = when (k) {
+            Switches.Id.WIFI -> arrayOf("cmd", "wifi", "set-wifi-enabled", if (on) "enabled" else "disabled")
+            Switches.Id.BLUE -> arrayOf("cmd", "bluetooth_manager", able)
+            Switches.Id.DATA -> arrayOf("cmd", "phone", "data", able)
+            Switches.Id.PLANE -> arrayOf("cmd", "connectivity", "airplane-mode", able)
+            Switches.Id.NFC -> arrayOf("svc", "nfc", able)
+            Switches.Id.PLACE -> arrayOf("cmd", "location", "set-location-enabled", on.toString())
+            Switches.Id.DND -> arrayOf("cmd", "notification", "set_dnd", if (on) "priority" else "off")
+            Switches.Id.DARK -> arrayOf("cmd", "uimode", "night", if (on) "yes" else "no")
+            else -> { done(false); return }
+        }
+        Thread {
+            val code = try { run(cmd) } catch (e: Throwable) { android.util.Log.w("Hwalux", "Shizuku: $e"); -1 }
+            android.util.Log.i("Hwalux", "Shizuku: $k ${if (on) "encender" else "apagar"}, salida $code")
+            main.post { done(code == 0) }
+        }.start()
+    }
+
+    /** El ayudante de [NativeOpen]: se le escriben órdenes y contesta por líneas. Shizuku lo cierra solo si Hwalux se acaba. */
+    class Helper(private val process: IBinder, val orders: java.io.OutputStream, val said: java.io.InputStream) {
+        fun close() {
+            try { orders.close() } catch (_: Throwable) { }
+            try { call(DESTROY, process, PROCESS) { }.recycle() } catch (_: Throwable) { }
+        }
+    }
+    /** Lanza uno de los ayudantes de Hwalux desde el propio APK. Tarda: fuera del hilo principal. */
+    fun windowHelper(ctx: Context, which: String): Helper? {
+        val apk = ctx.applicationInfo.sourceDir.replace("'", "")
+        val cmd = arrayOf("sh", "-c", "CLASSPATH='$apk' exec app_process /system/bin com.hwalux.launcher.$which")
+        val p = call(NEW_PROCESS) { it.writeStringArray(cmd); it.writeStringArray(null); it.writeString(null) }.use { it.readStrongBinder() } ?: return null
+        fun pipe(code: Int) = call(code, p, PROCESS) { }.use { if (it.readInt() != 0) ParcelFileDescriptor.CREATOR.createFromParcel(it) else null }
+        val into = pipe(INTO); val from = pipe(FROM)
+        if (into == null || from == null) { try { call(DESTROY, p, PROCESS) { }.recycle() } catch (_: Throwable) { }; return null }
+        return Helper(p, ParcelFileDescriptor.AutoCloseOutputStream(into), ParcelFileDescriptor.AutoCloseInputStream(from))
+    }
+
     // ---------------- Protocolo ----------------
 
     /** Llega del servidor de Shizuku a través de [ShizukuDoor]. */
@@ -83,7 +126,7 @@ object Shizu {
         tell()
     }
 
-    private fun tell() { main.post { changed?.run() } }
+    private fun tell() { main.post { NativeOpen.renew(); changed?.run() } }
 
     private val client = object : Binder() {
         init { attachInterface(null, CLIENT) }
@@ -135,6 +178,12 @@ class ShizukuDoor : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
+        // El ayudante de Hwalux pregunta por él: solo a quien trae la palabra que se le acaba de dar, y nunca a otra app.
+        if (method == "quien") {
+            val uid = Binder.getCallingUid()
+            if (uid != 2000 && uid != 0) return null
+            return NativeOpen.identity(arg)?.let { Bundle().apply { putBinder("quien", it) } }
+        }
         if (method != "sendBinder" || extras == null) return null
         extras.classLoader = BinderContainer::class.java.classLoader
         val box = extras.getParcelable("moe.shizuku.privileged.api.intent.extra.BINDER", BinderContainer::class.java)

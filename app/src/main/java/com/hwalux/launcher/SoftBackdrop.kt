@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  * El fondo ya desenfocado, como textura pequeña que el cristal del escritorio muestrea directo.
  * Evita tres capas casi a pantalla completa por cuadro, que era lo que saturaba la GPU.
  */
-class SoftBackdrop {
+class SoftBackdrop(/** Para leer encima: lo muy claro se apaga en oscuro, y lo muy oscuro se aclara en claro. */ private val calm: Boolean = false) {
     // Tres miniaturas en turno: el hilo de render puede seguir leyendo la del cuadro anterior.
     private val ring = arrayOfNulls<Bitmap>(3)
     private var turn = 0
@@ -146,7 +146,20 @@ class SoftBackdrop {
         }
         if (dark) for (i in p.indices) p[i] = (0xFF shl 24) or
             ((p[i] shr 16 and 255) * 4 / 5 shl 16) or ((p[i] shr 8 and 255) * 4 / 5 shl 8) or ((p[i] and 255) * 4 / 5)
+        if (calm) for (i in p.indices) p[i] = calmed(p[i], dark)
         return Bitmap.createBitmap(p, tw, th, Bitmap.Config.ARGB_8888)
+    }
+    /** Un widget blanco tras el cristal oscuro dejaba el texto blanco sin contraste. El color se conserva; solo cambia cuánta luz lleva. */
+    private fun calmed(c: Int, dark: Boolean): Int {
+        val r = c shr 16 and 255; val g = c shr 8 and 255; val b = c and 255; val l = (r * 54 + g * 183 + b * 19) / 256
+        if (dark) {
+            if (l <= 90) return c
+            val k = (90f + (l - 90) * 0.2f) / l
+            return (0xFF shl 24) or ((r * k).toInt() shl 16) or ((g * k).toInt() shl 8) or (b * k).toInt()
+        }
+        if (l >= 120) return c
+        val up = ((120 - l) * 0.65f).toInt()
+        return (0xFF shl 24) or (min(r + up, 255) shl 16) or (min(g + up, 255) shl 8) or min(b + up, 255)
     }
 
     /** Media móvil de 2r+1 por filas ([horizontal]) o columnas. */

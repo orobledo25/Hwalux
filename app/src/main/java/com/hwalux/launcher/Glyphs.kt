@@ -10,7 +10,7 @@ const val G_INFO = 1; const val G_DOCK = 2; const val G_FOLDER = 3; const val G_
 const val G_IMAGE = 6; const val G_SETTINGS = 7; const val G_THEME = 8; const val G_EDIT = 9; const val G_RESIZE = 10
 const val G_REMOVE = 11; const val G_OUT = 12; const val G_HOME = 13; const val G_BACK = 14; const val G_PHONE = 15; const val G_CONFIG = 16
 const val G_FLOAT = 17; const val G_SPLIT = 18; const val G_CHECK = 19; const val G_PAGES = 20; const val G_MUSIC = 21; const val G_SUN = 22
-const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25; const val G_HEART = 26
+const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25; const val G_HEART = 26; const val G_LOCK = 27
 
 
 /** Iconos de línea compartidos por los menús del escritorio y los Ajustes. */
@@ -27,6 +27,11 @@ object Glyphs {
                 c.drawLine(cx + h * 0.75f, cy + h * 0.35f, cx + h * 0.75f, cy - h * 0.92f, gp)
                 c.drawLine(cx - h * 0.35f, cy - h * 0.72f, cx + h * 0.75f, cy - h * 0.92f, gp)
                 gp.style = Paint.Style.FILL; c.drawCircle(cx - h * 0.6f, cy + h * 0.6f, h * 0.3f, gp); c.drawCircle(cx + h * 0.5f, cy + h * 0.4f, h * 0.3f, gp); gp.style = Paint.Style.STROKE
+            }
+            G_LOCK -> {
+                r.set(cx - h * 0.78f, cy - h * 0.12f, cx + h * 0.78f, cy + h * 0.95f); c.drawRoundRect(r, h * 0.3f, h * 0.3f, gp)
+                r.set(cx - h * 0.46f, cy - h * 0.98f, cx + h * 0.46f, cy - h * 0.06f); c.drawArc(r, 180f, 180f, false, gp)
+                c.drawLine(cx - h * 0.46f, cy - h * 0.52f, cx - h * 0.46f, cy - h * 0.12f, gp); c.drawLine(cx + h * 0.46f, cy - h * 0.52f, cx + h * 0.46f, cy - h * 0.12f, gp)
             }
             G_SWIPE -> {
                 c.drawLine(cx, cy + h * 0.45f, cx, cy - h * 0.9f, gp)

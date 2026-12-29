@@ -29,6 +29,7 @@ object Pins {
     } catch (_: Throwable) { emptyList() }
 
     fun component(si: ShortcutInfo) = ComponentName(si.`package`, MARK + si.id)
+    fun isPin(cn: ComponentName) = cn.className.startsWith(MARK)
 
     fun icon(c: Context, si: ShortcutInfo): Drawable =
         (try { la(c).getShortcutIconDrawable(si, c.resources.displayMetrics.densityDpi) } catch (_: Throwable) { null })

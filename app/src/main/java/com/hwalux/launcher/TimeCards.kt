@@ -75,9 +75,9 @@ abstract class TimeCard(ctx: Context) : LiveView(ctx) {
         val app = context.applicationContext
         try {
             if (isVisible) {
-                app.registerReceiver(changes, IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_LOCALE_CHANGED); addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED) }, Context.RECEIVER_EXPORTED)
+                Ears.on(app, changes, IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_LOCALE_CHANGED); addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED) })
                 tick.run()
-            } else { app.unregisterReceiver(changes); removeCallbacks(tick) }
+            } else { Ears.off(app, changes); removeCallbacks(tick) }
         } catch (_: Throwable) { }
     }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); paper.dress(resources); renew() }

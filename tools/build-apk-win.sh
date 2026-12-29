@@ -7,6 +7,8 @@
 # La de tienda lleva su propio identificador, com.hwalux.home: con el mismo, una tienda actualizaría la completa a la recortada.
 # La firma está fuera del proyecto, en ~/Hwalux-firma (o donde diga HWALUX_FIRMA). Quien no la tenga firma con una propia, que se crea
 # sola la primera vez en .firma/: su APK no actualiza la publicada, hay que desinstalarla antes.
+# Con HWALUX_GALERIA=1 sale la de AppGallery, con "-appgallery": completa (paneles, bloqueo, cápsula y profundidad), también con el
+# identificador com.hwalux.home, pero sin Shizuku, sin el permiso que solo se da desde una computadora y sin el laboratorio.
 # HWALUX_PUBLICA=1 firma solo con la definitiva, sin el historial de la de pruebas: es la que se publica.
 # La carpeta debe contener bt/*/aapt2.exe (build-tools 36), pf/*/android.jar (platform 36) y kotlinc/.
 # La profundidad del bloqueo usa LiteRT (app/libs) y un modelo de MediaPipe (app/src/depth, con su depth-NOTICE.txt):
@@ -32,14 +34,15 @@ SRC="$ROOT/app/src/main"
 OUT="$(mktemp -d)"; OUT="$(cd "$OUT" && pwd -W)"
 trap 'rm -rf "$OUT"' EXIT
 TEST_ID="${2:-}"
-RENAME="${TEST_ID:-${HWALUX_TIENDA:+com.hwalux.home}}"
-APK="${3:-$ROOT/relases}/HwaluxLauncher-$VERSION_NAME${TEST_ID:+-test}${HWALUX_TIENDA:+-tienda}.apk"
+STORE="${HWALUX_TIENDA:-}${HWALUX_GALERIA:-}"
+RENAME="${TEST_ID:-${STORE:+com.hwalux.home}}"
+APK="${3:-$ROOT/relases}/HwaluxLauncher-$VERSION_NAME${TEST_ID:+-test}${HWALUX_TIENDA:+-tienda}${HWALUX_GALERIA:+-appgallery}.apk"
 mkdir -p "$ROOT/relases" "${3:-$ROOT/relases}" "$OUT/dex"
 LIBS="$ROOT/app/libs/litert-1.4.2.jar;$ROOT/app/libs/litert-api-1.4.2.jar"
 DEPTH="$ROOT/app/src/depth"
 DEPTH_ASSETS=(); [ -n "${HWALUX_TIENDA:-}" ] || DEPTH_ASSETS=(-A "$DEPTH/assets")
 # Iconos propios de quien compila (ver OwnIcons.kt): solo en su versión, nunca en la que se publica.
-if [ -d "$ROOT/privado/assets" ] && [ -z "${HWALUX_TIENDA:-}${HWALUX_PUBLICA:-}" ]; then DEPTH_ASSETS+=(-A "$ROOT/privado/assets"); echo "Con los iconos de privado/: este APK no se publica"; fi
+if [ -d "$ROOT/privado/assets" ] && [ -z "$STORE${HWALUX_PUBLICA:-}" ]; then DEPTH_ASSETS+=(-A "$ROOT/privado/assets"); echo "Con los iconos de privado/: este APK no se publica"; fi
 
 sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hwalux.launcher">|' \
   "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
@@ -55,6 +58,12 @@ if [ -n "${HWALUX_TIENDA:-}" ]; then
   rm "$OUT/res/xml/recents_gesture.xml"
   sed -i '/name="recents_gesture_/d' "$OUT"/res/values*/strings.xml
   ! grep -qi "accessib\|MainActivity\|RecentsGesture\|LockActivity\|LockEditor\|showWhenLocked\|shizuku" "$OUT/AndroidManifest.xml" || { echo "La edición de tienda aún declara algo que no debe" >&2; exit 1; }
+fi
+if [ -n "${HWALUX_GALERIA:-}" ]; then
+  sed -i -e '/<!-- Laboratorio: ya sin icono propio/d' -e '/<!-- Ocultar iconos del sistema/d' -e '/WRITE_SECURE_SETTINGS/d' -e '/<!-- Medir desde el ordenador/d' -e '/<profileable/d' "$OUT/AndroidManifest.xml"
+  perl -0pi -e 's/\s*<activity\s+android:name="\.MainActivity".*?\/>//s; s/\s*<!-- Shizuku.*?-->//sg; s/\s*<provider\s+android:name="\.ShizukuDoor".*?\/>//s; s/\s*<[^<>]*"moe\.shizuku[^<>]*\/>//sg' "$OUT/AndroidManifest.xml"
+  ! grep -qi "MainActivity\|shizuku\|SECURE_SETTINGS\|profileable\|ACROSS_USERS" "$OUT/AndroidManifest.xml" || { echo "La edición de AppGallery aún declara algo que no debe" >&2; exit 1; }
+  grep -q "RecentsGesture" "$OUT/AndroidManifest.xml" && grep -q "LockActivity" "$OUT/AndroidManifest.xml" || { echo "A la edición de AppGallery le falta el servicio o el bloqueo" >&2; exit 1; }
 fi
 "$BT/aapt2.exe" compile --dir "$OUT/res" -o "$OUT/res.zip"
 "$BT/aapt2.exe" link -I "$PLATFORM" -A "$SRC/assets" ${DEPTH_ASSETS[@]+"${DEPTH_ASSETS[@]}"} --manifest "$OUT/AndroidManifest.xml" \
@@ -84,7 +93,7 @@ if [ -z "${HWALUX_TIENDA:-}" ]; then
 fi
 "$BT/zipalign.exe" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 NEWKEY=(--ks "$KEYS/hwalux-release.p12" --ks-pass "file:$KEYS/clave.txt")
-if [ -n "${HWALUX_TIENDA:-}${HWALUX_PUBLICA:-}" ] || [ ! -f "$OLDKEY" ]; then
+if [ -n "$STORE${HWALUX_PUBLICA:-}" ] || [ ! -f "$OLDKEY" ]; then
   java -jar "$BT/lib/apksigner.jar" sign "${NEWKEY[@]}" --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
 else
   # Con el historial de firmas se actualiza también lo instalado con la firma de pruebas.

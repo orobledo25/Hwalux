@@ -75,6 +75,7 @@ class LockActivity : Activity() {
         setContentView(sheet)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { }
         showing = this
+        hideBar()
         takeDark(intent)
     }
 
@@ -105,7 +106,8 @@ class LockActivity : Activity() {
     /** Sin la barra de gestos: subir desde el borde pide desbloquear en vez de ir a Inicio. */
     private fun hideBar() = window.insetsController?.let {
         it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        it.hide(WindowInsets.Type.navigationBars())
+        // Con los iconos de Hwalux, la barra de estado del teléfono se guarda mientras se está aquí.
+        it.hide(if (view.marks && !parting) WindowInsets.Type.systemBars() else WindowInsets.Type.navigationBars())
     }
 
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has) hideBar(); edge(has); if (has) arm() else disarm() }
@@ -274,9 +276,12 @@ class LockActivity : Activity() {
 
     /** El aviso que se tocó: se abre al terminar de desbloquear. */
     private var after: LockAlert? = null
-    private fun still() { after = null; view.settle(); asking = false; if (covered) hidden() }
+    /** Se pidió desbloquear deslizando o tocando un aviso, y no con el dedo en el lector. */
+    private var slid = false
+    private fun still() { slid = false; after = null; view.settle(); asking = false; if (covered) hidden() }
 
     private fun ask() {
+        slid = true
         if (!keyguard.isKeyguardLocked) { leave(); return }
         asking = true
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
@@ -289,12 +294,17 @@ class LockActivity : Activity() {
     private fun leave() {
         if (isFinishing || parting || due) return
         edge(false)
+        byTouch = !slid; slid = false
         val n = after; after = null
         if (!keyguard.isKeyguardLocked) {
             LockSound.unlocked()
+            // Bloqueado con doble toque y desbloqueado antes de apagarse del todo: el negro seguía puesto y tapaba el escritorio naciendo.
+            val black = dark
+            if (black) { dark = false; night.removeCallbacks(darkLock); night.removeCallbacks(darkStuck) }
             opening = n?.takeIf { it.open != null }
-            quick = seenAt == 0L || SystemClock.uptimeMillis() - seenAt < 350L
+            quick = black || seenAt == 0L || SystemClock.uptimeMillis() - seenAt < 350L
             if (quick) view.hush()
+            if (black) night.alpha = 0f
             // Con un aviso, lo siguiente es su app: una lámina de su color lo tapa todo hasta que está delante.
             val open = opening
             if (open != null && RecentsGesture.openCovered(open.pkg, open.icon) { end() }) { parting = true; disarm(); return }
@@ -320,6 +330,8 @@ class LockActivity : Activity() {
     private fun part(): Boolean {
         if (!setTranslucent(true)) return false
         parting = true; due = false; view.removeCallbacks(giveUp); disarm()
+        // La barra de verdad vuelve a la vez que los iconos de aquí se van.
+        if (view.marks) window.insetsController?.show(WindowInsets.Type.statusBars())
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         // El escritorio avisa en cuanto está dibujado; una app no puede, así que se le da un margen. Con la huella directa tarda más:
         // vuelve mientras se enciende la pantalla (la Galería, 0,3 s), y si el reloj se fuera antes se vería el fondo del teléfono.
@@ -386,6 +398,9 @@ class LockActivity : Activity() {
     }
 
     companion object {
+        /** Iconos de estado propios en esta pantalla, encendidos de serie. */
+        const val MARKS = "lock_marks"
+        fun marksWanted(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean(MARKS, true)
         private var showing: LockActivity? = null
         val present get() = showing?.isFinishing == false
         /** Marca del escritorio traído al desbloquear. */
@@ -395,6 +410,9 @@ class LockActivity : Activity() {
             private set
         /** Espera debajo de una llamada. */
         val below get() = showing?.callAway == true
+        /** Lo último fue un desbloqueo con la huella: nadie deslizó. */
+        var byTouch = false
+            private set
         /** Se desbloqueó sin llegar a mirar el reloj. */
         var quick = false
             private set
@@ -564,10 +582,10 @@ class LockActivity : Activity() {
 }
 
 /** La luz de Hwalux con la hora grande. [editing]: es la muestra del editor, que no se desliza ni enseña la ayuda. */
-internal class LockView(ctx: Context, private val fast: FastRoll, private val editing: Boolean, private val onUp: () -> Unit, private val onHold: (() -> Unit)?, private val onNotice: (LockAlert) -> Unit = {}) : android.widget.FrameLayout(ctx) {
+internal class LockView(ctx: Context, private val fast: FastRoll, private val editing: Boolean, private val onUp: () -> Unit, private val onHold: (() -> Unit)?, /** En el editor: el fondo que se está probando. */ private val wall: Wallpaper.LockWall? = null, private val onNotice: (LockAlert) -> Unit = {}) : android.widget.FrameLayout(ctx) {
     private val d = resources.displayMetrics.density
-    private val dark = Prefs.isDark(ctx) || Wallpaper.lockDeep(ctx)
-    private val palette = Palettes.index(ctx)
+    private val dark = Prefs.isDark(ctx)
+    private val palette = wall?.palette ?: Palettes.index(ctx)
     private val light = RuntimeShader(Shaders.LIGHT)
     private val lightPaint = Paint().apply { shader = light }
     private val backdrop = SoftBackdrop()
@@ -606,19 +624,26 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     private val again = Runnable { loadScene() }
     private fun loadScene() {
         if (hosted) return
-        val m = Wallpaper.lockMode(context)
-        if (m == Wallpaper.MODE_LIGHT) { scene = null; front = null; return }
+        val m = wall?.shows(context) ?: Wallpaper.lockMode(context)
+        if (m == Wallpaper.MODE_LIGHT) { scene = null; front = null; backed = true; return }
         val app0 = context.applicationContext
-        if (m == Wallpaper.MODE_PHOTO) { val t = trial; val n = ++asks; Thread { val f = Depth.front(app0, t); post { if (n == asks) { front = f; invalidate() } } }.start() } else front = null
+        // El recorte es el de la foto puesta: con otra a prueba, no vale.
+        if (m == Wallpaper.MODE_PHOTO && (wall == null || wall.mode == Wallpaper.lockWall(context).mode)) { val t = trial; val n = ++asks; Thread { val f = Depth.front(app0, t); post { if (n == asks) { front = f; invalidate() } } }.start() } else front = null
         val photo = m == Wallpaper.MODE_PHOTO
         fun put(b: android.graphics.Bitmap?) {
             if (b !== scene) veil = if (!photo || b == null) 0f else max(if (dark) 0.2f else 0f, (Wallpaper.lightness(b) - 0.42f) * 0.7f)
-            framed = photo; scene = b; invalidate()
+            pale = if (photo || b == null) 0f else Wallpaper.lightness(b)
+            framed = photo; scene = b; backed = true; invalidate()
         }
+        if (wall != null) { Thread { val b = Wallpaper.trial(app0, wall); post { put(b) } }.start(); return }
         Wallpaper.lockReady(context)?.let { put(it); return }
         val app = context.applicationContext
         Thread { val b = Wallpaper.lockPicture(app); post { put(b) } }.start()
     }
+    /** Ya tiene su fondo. */
+    private var backed = false
+    /** Se llama una vez, cuando ya se ven su fondo y su hora: el editor funde ahí el anterior. */
+    var onShown: (() -> Unit)? = null
     private val tilt = TiltSensor(ctx)
     private val glass = ClockGlass(d) { invalidate() }
     /** Linterna y cámara, abajo a los lados. */
@@ -654,6 +679,24 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     /** El icono del clima, sin color: acompaña a la fecha en vez de destacar. */
     private val plain = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0.62f, 0f))) }
     private val bright = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0f, 255f, 0f, 0f, 0f, 0.92f, 0f))) }
+    private val plainInk = tinted(0.70f)
+    private val brightInk = tinted(0.92f)
+    private fun tinted(a: Float) = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(0f, 0f, 0f, 0f, 27f, 0f, 0f, 0f, 0f, 31f, 0f, 0f, 0f, 0f, 46f, 0f, 0f, 0f, a, 0f))) }
+    /** Lo claro que es el fondo de cristal; 0 con una foto, que ya lleva su velo. */
+    private var pale = 0f
+    /** Lo que se escribe sobre el fondo, en tinta oscura: en blanco se perdía sobre los fondos claros. Con el álbum abierto, blanco. */
+    var inked = false
+        private set
+    private fun ink() {
+        val on = !dark && guest == null && !music.spreading && (if (scene == null) Palettes.lightness(palette) > 0.76f else pale > 0.68f)
+        if (on == inked) return
+        inked = on
+        for (p in arrayOf(line, head, hint)) {
+            p.color = if (on) 0xFF1B1F2E.toInt() else Color.WHITE
+            if (on) p.setShadowLayer(3f * d, 0f, 0f, 0x73FFFFFF) else p.setShadowLayer(4f * d, 0f, 0.5f * d, 0x2E000000)
+        }
+        keys.inked = on; cards.inked = on
+    }
     private val clockFormat = SimpleDateFormat(Lang.hours(ctx) + " mm", Locale.getDefault())
     private val dateFormat = Lang.longDate()
     private val dayFormat = Lang.day()
@@ -775,14 +818,28 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
 
     private val calm = object : Runnable {
         // Con la animación de carga a la vista, los 120 Hz siguen aunque lo que los pidió (un aviso, el reloj al salir) ya haya acabado.
-        override fun run() { if (charge.live) { fast.roll(true); postDelayed(this, 800L) } else fast.roll(false) }
+        override fun run() { if (charge.live) { fast.roll(true); postDelayed(this, 800L) } else if (!pinned) fast.roll(false) }
     }
+    /** En la presentación, los 120 Hz los lleva ella: al calmarse, el bloqueo los quitaba a mitad de la escena y la píldora iba a tirones. */
+    var pinned = false
     /** Pantalla a 120 Hz mientras algo se mueve: [ms] a partir de ahora. */
     private fun quick(ms: Long) { lightClock.stir(); removeCallbacks(calm); fast.roll(true); postDelayed(calm, ms) }
 
     /** La carátula que gira y las barras que bailan en la píldora: vista hija, para no repintar todo el reloj con ellas. */
     private val beat = DockBeat(ctx, d)
     private val charge = LockCharge(ctx, d)
+    /** Cobertura, Wi‑Fi y batería con el dibujo de Hwalux, en el sitio de los del teléfono. */
+    var marks = !editing && LockActivity.marksWanted(ctx)
+        private set
+    private val icons by lazy { SysIcons() }
+    private val phone by lazy { PhoneState(ctx) { if (awake) invalidate() } }
+    private fun drawMarks(c: Canvas, w: Int) {
+        if (!marks) return
+        val gone = (lift / (height * 0.2f)).coerceIn(0f, 1f); val a = born.coerceIn(0f, 1f) * (1f - gone) * (if (fly >= 0f) 1f - smooth(fly / 0.5f) else 1f)
+        if (a <= 0f) return
+        val bar = rootWindowInsets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars())?.top?.takeIf { it > 0 }?.toFloat() ?: (44f * d)
+        phone.draw(c, icons, w - 24f * d, bar / 2f + 1f * d, 20f * d, line.color or (255 shl 24), 0.92f * a)
+    }
     init {
         tilt.onWake = { if (awake) { lightClock.stir(); invalidate() } }
         setWillNotDraw(false)
@@ -810,8 +867,10 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     private fun plugWatch(on: Boolean) {
         if (editing || on == plugging) return
         plugging = on
-        if (on) try { plug(context.registerReceiver(plugs, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_EXPORTED)) } catch (_: Throwable) { plugging = false }
-        else { try { context.unregisterReceiver(plugs) } catch (_: Throwable) { }; charge.stop() }
+        val app = context.applicationContext
+        // Fuera del hilo que dibuja: apuntarse y borrarse esperaban al sistema hasta 26 ms, al encender la pantalla y al llegar al escritorio.
+        if (on) Ears.run { val i = app.registerReceiver(plugs, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_EXPORTED); post { if (plugging) plug(i) } }
+        else { Ears.off(app, plugs); charge.stop() }
     }
 
     fun wake() {
@@ -827,11 +886,12 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         music.reset(song(), LockMusic.wide && !editing); crowd = crowded
         cards.reset(); listing = false; unroll.cancel(); full = 0f; scroll = 0f; fling.forceFinished(true)
         plugWatch(true)
+        marks = !editing && LockActivity.marksWanted(context); if (marks) phone.start()
         invalidate()
     }
     /** Vuelve de la cámara: ya estaba a la vista, sin volver a nacer ni enseñar la ayuda. */
     fun instant() { birth?.cancel(); born = 1f; waiting = false; awakeAt = SystemClock.uptimeMillis() - 6000L; invalidate() }
-    fun rest() { plugWatch(false); removeCallbacks(again); beat.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
+    fun rest() { if (marks) phone.stop(); plugWatch(false); removeCallbacks(again); beat.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
     /** Sigue subiendo hasta desvanecerse. Desde el borde, el sistema corta el gesto a medias: sin esto se quedaba a la vista, parado, al salir el PIN. */
     private fun rise(v: Float) { quick(900L); back.start(lift, height * 0.36f, max(0f, -v), 0.34f, 1f, 0.5f) }
     /** No se desbloqueó: todo vuelve a su sitio. */
@@ -931,6 +991,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
             backdrop.photo(made, sceneRect, 16f * d, veil > 0.1f)
         } else backdrop.light(w, h, t, tilt.x, tilt.y, 0f, palette, dark, still)
         if (made == null && !hidden) c.drawPaint(lightPaint)
+        ink()
         music.backdrop(c)
         val soft = music.behind(calmLight)
 
@@ -1059,8 +1120,10 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         c.restore()
         if (layered) c.restore()
         if (flying) c.restore()
+        drawMarks(c, w)
         if (handing) bornIf(drawHanded(c) { clockNow() }, goal)
 
+        if (backed && glass.shown != null) onShown?.let { onShown = null; post(it) }
         if (!awake) return
         // Como el escritorio: despacio en reposo y fluido al inclinar el teléfono.
         removeCallbacks(tick); removeCallbacks(half)
@@ -1141,7 +1204,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         var x = -all / 2f
         c.drawText(day, x, 0f, head); x += first + gap
         if (sky != null) {
-            c.saveLayer(x - icon, -2f * icon, x + 2f * icon, icon, bright)
+            c.saveLayer(x - icon, -2f * icon, x + 2f * icon, icon, if (inked) brightInk else bright)
             WeatherIcon.stamp(c, sky.symbol, x + icon / 2f, -head.textSize * 0.36f, icon)
             c.restore(); x += icon + gap
             c.drawText(text, x, 0f, head)
@@ -1151,13 +1214,13 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
 
     /** Fecha y temperatura, pequeñas y a media luz. */
     private fun below(c: Canvas, w: Int, y: Float) {
-        line.alpha = 165
+        line.alpha = if (inked) 190 else 165
         val wDate = line.measureText(date)
         if (sky == null) { c.drawText(date, (w - wDate) / 2f, y, line); return }
         val temp = Weather.degrees(sky.tempC); val icon = 17f * d; val gap = 14f * d; val near = 5f * d
         var x = (w - wDate - gap - icon - near - line.measureText(temp)) / 2f
         c.drawText(date, x, y, line); x += wDate + gap
-        c.saveLayer(x - icon, y - 2f * icon, x + 2f * icon, y + icon, plain)
+        c.saveLayer(x - icon, y - 2f * icon, x + 2f * icon, y + icon, if (inked) plainInk else plain)
         WeatherIcon.stamp(c, sky.symbol, x + icon / 2f, y - line.textSize * 0.36f, icon)
         c.restore(); x += icon + near
         c.drawText(temp, x, y, line)
@@ -1181,12 +1244,12 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         }
     }
 
-    /** En la presentación: 1, llegan los avisos y la música; 2, se abre el álbum; 3, todo recogido. */
+    /** En la presentación: 1, llegan los avisos y la píldora; 2, sube a tarjeta; 3, se abre el álbum; 4, todo recogido. */
     private var act = 0
     fun tour(step: Int) {
         if (step == act) return
         act = step
-        when (step) { 1 -> examples(true, few = true); 2 -> { quick(1500L); music.spread(true) }; else -> { music.reset(null, false); showing = false } }
+        when (step) { 1 -> examples(true, few = true); 2 -> { quick(1500L); music.raise(true) }; 3 -> { quick(1500L); music.spread(true) }; else -> { music.reset(null, false); showing = false } }
     }
 
     /** En la muestra a pantalla completa, la tarjeta de ejemplo también se abre y se pausa. */
@@ -1275,7 +1338,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
                 }
                 if (listing && moving && !asked && downY < height * 0.94f) { if (downY < listTop && downY - e.y > 30f * d) list(false); return true }
                 if (listing && !moving && up) {
-                    if (cards.wipes(e.x, e.y)) { performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); cards.wipeAll(if (editing) examples else LockNotices.list); return true }
+                    if (cards.wipes(e.x, e.y)) { quick(2600L); performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM); cards.wipeAll(if (editing) examples else LockNotices.list); return true }
                     if (cards.unfold(e.x, e.y)) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); quick(900L); post { if (scroll > scrollMax) { fling.startScroll(0, scroll.toInt(), 0, (scrollMax - scroll).toInt(), 320); invalidate() } }; return true }
                     if (downY < listTop - 8f * d) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); list(false); return true }
                 }

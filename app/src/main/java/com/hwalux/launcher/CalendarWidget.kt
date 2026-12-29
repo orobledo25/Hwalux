@@ -130,14 +130,14 @@ class CalendarView(ctx: Context) : LiveView(ctx) {
         val app = context.applicationContext
         try {
             if (isVisible) {
-                app.registerReceiver(changes, IntentFilter(Intent.ACTION_DATE_CHANGED).apply { addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_LOCALE_CHANGED) }, Context.RECEIVER_EXPORTED)
+                Ears.on(app, changes, IntentFilter(Intent.ACTION_DATE_CHANGED).apply { addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_LOCALE_CHANGED) })
                 month = YearMonth.from(LocalDate.now()); watch(); read()
-            } else { app.unregisterReceiver(changes); removeCallbacks(turn); removeCallbacks(moreEvents); if (watched) { watched = false; app.contentResolver.unregisterContentObserver(edited) } }
+            } else { Ears.off(app, changes); removeCallbacks(turn); removeCallbacks(moreEvents); if (watched) { watched = false; Ears.run { app.contentResolver.unregisterContentObserver(edited) } } }
         } catch (_: Throwable) { }
     }
     private fun watch() {
         if (watched || !Agenda.allowed(context)) return
-        try { context.applicationContext.contentResolver.registerContentObserver(Agenda.uri, true, edited); watched = true } catch (_: Throwable) { }
+        watched = true; val app = context.applicationContext; Ears.run { app.contentResolver.registerContentObserver(Agenda.uri, true, edited) }
     }
     /** Al volver de dar el permiso. */
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has && listening && data?.allowed == false && Agenda.allowed(context)) { watch(); fetch() } }

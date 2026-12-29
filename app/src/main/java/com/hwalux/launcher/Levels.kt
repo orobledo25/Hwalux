@@ -44,29 +44,41 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val back = Spring { v -> over = v; redraw() }
         fun set(v: Float, glide: Boolean) {
             value = v
-            if (glide && abs(v - shown) > 0.002f) slide.start(shown, v, 0f, 0.28f, 1f, 0.001f) else { slide.cancel(); shown = v; redraw() }
+            if (glide && abs(v - shown) > 0.002f) slide.start(shown, v, slide.speed, 0.22f, 1f, 0.001f) else { slide.cancel(); shown = v; redraw() }
         }
         fun stop() { slide.cancel(); puff.cancel(); back.cancel(); dust.clear() }
     }
     private val light = Bar()
     private val sound = Bar()
     private val audio = ctx.getSystemService(AudioManager::class.java)
-    private val steps = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    /** Qué volumen mueve la barra: el de la música o, durante una llamada, el de la llamada. */
+    private var lane = AudioManager.STREAM_MUSIC
+    private var steps = audio.getStreamMaxVolume(lane).coerceAtLeast(1); private var least = 0
+    private var call = false
+    fun lane(stream: Int, calling: Boolean) {
+        call = calling; if (stream == lane) return
+        lane = stream; steps = audio.getStreamMaxVolume(stream).coerceAtLeast(1); least = audio.getStreamMinVolume(stream)
+    }
     private val main = Handler(Looper.getMainLooper())
 
     /** El mismo cristal que las carpetas y el dock, con los ajustes de la persona: liso, con el borde que coge la luz. */
     private val mine = HomeSettings.load(ctx)
-    private val glass = GlassMaterial(GlassMaterial.ONE).also { it.dark = dark; it.tint = mine.tintPct / 100f * 0.6f; it.refractPx = (mine.refractDp + 6f) * d; it.bezelPx = 16f * d; it.chroma = 0.05f; it.shadow = 0.7f; it.glowRadius = 46f * d }
+    private val glass = crystalOf(GlassMaterial.ONE)
+    /** El de nacer: la barra y el borde de la pantalla, fundidos como dos gotas. Solo mientras sale o se va. */
+    private val drop by lazy { crystalOf(GlassMaterial.TWO) }
+    private fun crystalOf(kind: Int) = GlassMaterial(kind).also { it.dark = dark; it.tint = mine.tintPct / 100f * 0.8f; it.refractPx = (mine.refractDp + 6f) * d; it.bezelPx = 16f * d; it.chroma = 0.05f; it.shadow = 0.7f; it.glowRadius = 46f * d }
     private val pane = Paint(Paint.ANTI_ALIAS_FLAG)
     /** Lo de detrás casi nítido, y cuánto se ha destapado la pantalla. */
     private var sharp: Shader? = null
     private var bared = 0f
     private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float, k: Float, at: Float) {
         // La luz bajo el dedo, como al tocar el escritorio.
-        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = 0.75f * k.coerceIn(0f, 1f)
+        val glass = if (born < 1f) drop else glass
+        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = (0.75f * k.coerceIn(0f, 1f)).coerceAtLeast(if (born < 1f) 0.6f * (1f - born) else 0f)
         glass.clear(); glass.add(r, round)
+        if (born < 1f) { glass.mergePx = MELT * d; glass.add(wall, 10f * d) }
         pane.shader = glass.paintShader(back, 0f, 0f); pane.alpha = (255 * alpha).toInt(); val m = CardGlass.ROOM * d
-        c.drawRect(r.left - m, r.top - m, r.right + m, r.bottom + m, pane)
+        c.drawRect(r.left - m, r.top - m, maxOf(r.right + m, if (born < 1f) wall.left + m else 0f), r.bottom + m, pane)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 1.8f * d }
@@ -80,10 +92,14 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     /** El brillo automático. EMUI no atiende el valor que se escribe mientras está activo. */
     private var auto = false
     private fun autoOn() = live && Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-    fun start() {
+    /** [from]: el volumen, si ya se sabe. Leerlo mientras se está cambiando deja esperando a quien pregunta. */
+    fun start(from: Float? = null) {
         auto = autoOn()
-        light.set(if (live) bright() else 0.62f, false); sound.set(if (live) loud() else 0.4f, false)
-        if (!live || on) return
+        light.set(if (live) bright() else 0.62f, false); sound.set(from ?: if (live) loud() else 0.4f, false)
+        if (!live) return
+        out = AudioOut.kind; was = out; turn = 1f; swap.cancel()
+        AudioOut.watch(ctx, onOut)
+        if (on) return
         on = true
         ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, watch)
         ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, watch)
@@ -92,18 +108,27 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     /** Van a salir: lo que cambió mientras estaban guardadas no cuenta como subida. */
     fun fresh() { light.dust.clear(); sound.dust.clear() }
     fun stop() {
-        light.stop(); sound.stop(); held = null
+        light.stop(); sound.stop(); swap.cancel(); held = null
+        AudioOut.leave(onOut)
         if (!on) return
         on = false
         ctx.contentResolver.unregisterContentObserver(watch)
         try { ctx.unregisterReceiver(keys) } catch (_: Throwable) { }
+    }
+    /** Por dónde suena, y el cambio de un dibujo al otro. */
+    private var out = AudioOut.Kind.PHONE; private var was = out; private var turn = 1f
+    private val swap = Spring { v -> turn = v; redraw() }
+    private val onOut: () -> Unit = {
+        was = out; out = AudioOut.kind; swap.start(0f, 1f, 0f, 0.30f, 0.86f, 0.004f)
+        // Cada aparato guarda su propio volumen, y al cambiar de uno a otro Android no avisa.
+        read(sound)
     }
     private fun read(b: Bar) {
         // Lo que acaba de poner el dedo vuelve como aviso, con algo de retraso y redondeado: movería la barra sola.
         if (b === held || SystemClock.uptimeMillis() - b.touched < 700L) return
         b.set(if (b === light) bright() else loud(), true)
     }
-    private fun loud() = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / steps.toFloat()
+    private fun loud() = audio.getStreamVolume(lane) / steps.toFloat()
     private fun bright(): Float = eye((Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) - LEAST) / (255f - LEAST))
 
     /** El brillo que se ve no crece como el número: la misma curva que usa Android en su deslizador, y su vuelta. */
@@ -121,9 +146,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
             if (auto) { auto = false; work.execute { pause(ctx) } }
             if (want.getAndSet(v) < 0) work.execute { val x = want.getAndSet(-1); if (x >= 0) try { Settings.System.putInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, x) } catch (_: Throwable) { } }
         } else {
-            val v = (b.value * steps).roundToInt(); if (v == lastSound) return
-            lastSound = v
-            work.execute { try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0) } catch (_: Throwable) { } }
+            val v = (b.value * steps).roundToInt().coerceAtLeast(least); if (v == lastSound) return
+            lastSound = v; val way = lane
+            work.execute { try { audio.setStreamVolume(way, v, 0) } catch (_: Throwable) { } }
         }
     }
 
@@ -158,6 +183,22 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val edge = b.value == 0f || b.value == 1f
         return (edge && !end).also { end = edge }
     }
+    /**
+     * Con los botones del lado. El valor llega con la propia pulsación: esperar a que Android avise del cambio tardaba, y al volver a
+     * empezar desde parada en cada paso la barra iba siempre por detrás. [edge]: ya estaba al tope (1) o a cero (-1).
+     */
+    fun nudge(v: Float, edge: Int) {
+        val b = sound; chosen = b; b.touched = SystemClock.uptimeMillis(); if (b === held) return
+        b.value = v
+        if (abs(v - b.shown) > 0.002f) b.slide.start(b.shown, v, b.slide.speed, 0.13f, 1f, 0.001f)
+        if (edge != 0) b.back.start(b.over, 0f, edge * 260f * d, 0.30f, 0.5f, 0.2f)
+        b.puff.start(b.swell, 0f, 5.5f, 0.34f, 0.62f, 0.004f)
+    }
+    /** En la presentación nadie las toca: se les dice lo que marcan y cuál se está moviendo. */
+    fun play(bright: Float, loud: Float, first: Boolean) {
+        light.value = bright; light.shown = bright; sound.value = loud; sound.shown = loud; chosen = if (first) light else sound
+        for (b in arrayOf(light, sound)) b.swell += ((if (b === chosen) 0.8f else 0f) - b.swell) * 0.14f
+    }
     /** Devuelve si se cambió el brillo automático. */
     fun release(done: Boolean): Boolean {
         if (blocked) { blocked = false; if (done) ask() }
@@ -166,7 +207,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val chose = b === light && live && done && !moved && at < b.box.top + 48f * d
         if (chose) { val to = !auto; auto = to; work.execute { choose(ctx, to) } }
         // El volumen va por pasos: al soltar, la barra se posa en el suyo.
-        if (b === sound) b.set((b.value * steps).roundToInt() / steps.toFloat(), true)
+        if (b === sound) b.set((b.value * steps).roundToInt().coerceAtLeast(least) / steps.toFloat(), true)
         b.puff.start(b.swell, 0f, 0f, 0.34f, 0.62f, 0.004f)
         if (b.over != 0f) b.back.start(b.over, 0f, 0f, 0.34f, 0.5f, 0.2f)
         return chose
@@ -176,19 +217,66 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
 
     /** La última que se tocó: al moverla se queda sola. */
     private var chosen = light
+    /**
+     * Solo el volumen, de pie en [x], para los botones del lado. [clear]: cuánto se ve ya de [near]; mientras no llega, el cristal es una
+     * lámina que deja ver lo de detrás tal cual.
+     */
+    fun alone(c: Canvas, x: Float, wide: Float, bottom: Float, alpha: Float, near: Shader?, clear: Float) {
+        chosen = sound; light.box.setEmpty(); bared = clear.coerceIn(0f, 1f); sharp = if (bared > 0f) near else null; born = 1f
+        seat(sound, x, wide, bottom); if (alpha > 0f) bar(c, sound, null, alpha)
+    }
+    /**
+     * Sale del borde derecho ([edge]) a la altura del botón ([key]): el borde se hincha, la gota crece hacia su sitio y se suelta. [p] de 0 a 1;
+     * al irse, el mismo camino al revés.
+     */
+    fun birth(c: Canvas, p: Float, edge: Float, key: Float, x: Float, wide: Float, bottom: Float, near: Shader?, clear: Float) {
+        if (p >= 0.995f) { alone(c, x, wide * p.coerceAtMost(1.04f), bottom, 1f, near, clear); return }
+        chosen = sound; light.box.setEmpty(); bared = clear.coerceIn(0f, 1f); sharp = if (bared > 0f) near else null
+        val q = p.coerceIn(0f, 1f); born = q
+        // Primero asoma, luego se alarga: a la vez parecía una puerta que se abre.
+        val out = 1f - (1f - q) * (1f - q); val tall = q * q * (3f - 2f * q)
+        val w = wide * (0.34f + 0.66f * out); val h = HIGH * d * (0.30f + 0.70f * tall)
+        val cx = edge + w * 0.62f + (x - edge - w * 0.62f) * out; val cy = key + (bottom - HIGH * d / 2f - key) * tall
+        sound.box.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        // La base empieza ancha, como un borde que se hincha, se estrecha hasta un hilo y al final se queda atrás y se corta.
+        val thin = ((q - 0.12f) / 0.56f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }; val back = ((q - 0.66f) / 0.30f).coerceIn(0f, 1f)
+        val room = h * (0.78f - 0.66f * thin)
+        wall.set(edge + (2f - 3f * thin) * d + back * back * (MELT + 8f) * d, cy - room, edge + 60f * d, cy + room)
+        bar(c, sound, null, (q * 9f).coerceAtMost(1f)); sound.box.setEmpty()
+    }
+    private var born = 1f
+    private val wall = RectF()
+    private val body = Path(); private val neck = Path()
     /** [solo], de 0 a 1: la elegida va al centro y se ensancha; la otra se aparta y desaparece. */
-    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float, near: Shader?) {
-        val s = solo.coerceIn(0f, 1f); sharp = if (s > 0f) near else null; bared = s; val other = if (chosen === light) sound else light
+    /** [home]: el centro de la pareja en reposo; al quedarse sola una, va al de la pantalla. [clear]: cuánto se ha destapado lo de detrás. */
+    fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float, near: Shader?, home: Float = w / 2f, clear: Float = solo) {
+        val s = solo.coerceIn(0f, 1f); bared = clear.coerceIn(0f, 1f); sharp = if (bared > 0f) near else null; val other = if (chosen === light) sound else light
         val apart = (WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
-        seat(chosen, w / 2f + apart * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
-        val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = w / 2f - apart * (1f + 0.5f * s)
+        seat(chosen, w / 2f * s + (home + apart) * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
+        val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = home - apart * (1f + 0.5f * s)
         seat(other, far, WIDE * d * (0.8f + 0.2f * left), bottom)
         if (alpha > 0f) { if (left > 0f) bar(c, other, soft, alpha * left); bar(c, chosen, soft, alpha) }
         // Escondida no se puede tocar.
         if (left < 1f) other.box.setEmpty()
     }
     private fun seat(b: Bar, x: Float, wide: Float, bottom: Float) = b.box.set(x - wide / 2f, bottom - HIGH * d, x + wide / 2f, bottom)
-    private fun bar(c: Canvas, b: Bar, soft: Shader, alpha: Float) {
+    private fun sheet(c: Canvas, round: Float, alpha: Float) {
+        fill.color = if (dark) 0xFF1B2350.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.42f else 0.32f) * 255 * alpha).toInt()
+        if (born < 1f) {
+            // Mientras no llega la imagen de detrás, la misma gota dibujada: la barra y el hilo que la une al borde.
+            body.rewind(); body.addRoundRect(r, round, round, Path.Direction.CW)
+            val a = wall.left; val y = r.centerY(); val s = wall.height() / 2f
+            if (s > 1f && a - r.right < MELT * 0.6f * d) {
+                val x = minOf(r.centerX(), a); val far = a + 14f * d
+                neck.rewind(); neck.moveTo(x, y - s * 0.8f); neck.quadTo(a - 2f * d, y - s * 0.8f, far, y - s * 1.7f); neck.lineTo(far, y + s * 1.7f); neck.quadTo(a - 2f * d, y + s * 0.8f, x, y + s * 0.8f); neck.close()
+                body.op(neck, Path.Op.UNION)
+            }
+            c.drawPath(body, fill); brim.alpha = (150 * alpha).toInt(); c.drawPath(body, brim); return
+        }
+        c.drawRoundRect(r, round, round, fill)
+        brim.alpha = (150 * alpha).toInt(); c.drawRoundRect(r, round, round, brim)
+    }
+    private fun bar(c: Canvas, b: Bar, soft: Shader?, alpha: Float) {
         r.set(b.box); val k = b.swell
         r.inset(-4f * d * k, -5f * d * k)
         // Estirada por un extremo, se adelgaza un poco: es la misma gota.
@@ -197,12 +285,14 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val round = r.width() / 2f
         val y = r.bottom - r.height() * b.shown
         val s = sharp
-        if (s == null || bared < 0.999f) crystal(c, round, soft, alpha, k, y)
+        if (s == null || bared < 0.999f) { if (soft != null) crystal(c, round, soft, alpha, k, y) else sheet(c, round, alpha * (1f - bared)) }
         if (s != null) crystal(c, round, s, alpha * bared, k, y)
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
         // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
-        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.10f else 0.06f) * 255 * alpha).toInt(); c.drawRect(r, fill)
-        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.22f else 0.38f) + 0.08f * k) * 255 * alpha).toInt()
+        // Y un velo esmerilado en toda la barra: sobre algo con mucho detalle se perdía. El borde y la luz siguen siendo los del cristal.
+        fill.color = if (dark) 0xFF2A3266.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.20f else 0.17f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.12f else 0.09f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.26f else 0.46f) + 0.08f * k) * 255 * alpha).toInt()
         // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
         if (b.shown > 0.002f) {
             val foot = maxOf(r.bottom, y + r.width())
@@ -221,10 +311,12 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         fill.alpha = ((0.55f + 0.45f * k) * 255 * alpha * near).toInt()
         if (b.shown > 0.34f) c.drawRoundRect(r.centerX() - wide, mid - 1.5f * d, r.centerX() + wide, mid + 1.5f * d, 1.5f * d, 1.5f * d, fill)
         c.restore()
-        ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha).toInt()
+        // Naciendo, el dibujo espera a que haya sitio.
+        val seen = if (born < 1f) ((born - 0.45f) / 0.35f).coerceIn(0f, 1f) else 1f; if (seen <= 0f) return
+        ink.color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); ink.alpha = (240 * alpha * seen).toInt()
         val x = r.centerX(); val low = r.bottom - 30f * d
         c.save(); c.scale(1.25f, 1.25f, x, low)
-        if (b === light) sun(c, x, low, b.shown) else speaker(c, x - 0.6f * d, low, b.shown)
+        if (b === light) sun(c, x, low, b.shown) else device(c, x, low, b.shown)
         c.restore()
         if (b === light) letter(c, x, r.top + 26f * d, alpha)
     }
@@ -243,6 +335,48 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         ink.style = Paint.Style.STROKE
         val a = (6.6f + 0.5f * v) * d; val e = a + (0.6f + 2.2f * v) * d
         for (i in 0 until 8) { val t = i * 0.785398f; val s = kotlin.math.sin(t); val o = kotlin.math.cos(t); c.drawLine(x + a * o, y + a * s, x + e * o, y + e * s, ink) }
+    }
+    /** Al cambiar de aparato, un dibujo encoge y el otro crece en su sitio. */
+    private fun device(c: Canvas, x: Float, y: Float, v: Float) {
+        val full = ink.alpha; val t = turn.coerceIn(0f, 1f)
+        for (i in 0..1) {
+            val a = if (i == 0) 1f - 2f * t else 2f * t - 1f; if (a <= 0f) continue
+            ink.alpha = (full * a.coerceAtMost(1f)).toInt(); val k = 0.7f + 0.3f * (if (i == 0) 1f - t else turn)
+            c.save(); c.scale(k, k, x, y); symbol(c, if (i == 0) was else out, x, y, v); c.restore()
+        }
+        ink.alpha = full
+    }
+    private fun symbol(c: Canvas, k: AudioOut.Kind, x: Float, y: Float, v: Float) {
+        if (call) { handset(c, x, y); return }
+        if (k == AudioOut.Kind.PHONE) { speaker(c, x - 0.6f * d, y, v); return }
+        fun box(l: Float, t: Float, r: Float, b: Float, q: Float) { arc.set(x + l * d, y + t * d, x + r * d, y + b * d); c.drawRoundRect(arc, q * d, q * d, ink) }
+        when (k) {
+            AudioOut.Kind.BUDS -> for (m in intArrayOf(-1, 1)) {
+                ink.style = Paint.Style.FILL
+                c.drawCircle(x + m * 4.9f * d, y - 3.4f * d, 3.5f * d, ink)
+                val a = m * 1.5f; val e = m * 4.1f; box(minOf(a, e), -4.6f, maxOf(a, e), 7f, 1.3f)
+            }
+            AudioOut.Kind.HEADSET -> {
+                ink.style = Paint.Style.STROKE
+                arc.set(x - 6.4f * d, y - 6.8f * d, x + 6.4f * d, y + 6f * d); c.drawArc(arc, 180f, 180f, false, ink)
+                ink.style = Paint.Style.FILL; box(-8f, -0.8f, -4.2f, 6.4f, 1.8f); box(4.2f, -0.8f, 8f, 6.4f, 1.8f)
+            }
+            AudioOut.Kind.SPEAKER -> {
+                ink.style = Paint.Style.STROKE; box(-4.9f, -7.4f, 4.9f, 7.4f, 2.6f); c.drawCircle(x, y + 2.4f * d, 2.5f * d, ink)
+                ink.style = Paint.Style.FILL; c.drawCircle(x, y - 3.9f * d, 1.3f * d, ink)
+            }
+            else -> { ink.style = Paint.Style.STROKE; box(-7.6f, -5.8f, 7.6f, 3.8f, 1.8f); c.drawLine(x - 3f * d, y + 6.8f * d, x + 3f * d, y + 6.8f * d, ink) }
+        }
+        // Sin sonido, tachado.
+        if (v <= 0.001f) { ink.style = Paint.Style.STROKE; c.drawLine(x - 8.4f * d, y + 7.6f * d, x + 8.4f * d, y - 7.6f * d, ink) }
+    }
+    /** Un auricular de teléfono: lo que se mueve es la voz de la llamada. */
+    private fun handset(c: Canvas, x: Float, y: Float) {
+        c.save(); c.translate(x, y); c.rotate(-45f)
+        ink.style = Paint.Style.FILL_AND_STROKE; val w = ink.strokeWidth; ink.strokeWidth = 1f * d
+        horn.rewind(); horn.moveTo(-8f * d, 3.6f * d); horn.lineTo(-8f * d, 0.4f * d); horn.cubicTo(-8f * d, -5.4f * d, 8f * d, -5.4f * d, 8f * d, 0.4f * d); horn.lineTo(8f * d, 3.6f * d)
+        horn.lineTo(3.9f * d, 3.6f * d); horn.lineTo(3.5f * d, 0.5f * d); horn.cubicTo(2.2f * d, -0.5f * d, -2.2f * d, -0.5f * d, -3.5f * d, 0.5f * d); horn.lineTo(-3.9f * d, 3.6f * d); horn.close()
+        c.drawPath(horn, ink); ink.strokeWidth = w; c.restore()
     }
     private fun speaker(c: Canvas, x: Float, y: Float, v: Float) {
         ink.style = Paint.Style.FILL_AND_STROKE
@@ -277,6 +411,10 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         private fun choose(c: Context, auto: Boolean) { prefs(c).edit().remove(PAUSED).apply(); mode(c, auto) }
         fun giveBack(c: Context) { if (prefs(c).getBoolean(PAUSED, false)) work.execute { choose(c, true) } }
         private const val LEAST = 2f
+        /** Hasta dónde se atraen la barra y el borde de la pantalla, en dp. */
+        private const val MELT = 34f
+        /** Cuánto se emborrona lo de detrás, sobre lo que eligió la persona para el cristal. */
+        const val FROST = 0.95f
         private val work = Executors.newSingleThreadExecutor()
     }
 }

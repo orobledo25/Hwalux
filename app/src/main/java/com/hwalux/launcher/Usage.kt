@@ -16,6 +16,13 @@ object Usage {
         sp.edit().putString(key, "${decayed(sp.getString(key, null), now) + 1f}|$now").apply()
     }
 
+    /** La app cambió de icono y su entrada se llama ahora [key]: lo que se usó con la de antes sigue contando. */
+    fun moved(ctx: Context, old: String, key: String) {
+        val sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val was = sp.getString(old, null) ?: return
+        sp.edit().putString(key, was).remove(old).apply()
+    }
+
     fun scores(ctx: Context): Map<String, Float> {
         val now = System.currentTimeMillis()
         val out = HashMap<String, Float>()

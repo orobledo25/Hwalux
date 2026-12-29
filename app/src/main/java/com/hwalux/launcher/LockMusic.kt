@@ -72,8 +72,12 @@ internal object LockMusic {
     var last: LockTrack? = null
         private set
     fun lastApp(ctx: Context): String? = playingApp ?: ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getString(LAST, null)
-    /** Sin nada en marcha: como la tecla de unos auriculares, que el sistema entrega a la última app que sonó. */
-    fun resume() = press(KeyEvent.KEYCODE_MEDIA_PLAY)
+    /** Sin nada en marcha: la tecla de reproducir, a la última app que sonó si sigue abierta; si no, a la que el sistema elija. */
+    fun resume() {
+        val last = app?.let { lastApp(it) }
+        val c = order.mapNotNull { heard[it]?.first }.firstOrNull { it.packageName == last && state(it) != null }
+        if (c != null) key(c, KeyEvent.KEYCODE_MEDIA_PLAY) else press(KeyEvent.KEYCODE_MEDIA_PLAY)
+    }
     /** La app de lo que suena. */
     val playingApp: String? get() = now?.packageName
 
@@ -164,7 +168,7 @@ internal object LockMusic {
         heard.clear()
     }
 
-    private fun forget() { now = null; info = null; asked++; if (track != null) { track = null; tell() } }
+    private fun forget() { now = null; info = null; hoped = null; asked++; if (track != null) { track = null; tell() } }
 
     private fun listen(list: List<MediaController>) {
         if (sessions == null) return
@@ -202,7 +206,7 @@ internal object LockMusic {
         if (c == null) { fresh = false; forget(); return }
         val same = c.sessionToken == now?.sessionToken
         now = c
-        if (!same) info = null
+        if (!same) { info = null; hoped = null }
         publish()
         if (!same || fresh || info == null) read()
         fresh = false
@@ -244,9 +248,13 @@ internal object LockMusic {
     private fun publish() {
         val i = info ?: return; val c = now ?: return; val s = state(c)
         val can = s?.actions ?: 0L
+        learn()
+        val real = playing(s); val hope = hoped
+        if (hope != null && (real == hope || SystemClock.elapsedRealtime() > hopedTill)) hoped = null
+        val on = hoped ?: real
         val old = track
-        val t = LockTrack(i.title, i.artist, i.cover, i.length, playing(s), max(0L, s?.position ?: 0L),
-            s?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), if (s?.state == PlaybackState.STATE_PLAYING) s.playbackSpeed else 0f,
+        val t = LockTrack(i.title, i.artist, i.cover, i.length, on, max(0L, s?.position ?: 0L),
+            s?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(), if (on && s?.state == PlaybackState.STATE_PLAYING) s.playbackSpeed else 0f,
             can and PlaybackState.ACTION_SEEK_TO != 0L, c.sessionActivity)
         track = t; last = t
         if (c.packageName != saved) { saved = c.packageName; app?.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)?.edit()?.putString(LAST, saved)?.apply() }
@@ -259,28 +267,71 @@ internal object LockMusic {
     // Se enseña al momento; si la app contesta otra cosa, manda ella.
     fun toggle() {
         val t = track ?: return; val c = now ?: return; val want = !t.playing
-        if (want) c.transportControls.play() else c.transportControls.pause()
+        hoped = want; hopedTill = SystemClock.elapsedRealtime() + NUDGE_MS + RECHECK_MS
         track = t.with(playing = want); tell()
-        later(c, if (want) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE) { playing(state(c)) == want }
+        order(c, if (want) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE) { playing(state(c)) == want }
     }
-    fun next() { val c = now ?: return; val s = stamp; c.transportControls.skipToNext(); later(c, KeyEvent.KEYCODE_MEDIA_NEXT) { stamp != s } }
-    fun previous() { val c = now ?: return; val s = stamp; c.transportControls.skipToPrevious(); later(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { stamp != s } }
+    fun next() { val c = now ?: return; val s = stamp; order(c, KeyEvent.KEYCODE_MEDIA_NEXT) { stamp != s } }
+    fun previous() { val c = now ?: return; val s = stamp; order(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { stamp != s } }
 
     /**
      * Algunas apps (las hechas con media3, como Apple Music) no hacen caso a las órdenes de un mando que no conocen y
-     * las tiran sin decir nada. Si al rato no hubo respuesta, la orden se repite como una tecla multimedia, la de unos
-     * auriculares, que el sistema entrega como suya. Si tampoco, la tarjeta vuelve a enseñar lo que de verdad pasa.
+     * las tiran sin decir nada. Si al rato no hubo respuesta, la orden se repite como una tecla de auriculares, pero dada
+     * en mano a esa app: el sistema solo la reparte a la app que tenga apuntada, y a veces (tras reiniciar) no tiene
+     * ninguna o es otra, y la tecla se perdía. A la que solo oye las teclas se le habla así desde el principio, sin esperar.
+     * Si nada sirve, la tarjeta vuelve a enseñar lo que de verdad pasa.
      */
     private var stamp = 0
-    private val nudge = Runnable { val c = asking ?: return@Runnable; asking = null; if (now?.sessionToken == c.sessionToken && !answered()) press(keyAsked); main.postDelayed(recheck, RECHECK_MS) }
-    private val recheck = Runnable { publish() }
+    /** Las que solo oyen las teclas. Se recuerdan de una vez para otra; Apple Music ya se sabe. */
+    private var deaf: Set<String>? = null
+    private fun isDeaf(pkg: String): Boolean {
+        val l = deaf ?: (setOf("com.apple.android.music") + (app?.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)?.getStringSet(DEAF, null) ?: emptySet())).also { deaf = it }
+        return pkg in l
+    }
+    /** La tecla sirvió donde la orden no: se apunta en cuanto contesta, sin esperar, que el toque siguiente puede venir enseguida. */
+    private fun learn() {
+        val p = tried ?: return; if (!answered()) return
+        tried = null; if (isDeaf(p)) return
+        val l = HashSet(deaf ?: emptySet()).also { it.add(p) }; deaf = l
+        app?.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)?.edit()?.putStringSet(DEAF, l)?.apply()
+    }
+    /** Lo que se acaba de pedir (sonar o no) y hasta cuándo se da por hecho: la app repite antes su estado viejo y el botón parpadeaba. */
+    private var hoped: Boolean? = null
+    private var hopedTill = 0L
+    private var byKey = false
+    private val nudge = Runnable {
+        val c = asking ?: return@Runnable; asking = null
+        if (now?.sessionToken == c.sessionToken && !answered()) { if (byKey) ask(c, keyAsked) else { key(c, keyAsked); tried = c.packageName } }
+        main.postDelayed(recheck, RECHECK_MS)
+    }
+    private val recheck = Runnable {
+        val ok = answered(); learn(); tried = null; hoped = null
+        if (!ok) android.util.Log.i("Hwalux", "música: ${now?.packageName} no contestó a la orden $keyAsked")
+        publish()
+    }
     private var asking: MediaController? = null
+    private var tried: String? = null
     private var keyAsked = 0
     private var answered: () -> Boolean = { true }
-    private fun later(c: MediaController, key: Int, done: () -> Boolean) {
+    private fun order(c: MediaController, key: Int, done: () -> Boolean) {
         main.removeCallbacks(nudge); main.removeCallbacks(recheck)
-        asking = c; keyAsked = key; answered = done
+        learn()
+        asking = c; keyAsked = key; answered = done; tried = null; byKey = isDeaf(c.packageName)
+        if (byKey) key(c, key) else ask(c, key)
         main.postDelayed(nudge, NUDGE_MS)
+    }
+    private fun ask(c: MediaController, key: Int) {
+        val t = c.transportControls
+        when (key) {
+            KeyEvent.KEYCODE_MEDIA_PLAY -> t.play(); KeyEvent.KEYCODE_MEDIA_PAUSE -> t.pause()
+            KeyEvent.KEYCODE_MEDIA_NEXT -> t.skipToNext(); KeyEvent.KEYCODE_MEDIA_PREVIOUS -> t.skipToPrevious()
+        }
+    }
+    /** La tecla, directa a esa app; si no la admite, por el reparto del sistema. */
+    private fun key(c: MediaController, key: Int) {
+        val given = try { c.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)).also { c.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, key)) } } catch (_: Throwable) { false }
+        android.util.Log.i("Hwalux", "música: tecla $key a ${c.packageName} entregada=$given")
+        if (!given) press(key)
     }
     private fun press(key: Int) {
         val a = app?.getSystemService(android.media.AudioManager::class.java) ?: return
@@ -388,6 +439,7 @@ internal object LockMusic {
     const val LOCK_OFF = "lock_music_off"
     private const val SEEN = "music_seen"
     private const val LAST = "music_last"
+    private const val DEAF = "music_keys_only"
     private var saved: String? = null
     /** Apps de series, películas y video que no siempre lo declaran en Android. */
     private val VIDEO = setOf("com.crunchyroll.crunchyroid", "com.netflix.mediaclient", "com.disney.disneyplus", "com.amazon.avod.thirdpartyclient",

@@ -83,6 +83,10 @@ class TiltSensor(context: Context, private val delay: Int = SensorManager.SENSOR
     }
 
     private companion object {
+        /** La última pantalla que ha escuchado el sensor, y hasta cuándo. */
+        var lead: TiltSensor? = null
+        var leadAt = 0L
+        const val ADOPT_MS = 1500L
         const val WAKE = 0.022f
         // Lo que queda por debajo son décimas de píxel. Con un margen menor el pulso de la mano no dejaba que se parara nunca,
         // y la pantalla se redibujaba a 60 sin que se viera cambiar nada.
@@ -101,13 +105,35 @@ class TiltSensor(context: Context, private val delay: Int = SensorManager.SENSOR
     private var on = false
     private var slow = false
 
+    /**
+     * Mientras no se escuchaba (con una app delante) el teléfono se ha movido. Ponerse al día de golpe era ver saltar la luz de todo el
+     * escritorio nada más volver, con la pantalla redibujándose entera: con la cámara, que casi siempre se levanta, pasaba siempre.
+     * Lo de ahora cuenta como lo de antes, y la diferencia se va gastando solo cuando el teléfono se mueve, que es cuando no se nota.
+     */
+    private var fresh = false
+    private var offX = 0f
+    private var offY = 0f
+    private var rawX = 0f
+    private var rawY = 0f
+
+    /** Sigue desde donde dejó la luz la otra pantalla (el reloj del bloqueo): cada una llevaba la suya, y al desbloquear saltaba de una a otra. */
+    fun adopt() {
+        val o = lead ?: return
+        if (o === this || android.os.SystemClock.uptimeMillis() - leadAt > ADOPT_MS) return
+        x = o.x; y = o.y; goalX = o.goalX; goalY = o.goalY; vx = 0f; vy = 0f; offX = o.offX; offY = o.offY
+        gliding = false
+    }
+
     fun start() {
-        on = true; slow = false
+        adopt()
+        lead = this
+        on = true; slow = false; fresh = true
         listen(sensor, delay)
     }
 
     fun stop() {
         on = false
+        if (lead === this) leadAt = android.os.SystemClock.uptimeMillis()
         listen(null, 0)
     }
 
@@ -127,9 +153,19 @@ class TiltSensor(context: Context, private val delay: Int = SensorManager.SENSOR
         if (!on || event.sensor.type != (if (slow) idle else sensor)?.type) return
         var tx = (-event.values[0] / g).coerceIn(-1f, 1f)
         var ty = ((event.values[1] / g) - 0.75f).coerceIn(-1f, 1f)
+        if (lead === this) leadAt = android.os.SystemClock.uptimeMillis()
         if (slow && idle !== sensor) {
             if (!based) { baseX = tx - goalX; baseY = ty - goalY; based = true; return }
             tx -= baseX; ty -= baseY
+        } else {
+            if (fresh) { fresh = false; offX = tx - goalX; offY = ty - goalY }
+            else {
+                // El temblor de la mano no la gasta: sería mover la luz sin que se mueva nada.
+                val m = abs(tx - rawX) + abs(ty - rawY)
+                if (m > 0.012f) { val left = (1f - m * 1.4f).coerceIn(0f, 1f); offX *= left; offY *= left }
+            }
+            rawX = tx; rawY = ty
+            tx -= offX; ty -= offY
         }
         val k = 0.35f
         goalX += (tx - goalX) * k

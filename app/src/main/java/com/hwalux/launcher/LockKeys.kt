@@ -32,6 +32,8 @@ internal class LockKeys(private val ctx: Context, private val d: Float, private 
     /** Centros de los dos botones, en px. */
     private val spots = FloatArray(4)
     val r get() = 25f * d
+    /** Sobre un fondo muy claro, el dibujo en tinta oscura. */
+    var inked = false
     // Cada gota es un resorte: el dedo la hunde, mientras se mantiene una luz la va llenando desde donde
     // se apoyó, al cumplirse da un salto de luz y al soltarla rebota hasta quedarse quieta.
     private val size = floatArrayOf(1f, 1f)
@@ -136,7 +138,7 @@ internal class LockKeys(private val ctx: Context, private val d: Float, private 
             // La linterna encendida: una gota llena de luz, con el dibujo oscuro.
             val on = if (i == TORCH) lit else 0f
             if (on > 0f) { disc.color = 0xFFFFFFFF.toInt(); disc.alpha = (235 * on * alpha).toInt(); c.drawCircle(x, y, s * 0.96f, disc) }
-            icon.color = mix(0xFFFFFFFF.toInt(), 0xFF141A2E.toInt(), on); icon.alpha = (240 * alpha).toInt()
+            icon.color = mix(if (inked) 0xFF1B1F2E.toInt() else 0xFFFFFFFF.toInt(), 0xFF141A2E.toInt(), on); icon.alpha = (240 * alpha).toInt()
             icon.strokeWidth = 1.9f * d
             val k = s / r * d
             if (i == TORCH) torchIcon(c, x, y, k) else cameraIcon(c, x, y, k)

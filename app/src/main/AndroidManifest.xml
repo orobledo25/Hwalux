@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- Clima del reloj: internet y ubicación aproximada (opcional; también hay ciudad manual). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Para pintar si hay Wi-Fi y con cuánta fuerza llega. No da el nombre de la red ni lo que pasa por ella. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Solo para que el teléfono pregunte si enciende o apaga el Bluetooth desde los controles: ver BlueAsk.kt. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Solo para el widget de calendario y solo si la persona lo permite: los eventos no salen del teléfono. -->
@@ -175,6 +180,14 @@
             </intent-filter>
         </activity>
 
+        <!-- La pregunta de Bluetooth de los controles: transparente. -->
+        <activity
+            android:name=".BlueAsk"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
         <service
             android:name=".LightWallpaperService"
             android:exported="true"
@@ -208,6 +221,12 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/weather_widget" />
+        </receiver>
+        <receiver android:name=".DayWidget" android:exported="true" android:label="@string/day_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/day_widget" />
         </receiver>
         <receiver android:name=".CalendarWidget" android:exported="true" android:label="@string/calendar_label">
             <intent-filter>

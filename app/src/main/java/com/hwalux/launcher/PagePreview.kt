@@ -43,7 +43,8 @@ object PagePreview {
         paint.color = Color.argb(alpha * (if (dark) 26 else 18) / 255, base, base, base)
         c.drawRoundRect(r, rad, rad, paint)
         c.save(); c.clipRect(r)
-        val lag = if (fx == TIDE) pos - at(ms - 110f) else 0f
+        // Se pasa un poco y vuelve, como la de verdad.
+        val lag = if (fx == TIDE) pos - at(ms - 110f) - 0.55f * (at(ms - 130f) - at(ms - 240f)) else 0f
         val cell = w / 3.4f; val size = cell * 0.6f; val x0 = (w - 3 * cell) / 2f; val y0 = (h - 4 * cell) / 2f
         for (page in 0..1) {
             val p = page - pos
@@ -59,13 +60,16 @@ object PagePreview {
                 val wide = page == 1 && row == 0
                 var x = left + x0 + col * cell + (cell - size) / 2f
                 val y = r.top + y0 + row * cell + (cell - size) / 2f
+                var grow = 0f
                 if (lag != 0f) {
                     // El dedo, al borde hacia el que se tira: lo lejano llega después.
                     val from = r.left + (if (lag > 0f) w * 0.8f else w * 0.2f)
                     val far = min(abs(x + size / 2f - from) / cell + 0.35f * abs(row - 2f), 5f)
                     x += far * cell * 0.2f * tanh(lag * 3.2f)
+                    grow = ((x + size / 2f - from) / cell).coerceIn(-1f, 1f) * 0.24f * tanh(lag * 3.2f)
                 }
-                box.set(x, y, x + (if (wide) 2 * cell + size else size), y + size)
+                val wd = if (wide) 2 * cell + size else size
+                box.set(x - wd * grow / 2f, y + size * grow * 0.28f, x + wd * (1f + grow / 2f), y + size * (1f - grow * 0.28f))
                 c.drawRoundRect(box, size * 0.3f, size * 0.3f, paint)
             }
             c.restore()

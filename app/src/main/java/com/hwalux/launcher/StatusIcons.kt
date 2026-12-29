@@ -28,6 +28,10 @@ object StatusIcons {
         "hotspot" to L("Punto de acceso", "Hotspot"),
     )
 
+    /** La edición de AppGallery no pide este permiso, que solo se da desde una computadora: ahí no se habla de él. */
+    fun offered(ctx: Context) = try {
+        ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.contains(Manifest.permission.WRITE_SECURE_SETTINGS) == true
+    } catch (_: Throwable) { false }
     fun canWrite(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
     fun hidden(ctx: Context): Set<String> =
