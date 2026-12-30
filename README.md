@@ -2,7 +2,7 @@
 
 **An Android home screen made of glass and light.** The glass really refracts what is behind it, the light moves when you tilt the phone, and every animation is drawn to keep up with 120 Hz screens.
 
-[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [❤ Donate](#donate)
+[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Shizuku](docs/SHIZUKU.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [❤ Donate](#donate)
 
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
@@ -130,6 +130,8 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Weather | **Settings → Home → Weather**, with your approximate location or a city you choose |
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
+
+> **How do I start Shizuku?** [USB and wireless debugging guide](docs/SHIZUKU.md). Authorize Hwalux and try the three animations.
 
 > **Does your banking app show a warning or close?** Follow the [banking apps guide](docs/BANKS.md): Hwalux turns itself off when it opens and comes back with the volume buttons, no computer needed, or automatically.
 

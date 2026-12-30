@@ -2,6 +2,8 @@
 
 ## 2.0.2-rc2
 
+[Activar Shizuku en Hwalux](docs/SHIZUKU.es.md) | [Set up Shizuku in Hwalux](docs/SHIZUKU.md)
+
 **English**
 
 - When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
