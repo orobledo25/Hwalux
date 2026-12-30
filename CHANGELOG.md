@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.2-rc2
+
+**English**
+
+- When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
+
+**Español**
+
+- Al reiniciar Shizuku, Hwalux vuelve a conectar el ayudante de animaciones sin tener que salir de Ajustes. Si el mismo servidor sigue fallando, se conserva la espera entre intentos para ahorrar batería.
+
 ## 2.0.2-rc1
 
 **English**
