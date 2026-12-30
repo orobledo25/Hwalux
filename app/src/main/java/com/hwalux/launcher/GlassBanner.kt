@@ -33,10 +33,20 @@ internal class GlassBanner(ctx: Context, val notice: LockAlert, private val remo
     private val glass = CardGlass(d, dark, true)
     // La luz atraviesa el bisel en diagonal. Con un color casi uniforme apenas se veía la refracción.
     private val span = metrics.bounds.width().toFloat()
+    private val tintColors = if (Shade.lightTint(ctx)) Palettes.panelColors(ctx) else null
+    private fun mix(base: Int, tint: Int, k: Float): Int {
+        fun ch(s: Int): Int { val a = base ushr s and 255; val b = tint ushr s and 255; return (a + (b - a) * k + 0.5f).toInt().coerceIn(0, 255) }
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
     private val soft = ComposeShader(
         LinearGradient(0f, edge, span, end,
-            if (dark) intArrayOf(0xFF517AA4.toInt(), 0xFF273951.toInt(), 0xFF343450.toInt(), 0xFF7167AA.toInt())
-            else intArrayOf(0xFF9FCFFF.toInt(), 0xFFE4F3FF.toInt(), 0xFFF2EFFF.toInt(), 0xFFC3B3FF.toInt()),
+            if (dark) {
+                val base = intArrayOf(0xFF517AA4.toInt(), 0xFF273951.toInt(), 0xFF343450.toInt(), 0xFF7167AA.toInt())
+                tintColors?.let { intArrayOf(mix(base[0], it[0], 0.30f), mix(base[1], it[0], 0.16f), mix(base[2], it[1], 0.16f), mix(base[3], it[1], 0.30f)) } ?: base
+            } else {
+                val base = intArrayOf(0xFFA9D2FF.toInt(), 0xFFDCEBFF.toInt(), 0xFFEAE6FF.toInt(), 0xFFC7BAFF.toInt())
+                tintColors?.let { intArrayOf(mix(base[0], Palettes.lighten(it[0], 0.58f), 0.32f), mix(base[1], Palettes.lighten(it[0], 0.80f), 0.20f), mix(base[2], Palettes.lighten(it[1], 0.80f), 0.20f), mix(base[3], Palettes.lighten(it[1], 0.58f), 0.32f)) } ?: base
+            },
             floatArrayOf(0f, 0.26f, 0.72f, 1f), Shader.TileMode.CLAMP),
         LinearGradient(0f, edge, d * 15f, end,
             intArrayOf(0x65F2FBFF, 0x08CCEDFF, 0x00253565, 0x355FB8FF, 0x70FBF6FF.toInt()),
@@ -49,16 +59,22 @@ internal class GlassBanner(ctx: Context, val notice: LockAlert, private val remo
             intArrayOf(0xD9FFFFFF.toInt(), 0x42CEEEFF, 0x10FFFFFF, 0x80E2DAFF.toInt()),
             null, Shader.TileMode.MIRROR)
     }
-    private fun ink(size: Float, weight: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (dark) -1 else 0xFF12182D.toInt()
+    /** En claro, un hilo exterior azul-pizarra separa el cristal de fondos blancos sin añadir desenfoque por cuadro. */
+    private val lightEdge = if (dark) null else Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.85f * d
+        color = 0xFF1B2D54.toInt()
+    }
+    private fun ink(size: Float, weight: Int, lightColor: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (dark) -1 else lightColor
         textSize = size * d
         typeface = Typeface.create(Typeface.DEFAULT, weight, false)
-        // Un halo corto separa las letras del cristal sin cambiar su peso ni cerrar los trazos pequeños.
-        setShadowLayer(1.1f * d, 0f, 0.35f * d, if (dark) 0xC5121830.toInt() else 0xCEFFFFFF.toInt())
+        // En oscuro un halo oscuro separa las letras del cristal; en claro sin halo blanco para no lavar los trazos.
+        if (dark) setShadowLayer(1.1f * d, 0f, 0.35f * d, 0xC5121830.toInt())
     }
-    private val title = ink(15f, 650)
-    private val body = ink(14f, 450)
-    private val app = ink(11f, 600)
+    private val title = ink(if (dark) 15f else 15.5f, 650, 0xFF0B1020.toInt()).apply { if (!dark) letterSpacing = -0.01f }
+    private val body = ink(14f, if (dark) 450 else 500, 0xFF1A2238.toInt())
+    private val app = ink(if (dark) 11f else 11.5f, 600, 0xFF3A5282.toInt())
     private val icon = notice.icon?.constantState?.newDrawable(resources)?.mutate()
     private val box = RectF()
     private var progress = 0f
@@ -94,9 +110,10 @@ internal class GlassBanner(ctx: Context, val notice: LockAlert, private val remo
         val h = r + (38f * d - r) * k
         box.set(x - half, y - h, x + half, y + h)
         val radius = min(h, r + (26f * d - r) * k)
-        val opacity = if (dark) 0.72f else 0.78f
+        val opacity = if (dark) 0.72f else 0.87f
         glass.draw(c, box, radius, soft, min(opacity, k * 4f), 0.28f * (1f - k), 0f)
-        rim.alpha = (k * 235).toInt()
+        lightEdge?.let { it.alpha = (k * 43).toInt(); c.drawRoundRect(box, radius, radius, it) }
+        rim.alpha = (k * (if (dark) 235 else 210)).toInt()
         c.drawRoundRect(box, radius, radius, rim)
         // Cuando aparece el texto ya cabe a su ancho definitivo, sin cambiar de línea durante el vuelo.
         val a = ((k - 0.77f) / 0.23f).coerceIn(0f, 1f)

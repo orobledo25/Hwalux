@@ -375,7 +375,12 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         v.onControls = { drop(); svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS) }
         v.onPage = { i -> page(i) }
         v.onNets = { s, at, up -> nets(s, at, up) }
-        v.onDo = { k ->
+        v.onDo = action@{ k ->
+            if (k == Switches.Id.RECORD) {
+                drop()
+                ScreenFilm.toggle(this)
+                return@action
+            }
             // El panel se va antes: la captura es de lo que hay debajo.
             v.close(0f)
             main.postDelayed({ svc.performGlobalAction(if (k == Switches.Id.CAPTURE) AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT else AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) }, 420L)
@@ -441,7 +446,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     private fun settled(open: Boolean) {
         val v = shade ?: return
         if (!open) { drop(); return }
-        v.steady = true
+        v.steady = true; v.wakeTilt()
         // Con el de Huawei aún debajo, el foco es suyo hasta que se recoja.
         if (!theirs) focus(v, true)
         main.postDelayed({ hold(false) }, 120L)
@@ -527,6 +532,9 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         /** Bajar por la derecha abre los controles de Hwalux. Apagado de serie: ahí siguen los del teléfono. */
         const val RIGHT = "own_controls"
         fun rights(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean(RIGHT, false)
+        /** Teñir controles activos, partículas y grabación con la paleta de luz elegida en vez del azul EMUI. */
+        const val LIGHT_TINT = "panel_light_color"
+        fun lightTint(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean(LIGHT_TINT, false)
         private const val SPLIT = 0.545f
         /** Desde dónde no llega ninguna píldora del teléfono. */
         private const val FREE = 0.68f
@@ -536,11 +544,12 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
 
 /** Lo de detrás, desenfocado una sola vez: EMUI tiene apagado el desenfoque entre ventanas. */
 internal object Blurred {
-    fun of(b: Bitmap, d: Float, dark: Boolean, blur: Float = 30f, calm: Boolean = false): Shader = SoftBackdrop(calm).photo(b, RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), blur * d, dark)
+    fun of(b: Bitmap, d: Float, dark: Boolean, blur: Float = 24f, calm: Boolean = false): Shader = SoftBackdrop(calm, panel = true).photo(b, RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), blur * d, dark)
     /** El centro de la pantalla, o alrededor de ([x], [y]), menos borroso, como tras una carpeta abierta, para el cristal de las barras: con lo de detrás destapado, se ve a través de ellas. */
     fun near(b: Bitmap, d: Float, dark: Boolean, blur: Float, x: Float = b.width / 2f, y: Float = b.height / 2f): Shader {
         val r = RectF(maxOf(0f, x - 110f * d), maxOf(0f, y - 140f * d), minOf(b.width.toFloat(), x + 110f * d), minOf(b.height.toFloat(), y + 140f * d))
-        return SoftBackdrop().photo(Bitmap.createBitmap(b, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()), r, blur * d, dark)
+        // calm + panel: levanta sombras de apps oscuras y modera blancos puros para que el cristal de las barras sea consistente.
+        return SoftBackdrop(calm = true, panel = true).photo(Bitmap.createBitmap(b, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()), r, blur * d, dark)
     }
     /**
      * Lo mismo desde la captura sin copiar, que vive en la gráfica: de ahí solo se trae ese trozo y a la mitad, que va a ir borroso. Traer la
@@ -551,7 +560,7 @@ internal object Blurred {
         val w = (r.width() / 2f).toInt(); val h = (r.height() / 2f).toInt(); val p = android.graphics.Picture()
         p.beginRecording(w, h).let { c -> c.scale(w / r.width(), h / r.height()); c.translate(-r.left, -r.top); c.drawBitmap(hard, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG)) }; p.endRecording()
         val part = Bitmap.createBitmap(p, w, h, Bitmap.Config.HARDWARE); val soft = part.copy(Bitmap.Config.ARGB_8888, false); part.recycle()
-        return soft?.let { SoftBackdrop().photo(it, r, blur * d, dark) }
+        return soft?.let { SoftBackdrop(calm = true, panel = true).photo(it, r, blur * d, dark) }
     }
 }
 
@@ -572,7 +581,9 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     private var hung = 0f
     private fun sag(y: Float) = hang.off((y - hung) / (tall - hung))
 
-    private var soft: Shader = SoftBackdrop().light(100, 200, 0f, 0f, 0f, 0f, Palettes.index(ctx), dark, FloatArray(3))
+    private val screenBounds = ctx.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+    /** Respaldo a tamaño real de pantalla si Android rechaza o retrasa la captura (p. ej. app segura o intervalo corto). */
+    private var soft: Shader = SoftBackdrop(calm = true, panel = true).light(screenBounds.width().coerceAtLeast(100), screenBounds.height().coerceAtLeast(200), 0f, 0f, 0f, 0f, Palettes.index(ctx), dark, FloatArray(3))
     /** Lo que se ve a través del cristal. */
     private var lens: Shader = soft
     private var ready = false
@@ -586,11 +597,20 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     private val blinding = Spring { v -> blind = v; invalidate() }
     private val late = Runnable { if (!ready) blinding.start(blind, 1f, 0f, 0.30f, 1f, 0.004f) }
     fun unseen() { removeCallbacks(late); late.run() }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!ready) postDelayed(late, LATE_MS) }
+    private val filmChanged = Runnable { if (deckUp) invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); ScreenFilm.changed = filmChanged; if (!ready) postDelayed(late, LATE_MS) }
 
     private val cards = NoticeCards(d, dark, { gone -> onDrop(gone) }, true) { invalidate() }.also { it.swept = { close(0f) } }
     private val music = MusicCard(d, dark, true) { invalidate() }
     private val pane = CardGlass(d, dark, true)
+    /** Reflejo sutil por inclinación en el bisel de las tarjetas y controles; 0 cuadros en reposo. */
+    private val tilt by lazy { TiltSensor(ctx).apply { onWake = { if (steady && !closing) invalidate() } } }
+    private var tilted = false
+    fun wakeTilt() {
+        if (!songs || tilted || closing || PowerSave.read(context)) return
+        if (tilt.available) { tilted = true; tilt.start() }
+    }
+    private fun stopTilt() { if (tilted) { tilted = false; tilt.stop() } }
     /** Android no deja tocar el brillo sin su permiso: el panel se va y se abre la pantalla donde se da. */
     var onBright: () -> Unit = {}
     private val levels = Levels(ctx, d, dark, songs, { onBright() }) { invalidate() }.also { it.start() }
@@ -636,6 +656,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     fun follow(o: ShadeView, s: Shader, l: Shader) {
         amt = 1f; hang.rest(1f); soft = s; lens = l; ready = true; clear = 1f; scroll = o.scroll; onDeck = o.onDeck; direct = o.direct; turned = if (onDeck) 1f else 0f
         if (onDeck) { deck.switches; levels.fresh() }
+        wakeTilt()
     }
     private fun face(controls: Boolean, v: Float = 0f) {
         if (controls && !onDeck) { deck.switches; levels.fresh(); if (showing) bars(false) }
@@ -656,6 +677,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     private fun uncover() { removeCallbacks(cover); if (!peeks) { peeks = true; peeking.start(peek, 1f, 0f, 0.26f, 1f, 0.004f) } }
     /** El dedo bajó con las barras fuera: los avisos no se ven y no reciben nada. */
     private var veiled = false
+    private val accent = Palettes.panelColors(ctx)[0]
     private val back = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private fun text(size: Float, weight: Int, a: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * d; color = Color.WHITE; alpha = a; typeface = Typeface.create(Typeface.DEFAULT, weight, false); setShadowLayer(4f * d, 0f, 0.5f * d, 0x2E000000) }
     private val timeInk = text(BIG, 400, 245).apply { isLinearText = true; isSubpixelText = true }
@@ -700,10 +722,13 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     fun open(v: Float) { closing = false; go.start(amt, 1f, v / (tall * REACH), 0.40f, 0.86f, 0.0015f) { said("abrir"); onSettle(true) } }
     fun close(v: Float) {
         if (closing || seed != null) return
-        closing = true; fling.forceFinished(true); 
+        closing = true; stopTilt(); fling.forceFinished(true); 
         go.start(amt, 0f, v / (tall * REACH), 0.32f, 1f, 0.002f) { said("cerrar"); onSettle(false) }
     }
-    fun stop() { removeCallbacks(late); blinding.cancel(); hushing.cancel(); phone.stop(); snap.stop(); turning.cancel(); if (deckUp) deck.stop(); removeCallbacks(longer); go.cancel(); growing.cancel(); fading.cancel(); removeCallbacks(tired); levels.stop(); baring.cancel(); removeCallbacks(hide); peeking.cancel(); removeCallbacks(cover); clearing.cancel(); fling.forceFinished(true); removeCallbacks(wake); cards.reset() }
+    fun stop() {
+        stopTilt()
+        if (ScreenFilm.changed === filmChanged) ScreenFilm.changed = null
+        removeCallbacks(late); blinding.cancel(); hushing.cancel(); phone.stop(); snap.stop(); turning.cancel(); if (deckUp) deck.stop(); removeCallbacks(longer); go.cancel(); growing.cancel(); fading.cancel(); removeCallbacks(tired); levels.stop(); baring.cancel(); removeCallbacks(hide); peeking.cancel(); removeCallbacks(cover); clearing.cancel(); fling.forceFinished(true); removeCallbacks(wake); cards.reset() }
     fun changed() { if (song() != null && !music.raised) music.raise(true); invalidate() }
     private fun said(what: String) { Log.i(Shade.TAG, "$what: $frames cuadros, $slow lentos, tarjetas encimadas ${(cards.clash / d).toInt()} dp"); cards.clash = 0f; frames = 0; slow = 0; lastFrame = 0L }
 
@@ -807,18 +832,24 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         val all0 = if (whole && fade > 0f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (255 * (1f - fade.coerceIn(0f, 1f))).toInt()) else c.save()
         if (go.isRunning || amt < 1f || seed != null) { val t = System.nanoTime(); if (lastFrame != 0L) { frames++; if (t - lastFrame > 13_000_000L) slow++ }; lastFrame = t } else lastFrame = 0L
         music.take(song()); val singing = music.step()
+        if (tilted && steady && !closing && !go.isRunning) tilt.advance()
+        val tx = if (tilted) tilt.x * 0.65f else 0f; val ty = if (tilted) tilt.y * 0.65f else 0f
         val a = amt.coerceIn(0f, 1f); hang.step(amt)
         if (asked != 0L && a > 0f) { val t0 = asked; asked = 0L; viewTreeObserver.registerFrameCommitCallback { Log.i(Shade.TAG, "panel a la vista en ${SystemClock.uptimeMillis() - t0} ms") } }
         // Primero se desenfoca lo de detrás y luego entran los avisos: a la vez, se leería un texto encima de otro.
         val b = (a / 0.52f).coerceAtMost(1f); val shown = b * b * (3f - 2f * b) * (1f - peek.coerceIn(0f, 1f))
         val here = maxOf(clear, blind).coerceIn(0f, 1f)
-        if (blind > 0f && clear < 1f) c.drawColor(((if (dark) 150 else 130) * shown * blind * (1f - clear)).toInt().coerceIn(0, 255) shl 24)
+        if (blind > 0f && clear < 1f) {
+            // Sin captura disponible, enseñamos un fondo desenfocado suave a pantalla completa en vez de dejar nítido lo de atrás.
+            back.shader = soft; back.alpha = (232 * shown * blind * (1f - clear)).toInt().coerceIn(0, 255); c.drawPaint(back)
+            c.drawColor(((if (dark) 92 else 74) * shown * blind * (1f - clear)).toInt().coerceIn(0, 255) shl 24)
+        }
         if (ready) { back.shader = soft; back.alpha = (255 * shown * clear).toInt(); c.drawPaint(back) }
         // Se ven pronto: si no, al jalar solo se vería aparecer el fondo.
         // Sin la imagen no hay cristal que enseñar: entran con ella.
         val come = ((a - 0.16f) / 0.40f).coerceIn(0f, 1f) * (here * 1.5f).coerceAtMost(1f)
         // La sombra que hace legibles las piezas va con ellas: antes o después que ellas, la pantalla se oscurecía un instante.
-        c.drawColor(((if (dark) 60 else 74) * shown * come).toInt() shl 24)
+        c.drawColor(((if (dark) 44 else 70) * shown * come).toInt() shl 24)
 
         val bar = 40f * d
         val album = music.open
@@ -839,13 +870,13 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         c.save(); c.translate(-turned * 46f * d, 0f)
         val rows = if (stay < 1f) c.saveLayerAlpha(0f, 0f, w.toFloat(), h + 200f * d, (255 * stay).toInt()) else c.save()
         if (stay > 0f) {
-        cards.top(c, all, w, start + 16f * d - scroll, seen * cards.under(start - scroll, edge, d * 0.6f), lens, 0f, 0f, date, brief)
+        cards.top(c, all, w, start + 16f * d - scroll, seen * cards.under(start - scroll, edge, d * 0.6f), lens, tx, ty, date, brief)
         if (all.isEmpty() && seen > 0f) { dateInk.alpha = (215 * seen).toInt(); c.drawText(date, left, start + 21f * d, dateInk) }
         c.save(); c.clipRect(0f, 0f, w.toFloat(), low)
         cards.hang = if (hang.moving || a < 1f) ::sag else null
-        cards.draw(c, all, w, start + 42f * d + song + 40f * d * album - scroll, low, low, seen, lens, 0f, 0f, true, 1f, edge)
+        cards.draw(c, all, w, start + 42f * d + song + 40f * d * album - scroll, low, low, seen, lens, tx, ty, true, 1f, edge)
         c.restore()
-        music.draw(c, w, h, start + 42f * d - scroll + sag(start + 42f * d - scroll), 1f, lens, 0f, 0f, cards.under(start + 42f * d - scroll, edge, d * 1.6f))
+        music.draw(c, w, h, start + 42f * d - scroll + sag(start + 42f * d - scroll), 1f, lens, tx, ty, cards.under(start + 42f * d - scroll, edge, d * 1.6f))
         scrollMax = (42f * d + song + cards.tall + 12f * d - (low - start)).coerceAtLeast(0f)
         if (all.isEmpty() && song() == null) c.drawText(L("Sin avisos", "No notifications"), w / 2f, h * 0.45f + sag(h * 0.45f), empty)
         }
@@ -857,11 +888,11 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         seg.set(left0, cy - tallBar, left0 + 2f * tab + 6f * d, cy + tallBar); pill.set(seg.right + gap, cy - tallBar, seg.right + gap + own, cy + tallBar)
         val rest = seen * (1f - 1.8f * out).coerceIn(0f, 1f) * (1f - 1.8f * peek).coerceIn(0f, 1f) * (1f - veil).coerceIn(0f, 1f)
         if (rest > 0f) {
-            pane.draw(c, seg, tallBar, lens, rest, 0f, 0f); pane.draw(c, pill, tallBar, lens, rest, 0f, 0f)
+            pane.draw(c, seg, tallBar, lens, rest, tx, ty); pane.draw(c, pill, tallBar, lens, rest, tx, ty)
             // La gota se estira a mitad de camino, como la de los Ajustes.
             val t = turned.coerceIn(-0.05f, 1.05f); val pull = 9f * d * (1f - kotlin.math.abs(2f * t.coerceIn(0f, 1f) - 1f)); val x0 = seg.left + 3f * d + tab * t
             blob.set(x0 - pull, seg.top + 3f * d + pull * 0.18f, x0 + tab + pull, seg.bottom - 3f * d - pull * 0.18f)
-            blobInk.color = if (dark) Color.WHITE else 0xFF4F71FF.toInt(); blobInk.alpha = ((if (dark) 0.26f else 0.92f) * 255 * rest).toInt(); c.drawRoundRect(blob, blob.height() / 2f, blob.height() / 2f, blobInk)
+            blobInk.color = if (dark) Color.WHITE else accent; blobInk.alpha = ((if (dark) 0.26f else 0.92f) * 255 * rest).toInt(); c.drawRoundRect(blob, blob.height() / 2f, blob.height() / 2f, blobInk)
             val tone = pillInk.color
             for (i in 0..1) {
                 val near = if (i == 0) 1f - flip else flip
@@ -879,7 +910,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
             // Al mover una barra se queda ella sola, y se ve la pantalla de verdad.
             // Al bajar el panel con el dedo, cada pieza llega también a su tiempo.
             deck.draw(c, ::sag, lens, turned * ((a - 0.08f) / 0.72f).coerceIn(0f, 1f) * (1f - peek.coerceIn(0f, 1f)), if (songs) LockMusic.track else song(),
-                (1f - turned) * 46f * d, (amt - 1f) * Hang.SLIDE * d, (if (a < 0.999f || here < 0.667f || seed != null) come * (1f - 2.6f * grown).coerceIn(0f, 1f) else 1f) * (if (whole) 1f - fade.coerceIn(0f, 1f) else 1f) * (1f - away))
+                (1f - turned) * 46f * d, (amt - 1f) * Hang.SLIDE * d, (if (a < 0.999f || here < 0.667f || seed != null) come * (1f - 2.6f * grown).coerceIn(0f, 1f) else 1f) * (if (whole) 1f - fade.coerceIn(0f, 1f) else 1f) * (1f - away), tx, ty)
             val s = peek.coerceIn(0f, 1f); val home = deck.barsFoot + sag(deck.barsFoot - Levels.HIGH * d); val foot = home + (h * 0.5f + Levels.HIGH / 2f * d - home) * s
             levels.draw(c, w, foot, lens, ((flip - 0.2f) / 0.6f).coerceIn(0f, 1f), peek, near, deck.barsX); if (hushed >= 0) c.restoreToCount(hushed); c.restore()
         } else {
@@ -899,7 +930,9 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         snap.draw(c, w, h)
 
         removeCallbacks(wake)
-        if (singing || hang.moving || cards.moving || !fling.isFinished) postInvalidateOnAnimation()
+        val liveFrame = singing || hang.moving || cards.moving || !fling.isFinished || (tilted && tilt.gliding)
+        if (tilted) tilt.rest(!liveFrame && steady)
+        if (liveFrame) postInvalidateOnAnimation()
         else if (a > 0f) {
             // Quieto: hasta el próximo minuto o, si suena algo o corre un temporizador, hasta que avance.
             val turn = 60_000L - System.currentTimeMillis() % 60_000L + 20L; val beat = if (flip >= 1f) 0L else music.ticks(); val tick = cards.ticks()
@@ -954,8 +987,8 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                     moving = true
                     val flat = abs(dx) > abs(dy)
                     if (levelled) {
-                        // Mueve la barra, sin saltar los primeros píxeles. Para recoger el panel se sube fuera de ellas.
-                        levelling = true; uncover(); downY = e.y; return true
+                        // Mueve la barra, sin saltar los primeros píxeles. Solo el brillo destapa la pantalla; el volumen se ajusta en su sitio.
+                        levelling = true; if (levels.holdingBright) uncover(); downY = e.y; return true
                     }
                     scrubbing = part == MusicCard.BAR && flat
                     if (!scrubbing) music.press(part, false)
@@ -999,7 +1032,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
 
     private var turnFrom = 0f; private var flipping = false; private var pressing = false; private var long = false; private var shot = false
     /** Mantener pulsado un control abre su pantalla de Ajustes. */
-    private val longer = Runnable { deck.under()?.let { long = true; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); deck.lift(); if (it != Switches.Id.WIFI || !onNets(lens, deck.spot(it), deck.top)) onPage(deck.switches.more(it)) } }
+    private val longer = Runnable { deck.under()?.let { if (it == Switches.Id.RECORD) return@let; long = true; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); deck.lift(); if (it != Switches.Id.WIFI || !onNets(lens, deck.spot(it), deck.top)) onPage(deck.switches.more(it)) } }
     private fun deckTap(x: Float, y: Float, tapped: Boolean) {
         removeCallbacks(longer)
         val k = deck.under(); if (pressing) { pressing = false; deck.lift() }
@@ -1008,7 +1041,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         if (pill.contains(x, y)) { onControls(); return }
         if (k != null) {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            if (k == Switches.Id.CAPTURE || k == Switches.Id.LOCK) onDo(k) else if (!deck.switches.flip(k)) onPage(deck.switches.window(k) ?: deck.switches.page(k))
+            if (k == Switches.Id.RECORD || k == Switches.Id.CAPTURE || k == Switches.Id.LOCK) onDo(k) else if (!deck.switches.flip(k)) onPage(deck.switches.window(k) ?: deck.switches.page(k))
             return
         }
         when (deck.key(x, y)) {
@@ -1060,8 +1093,8 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         /** Qué parte de la pantalla recorre el dedo para abrirlo entero. */
         const val REACH = 0.42f
         const val FOOT = 90f
-        /** Cuánto se espera a la imagen de detrás. */
-        private const val LATE_MS = 260L
+        /** Cuánto se espera a la imagen de detrás antes de entrar con el fondo de respaldo. */
+        private const val LATE_MS = 340L
         /** Lo que baja todo respecto a la barra de estado: pegado arriba del todo, quedaba lejos del dedo y apretado contra el borde. */
         private const val LOWER = 28f
         /** Lo que tardan las barras en guardarse solas. */

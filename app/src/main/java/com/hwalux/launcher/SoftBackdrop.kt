@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  * El fondo ya desenfocado, como textura pequeña que el cristal del escritorio muestrea directo.
  * Evita tres capas casi a pantalla completa por cuadro, que era lo que saturaba la GPU.
  */
-class SoftBackdrop(/** Para leer encima: lo muy claro se apaga en oscuro, y lo muy oscuro se aclara en claro. */ private val calm: Boolean = false) {
+class SoftBackdrop(/** Para leer encima: lo muy claro se apaga en oscuro, y lo muy oscuro se aclara en claro. */ private val calm: Boolean = false, private val panel: Boolean = false) {
     // Tres miniaturas en turno: el hilo de render puede seguir leyendo la del cuadro anterior.
     private val ring = arrayOfNulls<Bitmap>(3)
     private var turn = 0
@@ -144,10 +144,19 @@ class SoftBackdrop(/** Para leer encima: lo muy claro se apaga en oscuro, y lo m
             val q = IntArray(p.size)
             for (n in 0 until 3) { box(p, q, tw, th, r, true); box(q, p, tw, th, r, false) }
         }
-        if (dark) for (i in p.indices) p[i] = (0xFF shl 24) or
+        if (panel) for (i in p.indices) p[i] = panelTone(p[i], dark)
+        else if (dark) for (i in p.indices) p[i] = (0xFF shl 24) or
             ((p[i] shr 16 and 255) * 4 / 5 shl 16) or ((p[i] shr 8 and 255) * 4 / 5 shl 8) or ((p[i] and 255) * 4 / 5)
         if (calm) for (i in p.indices) p[i] = calmed(p[i], dark)
         return Bitmap.createBitmap(p, tw, th, Bitmap.Config.ARGB_8888)
+    }
+    /** El velo del panel ya oscurece la imagen. Levantar solo las sombras conserva la silueta y el color de las ventanas.
+     * Se calcula sobre la miniatura ya borrosa, nunca sobre el texto nítido ni en cada cuadro del gesto. */
+    private fun panelTone(pixel: Int, dark: Boolean): Int {
+        val red = pixel ushr 16 and 255; val green = pixel ushr 8 and 255; val blue = pixel and 255
+        // Una ganancia para los tres canales evita que los azules viren a gris. El negro puro permanece negro.
+        val factor = (if (dark) 146 else 208) + 14000 / (36 + maxOf(red, green, blue))
+        return (255 shl 24) or ((red * factor shr 8) shl 16) or ((green * factor shr 8) shl 8) or (blue * factor shr 8)
     }
     /** Un widget blanco tras el cristal oscuro dejaba el texto blanco sin contraste. El color se conserva; solo cambia cuánta luz lleva. */
     private fun calmed(c: Int, dark: Boolean): Int {

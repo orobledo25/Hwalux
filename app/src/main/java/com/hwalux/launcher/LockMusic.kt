@@ -245,10 +245,11 @@ internal object LockMusic {
     }
 
     fun start(ctx: Context) {
-        halt()
-        if (!(wanted(ctx) || island != null || shade != null || desks.isNotEmpty()) || !Badges.hasAccess(ctx)) { forget(); return }
+        if (!(wanted(ctx) || island != null || shade != null || desks.isNotEmpty()) || !Badges.hasAccess(ctx)) { halt(); forget(); return }
         val c = ctx.applicationContext; app = c
         prepareSong(c)
+        // Si ya estamos escuchando sesiones activas, evitamos desmontar y volver a registrar listeners Binder al abrir el panel.
+        if (sessions != null) { choose(); return }
         val me = ComponentName(c, BadgeService::class.java)
         try {
             val s = c.getSystemService(MediaSessionManager::class.java)
@@ -312,11 +313,14 @@ internal object LockMusic {
     private fun choose() {
         if (sessions == null) return
         val all = order.mapNotNull { heard[it]?.first }
+        // Una sola consulta Binder de playbackState por sesión en todo este ciclo (general + widget/cápsula).
+        val states = Array<PlaybackState?>(all.size) { i -> state(all[i]) }
         val ago = SystemClock.elapsedRealtime() - RECENT_MS
-        val c = all.firstOrNull { playing(state(it)) }
-            ?: all.firstOrNull { val s = state(it); s?.state == PlaybackState.STATE_PAUSED && s.lastPositionUpdateTime > ago }
-            ?: all.firstOrNull { !fresh && it.sessionToken == now?.sessionToken && state(it)?.state == PlaybackState.STATE_PAUSED }
-        chooseSong(all, c)
+        var c: MediaController? = null
+        for (i in all.indices) if (playing(states[i])) { c = all[i]; break }
+        if (c == null) for (i in all.indices) { val s = states[i]; if (s?.state == PlaybackState.STATE_PAUSED && s.lastPositionUpdateTime > ago) { c = all[i]; break } }
+        if (c == null && !fresh) for (i in all.indices) if (all[i].sessionToken == now?.sessionToken && states[i]?.state == PlaybackState.STATE_PAUSED) { c = all[i]; break }
+        chooseSong(all, c, states)
         if (c == null) { fresh = false; forget(); return }
         val same = c === now
         now = c
@@ -326,15 +330,17 @@ internal object LockMusic {
         fresh = false
     }
 
-    private fun chooseSong(all: List<MediaController>, general: MediaController?) {
+    private fun chooseSong(all: List<MediaController>, general: MediaController?, states: Array<PlaybackState?>) {
         if ((placed != true && island == null) || restoring) return
         val ctx = app ?: return
-        val candidates = all.mapNotNull { c ->
-            if (!shownOnDesk(ctx, c.packageName)) return@mapNotNull null
-            val s = state(c) ?: return@mapNotNull null
+        val candidates = ArrayList<MusicChoice.Session<MediaController>>(all.size)
+        for (i in all.indices) {
+            val c = all[i]
+            if (!shownOnDesk(ctx, c.packageName)) continue
+            val s = states[i] ?: continue
             val live = playing(s)
-            if (!live && s.state != PlaybackState.STATE_PAUSED) return@mapNotNull null
-            MusicChoice.Session(c, c.packageName, live, s.lastPositionUpdateTime)
+            if (!live && s.state != PlaybackState.STATE_PAUSED) continue
+            candidates.add(MusicChoice.Session(c, c.packageName, live, s.lastPositionUpdateTime))
         }
         val c = MusicChoice.pick(candidates, saved, songTime)
         val changed = c !== player

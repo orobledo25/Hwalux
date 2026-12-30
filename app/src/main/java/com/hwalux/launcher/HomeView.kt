@@ -102,6 +102,15 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             cancelDrag(); resizing = null; field = value
             // La carpeta abierta sigue abierta tras recargar: se busca la misma en lo nuevo.
             openFolder?.let { f -> value?.folders()?.firstOrNull { it.name == f.name && it.page == f.page && it.col == f.col && it.row == f.row }?.let { openFolder = it; panelPos.clear() } }
+            // Si el modelo recarga en segundo plano con una app abierta, re-enlazar la referencia para que siga ocultándose al volver.
+            fun rebind(a: AppInfo?): AppInfo? {
+                val key = a?.key ?: return null; val m = value ?: return a
+                return m.dock.firstOrNull { it.key == key }
+                    ?: m.items.firstNotNullOfOrNull { when (it) { is AppItem -> if (it.app.key == key) it.app else null; is FolderItem -> it.apps.firstOrNull { c -> c.key == key }; else -> null } }
+                    ?: m.allApps.firstOrNull { it.key == key } ?: a
+            }
+            launchApp = rebind(launchApp)?.also { launchIcon = it.icon }
+            asideApp = rebind(asideApp)
             anim.clear(); filling = filling?.onto(value)
             miniSheets.clear(); prepareSheets(); clampScroll(); sceneRev++; invalidate()
         }
@@ -988,9 +997,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         endRise(); stopWave()
         closing = false; returnProgress = 1f
         shot = picture; shotCut = 0f; apart = false
-        // Una apertura de antes desde la carpeta abierta no vale si la carpeta ya se cerró: su icono está ahora dentro.
+        // Una apertura de antes desde la carpeta abierta o el cajón no vale si ya se cerraron: su icono está ahora en el escritorio.
         hadWindow = launchProgress >= 0f && (launchPkg == pkg || launchPkg == null && launchWidget >= 0) &&
-            (launchWidget < 0 || placeWidget()) && (launchIn != IN_FOLDER || openFolder != null)
+            (launchWidget < 0 || placeWidget()) && (launchIn != IN_FOLDER || openFolder != null) && (launchIn != IN_DRAWER || drawerAmt > 0f)
         if (!hadWindow) {
             launchWidget = -1; launchPkg = pkg
             launchApp = app; launchIcon = app?.icon
@@ -1582,7 +1591,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun wearsBadge(a: AppInfo): Boolean {
         val m = model ?: return false; val f = openFolder
         if (launchFade || launchIn == IN_DRAWER) return false
-        return if (f != null) a in f.apps else a in m.dock || m.items.any { it is AppItem && it.app === a }
+        return if (f != null) f.apps.any { it.key == a.key }
+            else m.dock.any { it.key == a.key } || m.items.any { it is AppItem && it.app.key == a.key }
     }
 
     /** La ventana de la app está de verdad debajo del escenario, siguiendo a esta: sobra su imagen. */
@@ -3342,7 +3352,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var widgetChanged = false
 
     private fun sceneSignature(): Array<Any?> = arrayOf(
-        openFolder, folderTakes, hiddenApp, launchWidget, yielding, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
+        openFolder, folderTakes, hiddenKey, launchWidget, yielding, longHit, hoverMerge, photo, Badges.counts, badgesOn, sceneRev, scrollX0, dark, palette, Palettes.level,
         width, height, insetTop, insetBottom, System.currentTimeMillis() / 60000L,
     )
 
@@ -3450,8 +3460,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         } else clockRect.setEmpty()
         if (dockGlass) { glassRects.add(RectF(dockRect)); glassRadii.add(30f * d); glassPages.add(LOOSE) }
         if (m != null) {
+            val minGlassPage = max(0, floor(scrollX0 / w).toInt() - 1)
+            val maxGlassPage = ceil((scrollX0 + w) / w).toInt()
             for (it in m.items) {
                 if (it is AppItem && !budding(it) || merges.containsKey(it) || it === openFolder && folderTakes) continue
+                // Descartar páginas lejanas antes de reservar RectF cuando no hay arrastre ni reordenación activa.
+                if (it !== pulled && !anim.containsKey(it) && it.page !in minGlassPage..maxGlassPage) continue
                 val r = RectF(rects[it]!!); r.offset(-scrollX0, 0f)
                 if (it is WidgetItem && !ownGlass(it, r)) continue
                 if (r.right < 0 || r.left > w) continue
@@ -3850,8 +3864,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      */
     private fun miniSheet(apps: List<AppInfo>, from: Int, width: Float): android.graphics.Bitmap? {
         val n = min(9, apps.size - from)
-        val hidden = hiddenApp
-        if (hidden != null) for (k in 0 until n) if (apps[from + k] === hidden) return null
+        val hidden = hiddenKey
+        if (hidden != null) for (k in 0 until n) if (apps[from + k].key == hidden) return null
         val s = miniSheets[apps]
         if (s != null && abs(s.size - width) <= width * 0.2f && s.icons.size == n) {
             var same = true
@@ -3920,7 +3934,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             val x = ir.left + pad + (k % 3) * (ms + gap)
             val y = ir.top + pad + (k / 3) * (ms + gap)
             mini.set(x, y, x + ms, y + ms)
-            if (apps[from + k] !== hiddenApp) c.drawBitmap(apps[from + k].icon, null, mini, bmpPaint)
+            if (!isHidden(apps[from + k])) c.drawBitmap(apps[from + k].icon, null, mini, bmpPaint)
         }
     }
 
@@ -4004,6 +4018,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     // Desde el cajón solo se mueve su icono de allí: el del escritorio, si lo hay, sigue en su sitio. Escondiéndolo, se veía irse y volver
     // en el fondo difuminado.
     private val hiddenApp: AppInfo? get() = if (launchProgress >= 0f && launchIn != IN_DRAWER && !yielding && !(launchFade && (closing || held))) launchApp else null
+    /** Comparar por clave evita que una recarga del modelo deje sin ocultar el icono del escritorio y se vea duplicado al volver. */
+    private val hiddenKey: String? get() = hiddenApp?.key
+    private fun isHidden(a: AppInfo): Boolean = hiddenKey != null && a.key == hiddenKey
 
     /** Opacidad del contenido del panel de carpeta (0..1); las miniaturas usan la inversa. */
     private val panelContent: Float get() {
@@ -4030,7 +4047,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         for (k in 0 until min(f.slots, f.apps.size)) {
             bigSlot(f, r, k, slot)
             if (gap in 0..k && k + 1 < f.slots) mix(slot, bigSlot(f, r, k + 1, next), holeSize())
-            if (f.apps[k] !== hiddenApp && !diving(f, f.apps[k])) {
+            if (!isHidden(f.apps[k]) && !diving(f, f.apps[k])) {
                 // El icono tocado se hunde: se ve qué se va a abrir antes de soltar.
                 val ps = pressScale(f.apps[k])
                 if (ps < 1f) { val cut = slot.width() * (1f - ps) * 0.9f; slot.inset(cut, cut) }
@@ -4053,8 +4070,11 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             bmpPaint.alpha = (255 * (1f - ((SystemClock.uptimeMillis() - bornAt) / 200f).coerceIn(0f, 1f))).toInt()
             c.drawBitmap(g, null, ghostBox, bmpPaint); bmpPaint.alpha = 255
         }
+        val minVisPage = if (width > 0) max(0, floor((scrollX0 - cellW * 2f) / width).toInt()) else 0
+        val maxVisPage = if (width > 0) ceil((scrollX0 + width + cellW * 2f) / width).toInt() else Int.MAX_VALUE
         for (item in m.items) {
             if (onlyPage != ALL && item.page != onlyPage) continue
+            if (onlyPage == ALL && !anim.containsKey(item) && item !== pulled && item.page !in minVisPage..maxVisPage) continue
             ir.set(rects[item]!!); ir.offset(-scrollX0, 0f)
             if (ir.right < -cellW * 2 || ir.left > width + cellW * 2) continue
             if (item is WidgetItem) { drawStackDots(c, item, ir); continue }
@@ -4073,7 +4093,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             val label: String = when (item) {
                 is AppItem -> {
                     if (budding(item)) { drawBud(c, item, ir); continue }
-                    if (item.app !== hiddenApp) c.drawBitmap(item.app.icon, null, ir, bmpPaint); item.app.label
+                    if (!isHidden(item.app)) c.drawBitmap(item.app.icon, null, ir, bmpPaint); item.app.label
                 }
                 is FolderItem -> {
                     // Con la carpeta abierta sus miniaturas "viajan" al panel: se ocultan aquí.
@@ -4088,7 +4108,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 is WidgetItem -> ""
             }
             when (item) {
-                is AppItem -> if (item.app !== hiddenApp) drawBadge(c, ir, badgeCount(item.app))
+                is AppItem -> if (!isHidden(item.app)) drawBadge(c, ir, badgeCount(item.app))
                 is FolderItem -> if (item !== openFolder) drawBadge(c, ir, badgeCount(item.apps), radiusOf(item, ir))
                 else -> {}
             }
@@ -4110,7 +4130,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun drawDock(c: Canvas, m: HomeModel, rects: List<RectF>) {
         val r = RectF()
         for (i in m.dock.indices) {
-            if (m.dock[i] === hiddenApp) continue
+            if (isHidden(m.dock[i])) continue
             r.set(rects[i])
             val ps = pressScale(m.dock[i])
             if (ps < 1f) { val cx = r.centerX(); val cy = r.centerY(); val hw = r.width() * ps / 2; val hh = r.height() * ps / 2; r.set(cx - hw, cy - hh, cx + hw, cy + hh) }
@@ -4360,7 +4380,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 r.set(l, t, l + r.width() * sx, t + r.height() * sy)
                 bmpPaint.alpha = (255 * p.coerceIn(0f, 1f) * p.coerceIn(0f, 1f)).toInt()
             }
-            if (f.apps[i] !== hiddenApp) { canvas.drawBitmap(f.apps[i].icon, null, r, bmpPaint); if (panelContent > 0.9f) drawBadge(canvas, r, badgeCount(f.apps[i])) }
+            if (!isHidden(f.apps[i])) { canvas.drawBitmap(f.apps[i].icon, null, r, bmpPaint); if (panelContent > 0.9f) drawBadge(canvas, r, badgeCount(f.apps[i])) }
             if (showLabels && textA > 0) {
                 val text = shortLabel(f.apps[i].label, cellW2 - 6f * d)
                 canvas.drawText(text, 0, text.length, r.centerX(), r.bottom + 16f * d, labelPaint)
@@ -4388,7 +4408,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             // Las miniaturas se asoman en su sitio mientras la página de delante se encoge y se va.
             val a = ((1f - p) / 0.6f).coerceIn(0f, 1f)
             if (a > 0.004f) for (i in 0 until nMini) {
-                if (f.apps[i] === hiddenApp) continue
+                if (isHidden(f.apps[i])) continue
                 miniSlot(f, from, i, mini)
                 val k = mini.width() * 0.09f * (1f - a); mini.inset(k, k)
                 bmpPaint.alpha = (255 * a * a * (3f - 2f * a)).toInt()

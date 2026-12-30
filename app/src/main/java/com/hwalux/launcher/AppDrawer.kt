@@ -813,9 +813,10 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
             if (cw != shortW) { short.clear(); shortW = cw }
             var top = 0f
             for (ri in rows.indices) {
+                if (top > visBottom) break
                 val row = rows[ri]
                 val h = if (row.letter != null) headerH else cellH
-                if (top + h >= visTop && top <= visBottom) {
+                if (top + h >= visTop) {
                     val y = top + (max(top - scroll.scrollY, 0f) * stretch * 0.3f).roundToInt()
                     // Se desvanece por filas al llegar a los bordes: el desvanecido del sistema crea capas en cada cuadro.
                     val low = scroll.scrollY + scroll.height - lift - y
@@ -848,6 +849,7 @@ class AppDrawer(context: Context, private val host: Host) : FrameLayout(context)
         private fun appAt(x: Float, y: Float, out: RectF): AppInfo? {
             var top = 0f
             for (ri in rows.indices) {
+                if (top > y) break
                 val row = rows[ri]
                 val h = if (row.letter != null) headerH else cellH
                 if (y >= top && y < top + h && row.letter == null) {

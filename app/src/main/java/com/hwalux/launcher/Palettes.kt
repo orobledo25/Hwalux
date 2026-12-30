@@ -152,6 +152,39 @@ object Palettes {
     fun setIndex(ctx: Context, i: Int) =
         prefs(ctx).edit().putInt("palette", i).apply()
 
+    /**
+     * Dos tonos para controles activos del panel, partículas y grabación. Por defecto usa el azul EMUI;
+     * si la persona activa «Usar color de la luz en el panel», extrae los dos tonos principales de su paleta
+     * ajustando la luminosidad para que los iconos blancos conserven contraste incluso en Solar o Grafito.
+     */
+    fun panelColors(ctx: Context): IntArray {
+        if (!Shade.lightTint(ctx)) return intArrayOf(0xFF0A59F7.toInt(), 0xFF2470FF.toInt())
+        val pal = all[index(ctx).coerceIn(0, all.size - 1)]
+        fun fit(c: FloatArray): Int {
+            var r = c[0] * 0.72f + c[3] * 0.28f
+            var g = c[1] * 0.72f + c[4] * 0.28f
+            var b = c[2] * 0.72f + c[5] * 0.28f
+            val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            if (lum > 0.45f) {
+                val k = 0.45f / lum
+                r *= k; g *= k; b *= k
+            } else if (lum < 0.19f) {
+                val k = ((0.19f - lum) / (1f - lum)).coerceIn(0f, 0.55f)
+                r += (1f - r) * k; g += (1f - g) * k; b += (1f - b) * k
+            }
+            return android.graphics.Color.rgb((r.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+                (g.coerceIn(0f, 1f) * 255f + 0.5f).toInt(), (b.coerceIn(0f, 1f) * 255f + 0.5f).toInt())
+        }
+        return intArrayOf(fit(pal.c[0]), fit(pal.c[1]))
+    }
+
+    /** Aclara un color hacia blanco en proporción [k] (0..1), útil para halos y partículas sobre fondo oscuro. */
+    fun lighten(color: Int, k: Float): Int {
+        val t = k.coerceIn(0f, 1f)
+        fun ch(shift: Int): Int { val v = color ushr shift and 255; return (v + (255 - v) * t + 0.5f).toInt().coerceIn(0, 255) }
+        return android.graphics.Color.rgb(ch(16), ch(8), ch(0))
+    }
+
     fun apply(shader: RuntimeShader, idx: Int, dark: Boolean, lvl: Float = level) {
         val c = colors(idx, dark, lvl)
         shader.setFloatUniform("iLevel", lvl)

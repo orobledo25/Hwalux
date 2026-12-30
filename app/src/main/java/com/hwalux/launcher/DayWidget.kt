@@ -19,10 +19,12 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.RenderNode
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.text.TextPaint
 import android.text.TextUtils
@@ -69,7 +71,11 @@ class DayView(ctx: Context) : LiveView(ctx) {
     private val back = Paint(Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val path = Path(); private val box = RectF()
+    /** El cielo con clima va en su propio nodo: así la brisa breve de 4 s no regraba texto ni citas. */
+    private val skyNode = RenderNode("hg-day-sky")
     private val page = RenderNode("hg-day")
+    private val skyShader by lazy { RuntimeShader(ATMOSPHERE) }
+    private val skyPaint by lazy { Paint().apply { shader = skyShader } }
 
     // ---------------- Datos ----------------
 
@@ -152,7 +158,41 @@ class DayView(ctx: Context) : LiveView(ctx) {
         else context.startActivity(WeatherWidget.open(context, sky != null))
     }
 
-    private fun redraw() { wroteW = 0; told = -1L; invalidate() }
+    private fun redraw() { wroteW = 0; skyNode.discardDisplayList(); told = -1L; invalidate() }
+
+    // ---------------- Brisa breve del cielo ----------------
+
+    /** Segundos que le quedan de movimiento al volver al escritorio, tiempo acumulado y cuándo se animó. */
+    private var breezeLeft = 0f
+    private var breezeAge = 0f
+    private var skyTime = (System.nanoTime() / 1_000_000L % 200_000L) / 1000f
+    private var greetedAt = 0L
+    private var partlyOff = false
+    /** Estado interpolado del clima (nubes, lluvia, nieve, niebla, gris, tormenta) para transiciones suaves al arrastrar el sol. */
+    private val curSky = FloatArray(6)
+    private var skySeeded = false
+    private val startBreeze = Runnable {
+        if (!hasSkyMotion()) return@Runnable
+        if (breezeLeft <= 0f) breezeAge = 0f
+        breezeLeft = MOVE_S; greetedAt = SystemClock.uptimeMillis(); invalidate()
+    }
+    private fun hasSkyMotion(): Boolean {
+        val w = weatherParams(activeSymbol())
+        return w[0] > 0.01f || w[1] > 0.01f || w[2] > 0.01f || w[3] > 0.01f || curSky[0] > 0.01f || curSky[1] > 0.01f || curSky[2] > 0.01f || curSky[3] > 0.01f
+    }
+    private fun greet(now: Boolean) {
+        if (fixed != 0L || !hasSkyMotion()) return
+        if (!now && greetedAt != 0L && SystemClock.uptimeMillis() - greetedAt < AGAIN_MS) return
+        removeCallbacks(startBreeze); postDelayed(startBreeze, 450L)
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); greet(false) }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(startBreeze); breezeLeft = 0f }
+    override fun moved() {
+        val edge = atX < -1f || atX + width > resources.displayMetrics.widthPixels + 1f
+        if (partlyOff && !edge) greet(false)
+        partlyOff = edge
+    }
+    override val ambient: Boolean get() = breezeLeft > 0f && hasSkyMotion()
 
     private var listening = false
     private val changes = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { sunDay = Long.MIN_VALUE; look(true) } }
@@ -176,7 +216,7 @@ class DayView(ctx: Context) : LiveView(ctx) {
                 })
                 watch(); look(false)
             } else {
-                Ears.off(app, changes); removeCallbacks(minute); removeCallbacks(reread)
+                Ears.off(app, changes); removeCallbacks(minute); removeCallbacks(reread); removeCallbacks(startBreeze); breezeLeft = 0f
                 if (watched) { watched = false; Ears.run { app.contentResolver.unregisterContentObserver(edited) } }
             }
         } catch (_: Throwable) { }
@@ -185,8 +225,14 @@ class DayView(ctx: Context) : LiveView(ctx) {
         if (watched || !Agenda.allowed(context)) return
         watched = true; val app = context.applicationContext; Ears.run { app.contentResolver.registerContentObserver(Agenda.uri, true, edited) }
     }
-    /** Al volver de dar el permiso del calendario. */
-    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has && listening && agenda?.allowed == false && Agenda.allowed(context)) { watch(); fetch() } }
+    /** Al volver de dar el permiso del calendario o al regresar al escritorio. */
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has) {
+            if (listening && agenda?.allowed == false && Agenda.allowed(context)) { watch(); fetch() }
+            greet(false)
+        } else removeCallbacks(startBreeze)
+    }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); redraw() }
 
     /** Lo de este minuto. Lo que cuesta leer (calendario y pronóstico) solo si ha cambiado o ha pasado un rato. */
@@ -207,7 +253,13 @@ class DayView(ctx: Context) : LiveView(ctx) {
         Agenda.load(app, today, today) { d ->
             val o = try { if (Weather.enabled(app)) Weather.outlook(app) else null } catch (_: Throwable) { null }
             val s = sunOf(app, today)
-            post { if (id == asked) { agenda = d; sky = o; rise = s.first; set = s.second; sunDay = today.toEpochDay(); redraw() } }
+            post {
+                if (id == asked) {
+                    val turned = o?.now?.symbol != sky?.now?.symbol
+                    agenda = d; sky = o; rise = s.first; set = s.second; sunDay = today.toEpochDay(); redraw()
+                    if (turned && isAttachedToWindow) greet(true)
+                }
+            }
         }
     }
 
@@ -330,17 +382,43 @@ class DayView(ctx: Context) : LiveView(ctx) {
             ev(L("Cena en familia", "Family dinner"), ms(20, 0)), ev(L("Reunión de equipo", "Team meeting"), ms(9, 0, 1), 1L)), 27, 15, "clearsky_day")
         val ahead = (1..36).map { val a = fixed + it * HOUR; Weather.Hour(a, 14 + (12 * sin(Math.PI * Instant.ofEpochMilli(a).atZone(z).hour / 24)).toInt(), if (h in 12..19 && it == 4) "rain" else "clearsky_day") }
         sky = Weather.Outlook(Weather.Now(if (h < 12) 18 else 26, if (h in 12..19) "partlycloudy_day" else "clearsky_day"), 27, 15, ahead.take(6), ahead)
+        skySeeded = false
         redraw()
     }
 
     override fun step(dt: Float): Boolean {
-        if (shown < 0f) return false
-        if (holding) return true
-        // Suelto, vuelve al ahora con un rebote corto.
-        val x = shown - real
-        speed += (-150f * x - 13f * speed) * dt; shown = (shown + speed * dt).coerceIn(0f, 1f); wroteW = 0
-        if (abs(shown - real) < 0.0012f && abs(speed) < 0.01f) { shown = -1f; speed = 0f; return false }
-        return true
+        var need = false
+        if (shown >= 0f) {
+            if (holding) need = true
+            else {
+                // Suelto, vuelve al ahora con un rebote corto.
+                val x = shown - real
+                speed += (-150f * x - 13f * speed) * dt; shown = (shown + speed * dt).coerceIn(0f, 1f); wroteW = 0
+                if (abs(shown - real) < 0.0012f && abs(speed) < 0.01f) { shown = -1f; speed = 0f } else need = true
+            }
+        }
+        // Transición suave entre climas al arrastrar el sol a otras horas.
+        val goal = weatherParams(activeSymbol())
+        var blend = false
+        if (!skySeeded) { goal.copyInto(curSky); skySeeded = true }
+        else {
+            val k = (1f - kotlin.math.exp(-dt * 8.5f)).coerceIn(0f, 1f)
+            for (i in curSky.indices) {
+                val diff = goal[i] - curSky[i]
+                if (abs(diff) > 0.003f) { curSky[i] += diff * k; blend = true } else curSky[i] = goal[i]
+            }
+        }
+        if (breezeLeft > 0f && hasSkyMotion()) {
+            breezeLeft = (breezeLeft - dt).coerceAtLeast(0f); breezeAge += dt
+            val enter = min(breezeAge / 0.55f, 1f)
+            val exit = (breezeLeft / 1.8f).coerceIn(0f, 1f)
+            skyTime += dt * enter * enter * (3f - 2f * enter) * exit * exit * (3f - 2f * exit)
+            skyNode.discardDisplayList()
+        } else if (breezeLeft > 0f) {
+            breezeLeft = 0f
+        }
+        if (need || blend) skyNode.discardDisplayList()
+        return need || blend
     }
 
     // ---------------- Dibujo ----------------
@@ -350,17 +428,125 @@ class DayView(ctx: Context) : LiveView(ctx) {
     /** El cristal deja ver el fondo desenfocado: se repite con el escritorio, y nada más. */
     override val rides: Boolean get() = true
 
+    private fun activeSymbol(): String {
+        val p = peek
+        return (if (p != 0L) skyAt(p)?.symbol else null) ?: sky?.now?.symbol ?: "clearsky_day"
+    }
+
+    /** Convierte el símbolo de pronóstico en densidades sutiles de nubes, lluvia, nieve, niebla, velo gris y tormenta. */
+    private fun weatherParams(symbol: String): FloatArray {
+        val s = symbol.substringBefore('_')
+        val force = when { s.startsWith("light") -> 0.45f; s.startsWith("heavy") -> 1f; else -> 0.72f }
+        val storm = "thunder" in s; val sleet = "sleet" in s
+        val rain = if ("rain" in s || sleet) force * (if (sleet) 0.6f else 1f) else 0f
+        val snow = if ("snow" in s || sleet) force * (if (sleet) 0.6f else 1f) else 0f
+        val showers = "showers" in s
+        val clouds = when {
+            storm || rain > 0f || snow > 0f -> if (showers) 0.68f else 0.88f
+            s == "cloudy" -> 0.82f
+            s == "partlycloudy" -> 0.52f
+            s == "fair" -> 0.34f
+            s == "fog" -> 0.48f
+            else -> 0f
+        }
+        val grey = when {
+            storm -> 0.90f
+            rain > 0f || snow > 0f -> if (showers) 0.55f else 0.78f
+            s == "cloudy" -> 0.62f
+            s == "fog" -> 0.68f
+            s == "partlycloudy" -> 0.16f
+            else -> 0f
+        }
+        val fog = if (s == "fog") 1f else 0f
+        return floatArrayOf(clouds, rain, snow, fog, grey, if (storm) 1f else 0f)
+    }
+
+    private fun skyColors(night: Boolean, sun: Boolean, k: Float): Pair<Int, Int> {
+        val warm = 1f - ramp(0.2f, 0.5f, k); val dusk = ramp(0.8f, 1f, k)
+        fun skyTone(blue: Int, dawn: Int, pink: Int) = WidgetTint.blend(WidgetTint.blend(blue, dawn, warm), pink, dusk)
+        val a: Int; val b: Int
+        if (!sun) { a = if (night) 0xFF10163A.toInt() else 0xFFCDD2F5.toInt(); b = if (night) 0xFF2B1F58.toInt() else 0xFFBFB6EA.toInt() }
+        else if (night) { a = skyTone(0xFF1F3F8F.toInt(), 0xFF26356E.toInt(), 0xFF2C2F78.toInt()); b = skyTone(0xFF4A3A92.toInt(), 0xFF7A4A63.toInt(), 0xFF8A4468.toInt()) }
+        else { a = skyTone(0xFFCFE2FF.toInt(), 0xFFDFE9FF.toInt(), 0xFFDAD4FF.toInt()); b = skyTone(0xFFDCD6FF.toInt(), 0xFFFFE6D2.toInt(), 0xFFFFD2CC.toInt()) }
+        return Pair(a, b)
+    }
+
+    private fun setColor(name: String, c: Int) = skyShader.setFloatUniform(name, Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
+
+    /** Pasa la hora y el clima actual (o el de la hora a la que se arrastra el sol) al cielo translúcido. */
+    private fun tuneSky(w: Float, h: Float, night: Boolean, tall: Boolean, u: Float, sun: Boolean, k: Float) {
+        if (!skySeeded) { weatherParams(activeSymbol()).copyInto(curSky); skySeeded = true }
+        val (baseA, baseB) = skyColors(night, sun, k)
+        val clouds = curSky[0]; val rain = curSky[1]; val snow = curSky[2]; val fog = curSky[3]; val grey = curSky[4]; val storm = curSky[5]
+        val overcastA = when {
+            !sun -> if (night) 0xFF131932.toInt() else 0xFFBFC7DC.toInt()
+            storm > 0.5f -> if (night) 0xFF1E2744.toInt() else 0xFFB8C4DB.toInt()
+            rain > 0f -> if (night) 0xFF223452.toInt() else 0xFFC0CFE2.toInt()
+            snow > 0f -> if (night) 0xFF2D415E.toInt() else 0xFFD4E0EE.toInt()
+            else -> if (night) 0xFF293B5C.toInt() else 0xFFCCD7E8.toInt()
+        }
+        val overcastB = when {
+            !sun -> if (night) 0xFF242B48.toInt() else 0xFFCDD4E4.toInt()
+            storm > 0.5f -> if (night) 0xFF333D5E.toInt() else 0xFFC9D2E4.toInt()
+            rain > 0f -> if (night) 0xFF364B6B.toInt() else 0xFFD0DCEB.toInt()
+            snow > 0f -> if (night) 0xFF475E7B.toInt() else 0xFFE3ECF6.toInt()
+            else -> if (night) 0xFF3F5275.toInt() else 0xFFDCE4F0.toInt()
+        }
+        // Solo un matiz atmosférico (máx. 46 %) para conservar siempre la calidez/hora y el aspecto cristal.
+        val a = WidgetTint.blend(baseA, overcastA, grey * 0.46f)
+        val b = WidgetTint.blend(baseB, overcastB, grey * 0.46f)
+        val warm = 1f - ramp(0.2f, 0.5f, k); val dusk = ramp(0.8f, 1f, k)
+        val lit = when {
+            !sun -> if (night) 0xFF6B7AB0.toInt() else 0xFFF2F4FF.toInt()
+            night -> WidgetTint.blend(WidgetTint.blend(0xFFDCEBFF.toInt(), 0xFFFFDFC6.toInt(), warm * 0.7f), 0xFFFFC9C0.toInt(), dusk * 0.75f)
+            else -> WidgetTint.blend(WidgetTint.blend(0xFFFFFFFF.toInt(), 0xFFFFF5EB.toInt(), warm * 0.6f), 0xFFFFE5DD.toInt(), dusk * 0.65f)
+        }
+        val spare = max(h - (if (tall) 344f else 168f) * u, 0f)
+        val listTop = h - 12f * u - (if (tall) 164f * u + min(spare * 0.3f, 30f * u) else 52f * u + min(spare * 0.25f, 12f * u))
+        val flash = if (storm > 0.5f && breezeLeft > 0f) {
+            val it = breezeAge - 1.2f
+            if (it in 0f..0.7f) (0.20f * kotlin.math.exp(-it * 7f) * (0.75f + 0.25f * cos(it * 36f))) else 0f
+        } else 0f
+        skyShader.setFloatUniform("iSize", w, h)
+        skyShader.setFloatUniform("iDp", d)
+        skyShader.setFloatUniform("iTime", skyTime)
+        skyShader.setFloatUniform("iDrift", k)
+        skyShader.setFloatUniform("iCalm", listTop)
+        skyShader.setFloatUniform("iDark", if (night) 1f else 0f)
+        setColor("iTop", a); setColor("iLow", b); setColor("iLit", lit)
+        skyShader.setFloatUniform("iCloud", clouds)
+        skyShader.setFloatUniform("iRain", rain)
+        skyShader.setFloatUniform("iSnow", snow)
+        skyShader.setFloatUniform("iFog", fog)
+        skyShader.setFloatUniform("iFlash", flash)
+    }
+
     override fun paint(c: Canvas, soft: Shader) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         back.shader = soft
         c.save(); c.translate(-atX, -atY); c.drawRect(atX - 1f, atY - 1f, atX + w + 1f, atY + h + 1f, back); c.restore()
-        if (!c.isHardwareAccelerated) { write(c, w, h); return }
-        if (wroteW != width || wroteH != height || wroteCorner != corner || !page.hasDisplayList()) {
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val tall = h > w * 0.72f
+        val u = if (tall) min(w / 360f, h / 344f) else min(w / 360f, h / 168f)
+        val arc = along(); val k = place
+        if (!c.isHardwareAccelerated) {
+            val (a, b) = skyColors(night, arc.sun, k)
+            fill.shader = LinearGradient(0f, 0f, w, h, fade(a, 0.82f), fade(b, 0.82f), Shader.TileMode.CLAMP); c.drawRect(-1f, -1f, w + 1f, h + 1f, fill); fill.shader = null
+            write(c, w, h); return
+        }
+        val stale = wroteW != width || wroteH != height || wroteCorner != corner
+        if (stale || !skyNode.hasDisplayList()) {
+            tuneSky(w, h, night, tall, u, arc.sun, k)
+            skyNode.setPosition(0, 0, width, height); skyNode.setUseCompositingLayer(true, null)
+            val r = skyNode.beginRecording(); try { r.drawRect(0f, 0f, w, h, skyPaint) } finally { skyNode.endRecording() }
+        }
+        if (stale || !page.hasDisplayList()) {
             wroteW = width; wroteH = height; wroteCorner = corner
             page.setPosition(0, 0, width, height); page.setUseCompositingLayer(true, null)
             val r = page.beginRecording(); try { write(r, w, h) } finally { page.endRecording() }
         }
+        c.drawRenderNode(skyNode)
         page.translationX = atX.roundToInt() - atX; page.translationY = atY.roundToInt() - atY
         c.drawRenderNode(page)
     }
@@ -383,14 +569,8 @@ class DayView(ctx: Context) : LiveView(ctx) {
         val arc = along(); val sun = arc.sun; val k = place; val p = peek
         if (p != told) { told = p; tops = head(p); list = if (p != 0L) rowsAt(p) else rows() }
         ink = if (night) Color.WHITE else 0xFF1C2440.toInt()
-        // Los colores del cielo: cálidos por la mañana, azules por la tarde, rosados al ponerse el sol y casi negros o lila de noche.
         val warm = 1f - ramp(0.2f, 0.5f, k); val dusk = ramp(0.8f, 1f, k)
         fun sky(blue: Int, dawn: Int, pink: Int) = WidgetTint.blend(WidgetTint.blend(blue, dawn, warm), pink, dusk)
-        val a: Int; val b: Int
-        if (!sun) { a = if (night) 0xFF10163A.toInt() else 0xFFCDD2F5.toInt(); b = if (night) 0xFF2B1F58.toInt() else 0xFFBFB6EA.toInt() }
-        else if (night) { a = sky(0xFF1F3F8F.toInt(), 0xFF26356E.toInt(), 0xFF2C2F78.toInt()); b = sky(0xFF4A3A92.toInt(), 0xFF7A4A63.toInt(), 0xFF8A4468.toInt()) }
-        else { a = sky(0xFFCFE2FF.toInt(), 0xFFDFE9FF.toInt(), 0xFFDAD4FF.toInt()); b = sky(0xFFDCD6FF.toInt(), 0xFFFFE6D2.toInt(), 0xFFFFD2CC.toInt()) }
-        fill.shader = LinearGradient(0f, 0f, w, h, fade(a, 0.82f), fade(b, 0.82f), Shader.TileMode.CLAMP); c.drawRect(-1f, -1f, w + 1f, h + 1f, fill); fill.shader = null
 
         // Lo que la tarjeta tenga de más alta se reparte entre los textos, el arco y la lista.
         val spare = max(h - (if (tall) 344f else 168f) * u, 0f); val down = min(spare * 0.35f, 16f * u)
@@ -403,8 +583,9 @@ class DayView(ctx: Context) : LiveView(ctx) {
         val sx = px(k); val sy = py(k)
         val glow = if (!sun) 0xFFAAB4FF.toInt() else sky(0xFFFFB14A.toInt(), 0xFFFFC46B.toInt(), 0xFFFF9068.toInt())
         halo(c, w, h, sx, sy, (if (tall) 170f else 150f) * u, glow, if (night) 0.35f else 0.52f)
+        val starFade = (1f - curSky[0] * 0.75f).coerceIn(0.15f, 1f)
         if (!sun && night) for (i in 1..17) {
-            fill.color = fade(ink, 0.25f + 0.12f * (i % 4))
+            fill.color = fade(ink, (0.25f + 0.12f * (i % 4)) * starFade)
             c.drawCircle((37 * i * i + 61 * i) % 340 / 360f * w + 10f * u, ((29 * i * i + 17 * i) % 110 + 8f) * u, (0.7f + 0.25f * (i % 3)) * u, fill)
         }
         path.reset(); for (i in 0..40) { val t = i / 40f; if (i == 0) path.moveTo(px(t), py(t)) else path.lineTo(px(t), py(t)) }
@@ -504,5 +685,98 @@ class DayView(ctx: Context) : LiveView(ctx) {
         const val LOW = -0.83f
         /** Lo que le falta al arco por cada lado para ser media elipse. */
         const val EDGE = 0.07f
+        /** Brisa suave al volver al escritorio y pausa mínima antes de repetirla. */
+        const val MOVE_S = 4.2f
+        const val AGAIN_MS = 45_000L
+        /** Cielo translúcido sobre el cristal: degradado por hora + nubes, lluvia, nieve o bruma contenidas encima de la lista. */
+        const val ATMOSPHERE = """
+float hash(float2 p) { p = fract(p * float2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return abs(fract((p.x + p.y) * p.x * 0.713) * 2.0 - 1.0); }
+float noise(float2 p) {
+    float2 i = floor(p); float2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), f.x), mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(float2 p) {
+    float v = 0.0; float a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = float2(p.x * 1.62 - p.y * 1.18, p.x * 1.18 + p.y * 1.62) + 7.3; a *= 0.5; }
+    return v;
+}
+uniform float2 iSize;
+uniform float iDp;
+uniform float iTime;
+uniform float iDrift;
+uniform float iCalm;
+uniform float iDark;
+uniform float3 iTop;
+uniform float3 iLow;
+uniform float3 iLit;
+uniform float iCloud;
+uniform float iRain;
+uniform float iSnow;
+uniform float iFog;
+uniform float iFlash;
+
+half4 main(float2 p) {
+    float2 uv = p / max(iSize, float2(1.0));
+    float diag = clamp((uv.x * 0.45 + uv.y * 0.55), 0.0, 1.0);
+    float3 col = mix(iTop, iLow, diag);
+    float alpha = 0.80;
+    float side = min(iSize.x, iSize.y);
+    float2 u = p / max(side, 1.0);
+    // Los efectos viven sobre todo arriba y se desvanecen antes de la tarjeta inferior de eventos.
+    float upper = 1.0 - smoothstep(iCalm * 0.52, iCalm + 18.0 * iDp, p.y);
+
+    if (iCloud > 0.005) {
+        float2 q = float2(u.x * 1.35 + iTime * 0.042 + iDrift * 0.55, u.y * 2.15);
+        float n = fbm(q + 0.34 * fbm(q * 1.35 - iTime * 0.022));
+        float lift = fbm(q + float2(0.09, -0.15));
+        float need = mix(0.68, 0.34, iCloud) + 0.14 * uv.y;
+        float wisp = smoothstep(need, need + 0.25, n) * (0.28 + 0.72 * upper);
+        float lit = clamp(0.62 + 2.1 * (n - lift), 0.28, 1.0);
+        float3 shade = mix(mix(iTop, iLow, 0.45), iLit, lit);
+        float strength = mix(0.40, 0.54, iDark);
+        col = mix(col, shade, wisp * strength);
+        alpha = min(alpha + wisp * 0.06, 0.88);
+    }
+    if (iFog > 0.005) {
+        float f = 0.0;
+        for (int i = 0; i < 2; i++) {
+            float k = float(i);
+            f += smoothstep(0.38, 0.82, noise(float2(u.x * (1.1 + 0.45 * k) + (iTime * 0.045 + iDrift * 0.4) * (1.0 - 2.0 * k), u.y * 4.2 + k * 7.0)));
+        }
+        float3 mist = mix(float3(0.92, 0.95, 1.0), float3(0.68, 0.75, 0.90), iDark);
+        col = mix(col, mist, 0.16 * f * iFog * (0.35 + 0.65 * upper));
+    }
+    if (iRain > 0.005) {
+        float3 dropTint = mix(float3(0.28, 0.48, 0.86), float3(0.76, 0.87, 1.0), iDark);
+        for (int i = 0; i < 2; i++) {
+            float k = float(i); float z = 1.0 - 0.25 * k;
+            float2 q = float2(p.x + p.y * 0.14, p.y) / (iDp * z);
+            float w = 13.0; float cx = floor(q.x / w); float h = hash(float2(cx, 5.0 + k * 17.0));
+            float len = 76.0; float v = q.y / len - (iTime * (2.2 + 0.6 * h) + iDrift * 1.4) + h * 9.0;
+            float on = step(1.0 - iRain * 0.52, hash(float2(cx + k * 31.0, floor(v))));
+            float fy = fract(v); float fx = abs(fract(q.x / w) - 0.25 - 0.5 * h) * w;
+            float drop = (1.0 - smoothstep(0.30, 0.90, fx)) * smoothstep(0.66, 0.90, fy) * (1.0 - smoothstep(0.95, 1.0, fy));
+            float kDrop = drop * on * (0.24 - 0.06 * k) * upper;
+            col = mix(col, dropTint, kDrop);
+        }
+    }
+    if (iSnow > 0.005) {
+        for (int i = 0; i < 2; i++) {
+            float k = float(i); float cell = (26.0 - 5.0 * k) * iDp;
+            float2 q = p + float2(sin((iTime * 0.65 + iDrift * 2.0) + k * 2.0 + p.y / (44.0 * iDp)) * 4.5 * iDp, -(iTime * (18.0 - 4.0 * k) + iDrift * 32.0) * iDp);
+            float2 id = floor(q / cell); float h = hash(id + k * 19.0);
+            float2 at = (float2(hash(id + 4.1 + k), hash(id + 8.7 + k)) * 0.6 + 0.2) * cell;
+            float r = (0.85 + 1.1 * h) * (1.0 - 0.16 * k) * iDp;
+            float e = length(q - id * cell - at);
+            float fl = step(1.0 - iSnow * 0.72, hash(id + 41.0 + k)) * (0.68 - 0.18 * k) * (1.0 - smoothstep(r * 0.45, r * 1.15, e)) * upper;
+            col = mix(col, float3(1.0), fl);
+        }
+    }
+    col += float3(0.78, 0.85, 1.0) * iFlash * upper;
+    // Grano imperceptible para evitar franjas en el degradado del cristal.
+    col += (hash(p + 0.5) - 0.5) / 180.0;
+    return half4(half3(clamp(col, float3(0.0), float3(1.0))) * half(alpha), half(alpha));
+}
+"""
     }
 }

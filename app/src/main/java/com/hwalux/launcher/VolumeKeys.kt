@@ -159,7 +159,7 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
     /** Hecha de antemano y guardada, con sus sombreadores: así pulsar solo tiene que sacarla. */
     private var spare: Pill? = null
     private fun night() = Prefs.isDark(svc)
-    private fun look() = HomeSettings.load(svc).let { Triple(it.blurDp, it.refractDp, it.tintPct) }
+    private fun look() = HomeSettings.load(svc).let { listOf(it.blurDp, it.refractDp, it.tintPct, Shade.lightTint(svc), Palettes.index(svc)) }
     /** Se rehace, sin prisa, si cambió el tono o el cristal que eligió la persona. */
     private val prepare = Runnable { val s = spare; if (view == null && (s == null || s.dark != night() || s.look != look())) spare = Pill(night()) }
     private val leave = Runnable { view?.go(false) }
@@ -183,7 +183,11 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
      * misma, así que nadie más avisa. Se recoge y suelta a la vez la imagen, que si no sale arrastrando un trozo de lo anterior. Android solo
      * cuenta que hubo un toque, no dónde ni en qué app.
      */
-    private fun touchedOutside() { view?.plain(); moved() }
+    private fun touchedOutside() {
+        // Si ya se va a recoger, ocultamos de una vez sin lanzar a la vez el resorte de plain() contra el de salida.
+        val v = view
+        if (v != null && taken == 0 && !v.touching) moved() else { v?.plain(); moved() }
+    }
 
     /** La app de delante, y hasta cuándo se da por hecho que lo suyo se mueve solo. Vive en memoria y no se guarda. */
     private var app = ""
@@ -242,7 +246,7 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
             if (me == turn && at == scene && got != null) { view?.behind(got.first); probe = got.second; main.postDelayed(watch, LOOK_MS) }
         }
         // Sale con el volumen de antes, para que se la vea subir desde ahí.
-        val p = spare?.takeIf { it.dark == dark } ?: Pill(dark)
+        val p = spare?.takeIf { it.dark == dark && it.look == look() } ?: Pill(dark)
         spare = null; p.levels.lane(lane, calling); p.aim(spot, t0, from)
         try { wm.addView(p, p.place()) } catch (t: Throwable) { Log.w(TAG, "Sin barra de volumen", t); p.levels.stop(); return }
         view = p; p.go(true); p.levels.fresh(); p.levels.nudge(v, edge); idle()
@@ -269,7 +273,7 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
         private var since = 0L; private var spot = PointF()
         /** Lista para salir en [s], como recién hecha. */
         fun aim(s: PointF, now: Long, from: Float) {
-            spot = s; since = now; key = -34f * way; drawn = false; near = null; clear = 0f; stale = false; shown = 0f; here = false; touching = false
+            spot = s; since = now; key = -24f * way; drawn = false; near = null; clear = 0f; stale = false; shown = 0f; here = false; touching = false
             x0 = (s.x - (WIDE / 2f + EDGE) * d).toInt(); y0 = (s.y - high / 2f).toInt(); levels.start(from)
         }
         private var near: Shader? = null
@@ -306,7 +310,12 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
             if (on == here) return
             here = on
             // Nace ya asomada, y tanto más salida cuanto más tarde llegó la tecla: desde una astilla parecía que iba por detrás del dedo.
-            if (on) { shown = maxOf(shown, 0.20f + 0.26f * late / LATE_MS); pop.start(shown, 1f, maxOf(pop.speed, 4f), 0.21f, 0.8f, 0.003f) } else pop.start(shown, 0f, pop.speed, 0.22f, 1f, 0.004f) { if (view === this) drop() }
+            if (on) { shown = maxOf(shown, 0.20f + 0.26f * late / LATE_MS); pop.start(shown, 1f, maxOf(pop.speed, 4f), 0.21f, 0.8f, 0.003f) }
+            else {
+                // Al ocultarse frenamos capturas de fondo, el cambio de cristal y el rebote inferior para evitar tirones.
+                main.removeCallbacks(watch); clearing.cancel(); levels.calm()
+                pop.start(shown, 0f, pop.speed, 0.20f, 1f, 0.004f) { if (view === this) drop() }
+            }
         }
         init { if (android.os.Build.VERSION.SDK_INT >= 35) requestedFrameRate = REQUESTED_FRAME_RATE_CATEGORY_HIGH }
         fun quit() { pop.cancel(); clearing.cancel(); levels.stop() }

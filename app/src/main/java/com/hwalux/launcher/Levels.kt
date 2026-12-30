@@ -38,7 +38,7 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         var swell = 0f
         var over = 0f
         var touched = 0L
-        val dust = Stardust(d, dark)
+        val dust = Stardust(d, dark, Palettes.panelColors(ctx))
         val slide = Spring { v -> shown = v; redraw() }
         val puff = Spring { v -> swell = v; redraw() }
         val back = Spring { v -> over = v; redraw() }
@@ -74,15 +74,15 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private fun crystal(c: Canvas, round: Float, back: Shader, alpha: Float, k: Float, at: Float) {
         // La luz bajo el dedo, como al tocar el escritorio.
         val glass = if (born < 1f) drop else glass
-        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = (0.75f * k.coerceIn(0f, 1f)).coerceAtLeast(if (born < 1f) 0.6f * (1f - born) else 0f)
+        glass.glowX = r.centerX(); glass.glowY = at; glass.glowStrength = (0.75f * k.coerceIn(0f, 1f)).coerceAtLeast(if (born < 1f) 0.22f * (1f - born) else 0f)
         glass.clear(); glass.add(r, round)
-        if (born < 1f) { glass.mergePx = MELT * d; glass.add(wall, 10f * d) }
+        if (born < 1f) { glass.mergePx = MELT * d * (1f - born).coerceIn(0f, 1f); glass.add(wall, 10f * d) }
         pane.shader = glass.paintShader(back, 0f, 0f); pane.alpha = (255 * alpha).toInt(); val m = CardGlass.ROOM * d
         c.drawRect(r.left - m, r.top - m, maxOf(r.right + m, if (born < 1f) wall.left + m else 0f), r.bottom + m, pane)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 1.8f * d }
-    private val clip = Path(); private val horn = Path(); private val r = RectF(); private val arc = RectF()
+    private val clip = Path(); private val fillClip = Path(); private val horn = Path(); private val r = RectF(); private val arc = RectF()
 
     // ---------------- Valores del teléfono ----------------
 
@@ -107,6 +107,8 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     }
     /** Van a salir: lo que cambió mientras estaban guardadas no cuenta como subida. */
     fun fresh() { light.dust.clear(); sound.dust.clear() }
+    /** Al ocultarse la barra lateral: suelta cualquier estiramiento pendiente del tope inferior para no frenar ni recortar la salida. */
+    fun calm() { sound.back.cancel(); sound.over = 0f; sound.puff.cancel() }
     fun stop() {
         light.stop(); sound.stop(); swap.cancel(); held = null
         AudioOut.leave(onOut)
@@ -160,6 +162,8 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     /** Dónde cayó el dedo y si llegó a arrastrar: un toque en la «A» no mueve el brillo. */
     private var at = 0f; private var moved = false
     val holding: Boolean get() = held != null
+    /** Solo el brillo necesita destapar la pantalla de debajo para apreciar el cambio. */
+    val holdingBright: Boolean get() = held === light
     /** El dedo cae en una barra: se hincha ya, aunque aún no se sepa si va a arrastrar. */
     fun grab(x: Float, y: Float): Boolean {
         val b = if (light.box.contains(x, y)) light else if (sound.box.contains(x, y)) sound else return false
@@ -267,20 +271,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private val lift = android.graphics.Matrix()
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private fun sheet(c: Canvas, round: Float, alpha: Float) {
-        // En oscuro era azul noche casi macizo: tras un video, que sale siempre así, la barra parecía una pastilla negra.
+        // Cristal esmerilado limpio sin cuello superpuesto: dibujar el cuello aparte hacía un parpadeo blanco tipo pellizco al salir.
         fill.color = if (dark) 0xFF323C74.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.26f else 0.32f) * 255 * alpha).toInt()
         if (dark) { lift.setTranslate(0f, r.top); gleam.setLocalMatrix(lift); shine.shader = gleam; shine.alpha = (255 * alpha).toInt() }
-        if (born < 1f) {
-            // Mientras no llega la imagen de detrás, la misma gota dibujada: la barra y el hilo que la une al borde.
-            body.rewind(); body.addRoundRect(r, round, round, Path.Direction.CW)
-            val a = wall.left; val y = r.centerY(); val s = wall.height() / 2f
-            if (s > 1f && a - r.right < MELT * 0.6f * d) {
-                val x = minOf(r.centerX(), a); val far = a + 14f * d
-                neck.rewind(); neck.moveTo(x, y - s * 0.8f); neck.quadTo(a - 2f * d, y - s * 0.8f, far, y - s * 1.7f); neck.lineTo(far, y + s * 1.7f); neck.quadTo(a - 2f * d, y + s * 0.8f, x, y + s * 0.8f); neck.close()
-                body.op(neck, Path.Op.UNION)
-            }
-            c.drawPath(body, fill); if (dark) c.drawPath(body, shine); brim.alpha = (150 * alpha).toInt(); c.drawPath(body, brim); return
-        }
         c.drawRoundRect(r, round, round, fill); if (dark) c.drawRoundRect(r, round, round, shine)
         brim.alpha = (150 * alpha).toInt(); c.drawRoundRect(r, round, round, brim)
     }
@@ -293,30 +286,40 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         val round = r.width() / 2f
         val y = r.bottom - r.height() * b.shown
         val s = sharp
-        if (s == null || bared < 0.999f) { if (soft != null) crystal(c, round, soft, alpha, k, y) else sheet(c, round, alpha * (1f - bared)) }
-        if (s != null) crystal(c, round, s, alpha * bared, k, y)
+        if (s == null || bared < 0.96f) { if (soft != null) crystal(c, round, soft, alpha, k, y) else sheet(c, round, alpha * (1f - bared)) }
+        if (s != null && bared > 0.02f) crystal(c, round, s, alpha * bared, k, y)
         c.save(); clip.rewind(); clip.addRoundRect(r, round, round, Path.Direction.CW); c.clipPath(clip)
-        // Lo vacío, apenas más oscuro: así el nivel se distingue también sobre una pantalla blanca.
-        // Y un velo esmerilado en toda la barra: sobre algo con mucho detalle se perdía. El borde y la luz siguen siendo los del cristal.
-        fill.color = if (dark) 0xFF2A3266.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.13f else 0.17f) * 255 * alpha).toInt(); c.drawRect(r, fill)
-        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.07f else 0.09f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        // Velo esmerilado consistente sobre apps oscuras, claras o vídeo: el cristal se nota sin saltos bruscos de luminosidad.
+        fill.color = if (dark) 0xFF323C74.toInt() else Color.WHITE; fill.alpha = ((if (dark) 0.18f else 0.22f) * 255 * alpha).toInt(); c.drawRect(r, fill)
+        if (dark && soft == null && s != null && bared > 0.05f) {
+            lift.setTranslate(0f, r.top); gleam.setLocalMatrix(lift); shine.shader = gleam
+            shine.alpha = (0.48f * 255 * alpha * bared).toInt(); c.drawRect(r, shine)
+        }
+        fill.color = 0xFF0A1440.toInt(); fill.alpha = ((if (dark) 0.05f else 0.07f) * 255 * alpha).toInt(); c.drawRect(r, fill)
         fill.color = Color.WHITE; fill.alpha = (((if (dark) 0.26f else 0.46f) + 0.08f * k) * 255 * alpha).toInt()
         // El relleno acaba redondo, como la barra; casi vacío, asoma desde abajo.
-        if (b.shown > 0.002f) {
-            val foot = maxOf(r.bottom, y + r.width())
+        val hasFill = b.shown > 0.002f
+        val foot = maxOf(r.bottom, y + r.width())
+        if (hasFill) {
             c.drawRoundRect(r.left, y, r.right, foot, round, round, fill)
             // Y su borde coge la luz como el del cristal.
             brim.alpha = ((if (dark) 90 else 120) * alpha).toInt(); c.drawRoundRect(r.left + 0.25f * d, y + 0.25f * d, r.right - 0.25f * d, foot, round, round, brim)
         }
         // Bajo el dedo el relleno se enciende desde el frente, y el dibujo que queda encima pasa a oscuro para seguir leyéndose.
         val hot = k.coerceIn(0f, 1f)
-        if (hot > 0.01f && b.shown > 0.002f) {
+        if (hot > 0.01f && hasFill) {
             lift.setTranslate(0f, y); blaze.setLocalMatrix(lift); shine.shader = blaze; shine.alpha = ((if (dark) 0.80f else 0.62f) * 255 * alpha * hot).toInt()
-            c.drawRoundRect(r.left, y, r.right, maxOf(r.bottom, y + r.width()), round, round, shine)
+            c.drawRoundRect(r.left, y, r.right, foot, round, round, shine)
         }
-        // El destello avanza a lo largo de la barra: se dibuja tumbado y se gira.
-        c.save(); c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
-        if (b.dust.draw(c, lying, r.bottom - y, alpha)) redraw()
+        // Partículas recortadas al área rellena: suben llenando el control por dentro sin invadir la zona vacía.
+        val frontPx = if (hasFill) (r.bottom - y).coerceAtLeast(0f) else 0f
+        c.save()
+        if (hasFill) {
+            fillClip.rewind(); fillClip.addRoundRect(r.left, y, r.right, foot, round, round, Path.Direction.CW)
+            c.clipPath(fillClip)
+        }
+        c.translate(r.left, r.bottom); c.rotate(-90f); lying.set(0f, 0f, r.height(), r.width())
+        if (b.dust.draw(c, lying, frontPx, if (hasFill) alpha else 0f)) redraw()
         c.restore()
         // La raya del frente: por ahí se ve hasta dónde llega, y crece bajo el dedo.
         val wide = (9f + 4f * k) * d; val mid = y + 9f * d

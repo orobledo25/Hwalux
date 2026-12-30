@@ -4,6 +4,10 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
 
+    <!-- Grabación opcional: consentimiento de Android por sesión y notificación para detenerla. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Solo para la barra de brillo del panel de avisos; lo concede la persona en su propia pantalla. -->
@@ -179,6 +183,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity android:name=".FilmAsk" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:taskAffinity="" />
+        <service android:name=".ScreenFilm" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- La pregunta de Bluetooth de los controles: transparente. -->
         <activity

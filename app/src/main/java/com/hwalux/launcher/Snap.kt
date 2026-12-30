@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
@@ -29,27 +30,56 @@ import android.util.Size
 internal class Snap(private val ctx: Context, private val d: Float, private val redraw: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var since = 0L; private var last = -1L; private var on = false
-    private val watch = object : ContentObserver(main) { override fun onChange(self: Boolean) { Ears.run { look() } } }
+    private val retry1 = Runnable { if (on) Ears.run { look() } }
+    private val retry2 = Runnable { if (on) Ears.run { look() } }
+    private val retry3 = Runnable { if (on) Ears.run { look() } }
+    private val watch = object : ContentObserver(main) {
+        override fun onChange(self: Boolean) { ping() }
+        override fun onChange(self: Boolean, uri: Uri?) { ping() }
+    }
+    /** EMUI suele avisar mientras todavía guarda el PNG o con IS_PENDING=1: reintentar unos ms después captura la imagen fiable. */
+    private fun ping() {
+        if (!on) return
+        Ears.run { look() }
+        main.removeCallbacks(retry1); main.removeCallbacks(retry2); main.removeCallbacks(retry3)
+        main.postDelayed(retry1, 220L)
+        main.postDelayed(retry2, 550L)
+        main.postDelayed(retry3, 1100L)
+    }
 
     fun start() {
         if (on || ctx.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) return
-        on = true; since = System.currentTimeMillis() / 1000L - 1L
+        on = true; since = System.currentTimeMillis() / 1000L - 2L
         try { ctx.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, watch) } catch (_: Throwable) { on = false }
     }
     fun stop() {
-        go.cancel(); flash.cancel(); main.removeCallbacks(leave); shader = null; uri = null
+        go.cancel(); flash.cancel(); main.removeCallbacks(leave)
+        main.removeCallbacks(retry1); main.removeCallbacks(retry2); main.removeCallbacks(retry3)
+        shader = null; uri = null
         if (on) { on = false; ctx.contentResolver.unregisterContentObserver(watch) }
     }
     private fun look() {
         val t0 = SystemClock.uptimeMillis()
         val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val id = ctx.contentResolver.query(all, arrayOf(MediaStore.Images.Media._ID), "${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
-            arrayOf(since.toString(), "%Screenshots%"), "${MediaStore.Images.Media._ID} DESC")?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
+        val sel = "(${MediaStore.Images.Media.DATE_ADDED} >= ? OR ${MediaStore.Images.Media.DATE_MODIFIED} >= ?) AND (${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?)"
+        val args = arrayOf(since.toString(), since.toString(), "%Screenshots%", "Screenshot%")
+        val id = ctx.contentResolver.query(all, arrayOf(MediaStore.Images.Media._ID), sel, args, "${MediaStore.Images.Media._ID} DESC")
+            ?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
         if (id < 0L || id == last) return
         val u = ContentUris.withAppendedId(all, id)
-        val b = try { ctx.contentResolver.loadThumbnail(u, Size((150 * d).toInt(), (330 * d).toInt()), null) } catch (_: Throwable) { return }
-        last = id; Log.i(Shade.TAG, "captura nueva, su imagen en ${SystemClock.uptimeMillis() - t0} ms")
+        val b = decode(u) ?: return
+        last = id
+        main.removeCallbacks(retry1); main.removeCallbacks(retry2); main.removeCallbacks(retry3)
+        Log.i(Shade.TAG, "captura nueva, su imagen en ${SystemClock.uptimeMillis() - t0} ms")
         main.post { if (on) show(b, u) }
+    }
+    private fun decode(u: Uri): Bitmap? {
+        try { return ctx.contentResolver.loadThumbnail(u, Size((150 * d).toInt(), (330 * d).toInt()), null) } catch (_: Throwable) { }
+        // Si MediaProvider aún no generó miniatura para el PNG recién guardado, leemos una copia reducida directo del stream.
+        return try {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        } catch (_: Throwable) { null }
     }
 
     // ---------------- La animación ----------------
