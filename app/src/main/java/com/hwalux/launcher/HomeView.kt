@@ -1572,8 +1572,17 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 c.drawBitmap(ic, null, at, bmpPaint)
                 bmpPaint.alpha = 255
             }
+            // Su globo viaja con él: crece mientras llega y encoge al abrirse. Esperando a que el muelle acabara, salía de golpe medio segundo tarde.
+            val near = ((1.55f - s / max(launchFrom.width(), 1f)) / 0.5f).coerceIn(0f, 1f) * all
+            if (near > 0.02f) launchApp?.let { a -> if (wearsBadge(a)) drawBadge(c, at, badgeCount(a), iconPx * 0.28f * s / max(launchFrom.width(), 1f), near * near * (3f - 2f * near)) }
         }
         c.restore()
+    }
+    /** Si en su sitio lleva globo propio: dentro de una carpeta cerrada lo lleva la carpeta, y en el cajón no hay. */
+    private fun wearsBadge(a: AppInfo): Boolean {
+        val m = model ?: return false; val f = openFolder
+        if (launchFade || launchIn == IN_DRAWER) return false
+        return if (f != null) a in f.apps else a in m.dock || m.items.any { it is AppItem && it.app === a }
     }
 
     /** La ventana de la app está de verdad debajo del escenario, siguiendo a esta: sobra su imagen. */
@@ -3977,7 +3986,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
      * Globo rojo sobre la esquina superior derecha de [r], estilo HarmonyOS. Mide lo mismo en
      * iconos y en carpetas grandes; [corner] es el radio de la esquina donde se apoya.
      */
-    private fun drawBadge(c: Canvas, r: RectF, n: Int, corner: Float = iconPx * 0.28f) {
+    private fun drawBadge(c: Canvas, r: RectF, n: Int, corner: Float = iconPx * 0.28f, grown: Float = 1f) {
         if (n <= 0) return
         val txt = if (n > 99) "99+" else n.toString()
         val h = max(15f * d, iconPx * 0.30f)
@@ -3985,8 +3994,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val w = max(h, badgeWide.getOrPut(txt) { badgeText.measureText(txt) } + h * 0.5f)
         val cx = r.right - corner * 0.29f; val cy = r.top + corner * 0.29f
         val br = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        if (grown < 1f) { c.save(); c.scale(grown, grown, cx, cy) }
         c.drawRoundRect(br, h / 2, h / 2, badgeFill)
         c.drawText(txt, br.centerX(), br.centerY() - (badgeText.ascent() + badgeText.descent()) / 2, badgeText)
+        if (grown < 1f) c.restore()
     }
 
     // Si la ventana se desvanece en otro sitio, el icono sigue en el suyo: oculto dejaba un hueco y salía de golpe al acabar.

@@ -412,6 +412,19 @@ class HomeSettingsActivity : Activity() {
                     else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess() }
                 }, give).missing(!access),
         )
+        section(L("Banners de cristal", "Glass banners"))
+        val preview = ui.row(L("Probar un aviso", "Preview a banner"),
+            L("Sale de la cámara. Desliza hacia arriba para ocultarlo. La prueba no cambia los avisos del teléfono.",
+              "It opens from the camera. Swipe up to hide it. This preview leaves phone notifications unchanged."), ui.chevron(), {
+            root.findViewWithTag<GlassBanner>("banner_demo")?.let { root.removeView(it) }
+            val demo = LockAlert("demo", packageName, "Hwalux", applicationInfo.loadIcon(packageManager),
+                L("Mensaje de ejemplo", "Sample message"), L("¿Nos vemos a las seis?", "Shall we meet at six?"),
+                System.currentTimeMillis(), 1, null, null, emptyList())
+            val v = GlassBanner(this, demo, { root.removeView(it) }, {})
+            v.tag = "banner_demo"
+            root.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, v.high))
+        })
+        if (StatusIcons.offered(this)) card(bannerRow(), preview) else card(preview)
         section(L("Qué enseña", "What it shows"))
         card(
             ui.row(L("Música", "Music"), L("Siempre que suene algo", "Whenever something plays"), null),
@@ -450,9 +463,21 @@ class HomeSettingsActivity : Activity() {
                 ui.switchView(sp.getBoolean("lock_music", true)) { on -> HomeSettings.putBool(this, "lock_music", on); if (on) askAccess() }, give).missing(!access),
             ui.row(L("Cápsula de la cámara", "Camera capsule"), L("La música, los temporizadores, las descargas y las rutas, junto a la cámara", "Music, timers, downloads and directions, next to the camera"), ui.chevron(), { goPage("capsula") }),
         )
-        // Qué apps salen en el bloqueo: de entrada, todas menos las de video. La cápsula de la cámara las muestra todas.
-        section(L("Apps en el bloqueo", "Apps on the lock screen"))
         val heard = LockMusic.seen(this).mapNotNull { p -> try { p to packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Throwable) { null } }.sortedBy { it.second.lowercase() }
+        section(L("Apps de música del widget y la cápsula", "Widget and capsule music apps"))
+        card(ui.row(L("Recordar la última canción", "Remember the last song"),
+            L("Guarda solo la última canción y su carátula en este teléfono, incluso tras reiniciarlo. Al apagarlo se borra la copia.",
+              "Keeps just the last song and its artwork on this phone, even after a restart. Turn it off to delete the copy."),
+            ui.switchView(LockMusic.keepSong(this)) { on -> LockMusic.keepSong(this, on) }))
+        card(ui.row(L("Solo música por defecto", "Music by default"),
+            L("Elige los reproductores de música para ambos. El widget conserva la última canción en pausa al ver videos.",
+              "Choose music players for both. The widget keeps your last song paused while you watch videos."), null),
+            *heard.map { (p, label) ->
+                val note = if (p == MusicChoice.GBOX)
+                    L("Incluye Netflix y otras apps que se reproducen dentro de GBox.", "Includes Netflix and other apps playing through GBox.") else null
+                ui.row(label, note, ui.switchView(LockMusic.shownOnDesk(this, p)) { on -> LockMusic.setDesk(this, p, on) })
+            }.toTypedArray())
+        section(L("Apps en el bloqueo", "Apps on the lock screen"))
         if (heard.isEmpty()) card(ui.row(L("Aún no ha sonado nada", "Nothing has played yet"), L("Aquí aparecerán las apps que reproduzcan algo, para elegir cuáles salen en el bloqueo. Las de video (series y películas) no salen de entrada", "Apps that play something will show up here, so you can choose which ones appear on the lock screen. Video apps (shows and movies) are left out by default"), null))
         else card(*heard.map { (p, label) ->
             val video = LockMusic.video(this, p)
@@ -998,6 +1023,48 @@ class HomeSettingsActivity : Activity() {
                 if (page == "escritorio") goPage("escritorio")
             }
         }.start()
+    }
+
+    /** La muestra no requiere permisos. Solo se sustituye el aviso del sistema con confirmación expresa. */
+    private fun bannerRow(): View {
+        val title = L("Usar banners de Hwalux", "Use Hwalux banners")
+        val restore = Banners.pending(this)
+        val enabled = Banners.wanted(this)
+        val writable = StatusIcons.canWrite(this)
+        val description = when {
+            restore -> L("Falta restaurar los banners del teléfono. Toca para reintentar.", "Phone banners still need restoring. Tap to retry.")
+            !writable -> L("Necesita el permiso para modificar la barra de estado. Toca para ver cómo darlo.", "This needs the status bar permission. Tap for instructions.")
+            !Safety.isHome(this) -> L("Elige Hwalux como inicio predeterminado.", "Set Hwalux as your default home app.")
+            else -> L("Avisos importantes en vertical y con el teléfono desbloqueado. Toca para abrir o desliza para ocultar.",
+                      "Important notifications in portrait while unlocked. Tap to open or swipe to hide.")
+        }
+        fun change(on: Boolean) {
+            val ok = Banners.set(this, on)
+            goPage(page)
+            if (!ok) Notice.show(this, if (Banners.pending(this))
+                L("Devuelve el permiso de la barra de estado y vuelve a intentarlo", "Restore the status bar permission and try again")
+                else L("Comprueba el acceso a avisos, Accesibilidad y el inicio predeterminado", "Check notification access, Accessibility and your default home app"))
+        }
+        if (!writable && !enabled) return ui.row(title, description, ui.chevron(), { goPage("barra") })
+        if (restore) return ui.row(L("Restaurar banners", "Restore banners"), description, ui.chevron(), { change(false) })
+        return ui.row(title, description, ui.switchView(enabled) { on ->
+            when {
+                !on -> change(false)
+                !Badges.hasAccess(this) -> { goPage(page); askAccess(forNotices) }
+                !RecentsGesture.isOn(this) -> {
+                    goPage(page)
+                    askService(title, L("Hwalux usa este servicio para mostrar el banner sobre otras apps.", "Hwalux uses this service to display banners over other apps."))
+                }
+                !Badges.connected -> {
+                    Badges.ensureConnected(this); goPage(page)
+                    Notice.show(this, L("Espera a que se conecten los avisos y vuelve a intentarlo", "Wait for notification access to connect and try again"))
+                }
+                else -> GlassConfirm.show(this, ui.dark, L("¿Sustituir los banners de EMUI?", "Replace EMUI banners?"),
+                    L("Hwalux apagará los banners de EMUI para todas las apps. Los avisos seguirán en el panel. No verás banners en horizontal, durante el bloqueo ni con No molestar.\n\nAl desactivar esta opción se recuperará el ajuste anterior. Apágala antes de desinstalar Hwalux.",
+                      "Hwalux will turn off EMUI banners for all apps. Notifications stay in the panel. Banners won’t appear in landscape, while locked or in Do Not Disturb.\n\nTurning this off restores the previous setting. Turn it off before uninstalling Hwalux."),
+                    L("Sustituir", "Replace"), false, onCancel = { goPage(page) }) { change(true) }
+            }
+        })
     }
 
     // ---------------- Apps de bancos ----------------

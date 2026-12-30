@@ -79,11 +79,29 @@ object LockNotices {
     var shadeListener: Runnable? = null
     @Volatile var shading = false
         private set
-    fun open() { if (!shading) { shading = true; refresh() } }
+    fun open() { if (!shading) { Banners.hide(); shading = true; refresh() } }
     fun shut() { shading = false; shade = emptyList(); shadeSeen = null; shadeListener = null }
     private val work = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val icons = HashMap<String, Drawable?>()
+
+    /** Un solo aviso, en el mismo hilo que el panel para compartir su caché de iconos. */
+    internal fun banner(ctx: Context, n: StatusBarNotification, ready: (LockAlert?) -> Unit) {
+        work.execute {
+            val a = try {
+                val x = n.notification
+                val pkg = n.packageName
+                val pm = ctx.packageManager
+                val app = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+                val icon = icons.getOrPut(pkg) { try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null } }
+                fun line(key: String) = x.extras?.getCharSequence(key)?.take(300)?.toString()?.trim().orEmpty()
+                LockAlert(n.key, pkg, app, icon, line(Notification.EXTRA_TITLE).ifEmpty { app },
+                    line(Notification.EXTRA_TEXT).ifEmpty { L("Nuevo aviso", "New notification") }, n.postTime, 1,
+                    x.contentIntent, n.key.takeIf { x.flags and Notification.FLAG_AUTO_CANCEL != 0 }, emptyList())
+            } catch (_: Exception) { null }
+            main.post { ready(a) }
+        }
+    }
 
     /**
      * En Huawei las llamadas las avisa la app de Contactos, que es también la del teléfono: con su icono parecían de un contacto.
@@ -560,6 +578,8 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
      * aparece en el nuevo. De cada cruce salta uno solo: el que adelanta a más.
      */
     private fun hop(was: Map<String, Int>) {
+        // Mientras solo se desplazan las tarjetas, ningún par puede cruzarse si conserva sus índices.
+        if (slots.values.all { !it.here || was[it.key] == it.order }) return
         val left = slots.values.filter { it.here && it.placed && plain(it) && !gone(it) && it.key in was }.toMutableList()
         while (left.size > 1) {
             fun crossed(s: Slot) = left.count { it !== s && (was[it.key]!! < was[s.key]!!) != (it.order < s.order) }

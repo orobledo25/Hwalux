@@ -66,7 +66,7 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
         val clock = LockActivity.wanted(act) && act.getSystemService(KeyguardManager::class.java).isDeviceSecure
         if (clock) {
             val fast = FastRoll(act)
-            view = LockView(act, fast, false, { leave() }, { leave() }) { n -> after = n; leave() }.apply { help = L("Desliza hacia arriba para volver", "Swipe up to go back"); onCamera = { LockKeys.camera(act); leave() } }
+            view = LockView(act, fast, false, { leave() }, { leave() }) { n -> after = n; leave() }.apply { barStays = true; help = L("Desliza hacia arriba para volver", "Swipe up to go back"); onCamera = { LockKeys.camera(act); leave() } }
             b.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); b.addView(fast)
         }
         b.addView(night, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))

@@ -39,8 +39,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Lo que suena en cualquier app, con su carátula y sus botones: la hermana mayor de la cápsula de música. */
+/** El escritorio conserva la última canción aunque la cápsula pase a controlar un vídeo. */
 class MusicWidget : AppWidgetProvider() {
+    override fun onDisabled(ctx: Context) { LockMusic.widgetRemoved(ctx) }
+
     override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) {
         // En otros launchers solo abre la música: saber qué suena es cosa de Hwalux.
         val v = RemoteViews(ctx.packageName, ctx.resources.getIdentifier("music_widget", "layout", "com.hwalux.launcher"))
@@ -51,9 +53,15 @@ class MusicWidget : AppWidgetProvider() {
     }
 
     companion object {
+        fun placed(ctx: Context) = try {
+            AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, MusicWidget::class.java)).isNotEmpty()
+        } catch (_: RuntimeException) { false }
+
         /** La app que sonó por última vez o, si no se sabe, la de música del teléfono. */
         fun app(ctx: Context): Intent? = (LockMusic.lastApp(ctx)?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
-            ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).takeIf { it.resolveActivity(ctx.packageManager) != null })
+            ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).takeIf { intent ->
+                intent.resolveActivity(ctx.packageManager)?.let { it.packageName == "android" || LockMusic.shownOnDesk(ctx, it.packageName) } == true
+            })
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
@@ -95,8 +103,8 @@ class MusicView(ctx: Context) : LiveView(ctx) {
 
     /** Lo de ahora o, si ya no suena nada, lo último que sonó, en pausa. */
     private fun look() {
-        val t = LockMusic.track ?: LockMusic.last?.let { if (it.playing) it.with(playing = false) else it }
         val can = Badges.hasAccess(context)
+        val t = if (can) LockMusic.song else null
         val old = track
         val new = can != access || t?.title != old?.title || t?.artist != old?.artist || t?.cover !== old?.cover || (t == null) != (old == null)
         val turned = t?.playing != old?.playing
@@ -113,7 +121,7 @@ class MusicView(ctx: Context) : LiveView(ctx) {
     }
 
     /** Para el selector. */
-    internal fun sample(t: LockTrack = LockMusic.track ?: LockMusic.last ?: LockMusic.sample(context)) { track = t; tone = t.cover?.tone ?: BRAND; tone2 = t.cover?.tone2 ?: BRAND2 }
+    internal fun sample(t: LockTrack = LockMusic.song?.takeIf { Badges.hasAccess(context) } ?: LockMusic.sample(context)) { track = t; tone = t.cover?.tone ?: BRAND; tone2 = t.cover?.tone2 ?: BRAND2 }
 
     // ---------------- Cuándo se mueve ----------------
 
@@ -168,13 +176,9 @@ class MusicView(ctx: Context) : LiveView(ctx) {
 
     private fun act(what: Int) {
         if (what != NONE) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        // Sin nada en marcha, la tecla de reproducir despierta a la última app.
-        when (what) {
-            0 -> LockMusic.previous()
-            1 -> if (LockMusic.track != null) LockMusic.toggle() else LockMusic.resume()
-            2 -> LockMusic.next()
-            else -> open()
-        }
+        // Sin sesión viva solo se puede abrir el reproductor. Una tecla global despertaría hasta Netflix.
+        if (what == NONE) open()
+        else if (!LockMusic.deskButton(track, what) && what == 1) open()
     }
 
     private fun open() {
@@ -183,7 +187,7 @@ class MusicView(ctx: Context) : LiveView(ctx) {
                 Badges.openAccess(context)
                 return
             }
-            val pi = LockMusic.track?.open
+            val pi = LockMusic.deskOpen(track)
             if (pi != null) try {
                 val o = ActivityOptions.makeBasic()
                 if (Build.VERSION.SDK_INT >= 34) o.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)

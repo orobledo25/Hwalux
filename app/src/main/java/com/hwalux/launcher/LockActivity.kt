@@ -831,6 +831,8 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     /** Cobertura, Wi‑Fi y batería con el dibujo de Hwalux, en el sitio de los del teléfono. */
     var marks = !editing && LockActivity.marksWanted(ctx)
         private set
+    /** Dentro del escritorio, antes de apagarse, la barra del teléfono sigue a la vista: con los dos dibujos se encimaban. */
+    var barStays = false
     private val icons by lazy { SysIcons() }
     private val phone by lazy { PhoneState(ctx) { if (awake) invalidate() } }
     private fun drawMarks(c: Canvas, w: Int) {
@@ -886,7 +888,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         music.reset(song(), LockMusic.wide && !editing); crowd = crowded
         cards.reset(); listing = false; unroll.cancel(); full = 0f; scroll = 0f; fling.forceFinished(true)
         plugWatch(true)
-        marks = !editing && LockActivity.marksWanted(context); if (marks) phone.start()
+        marks = !editing && !barStays && LockActivity.marksWanted(context); if (marks) phone.start()
         invalidate()
     }
     /** Vuelve de la cámara: ya estaba a la vista, sin volver a nacer ni enseñar la ayuda. */

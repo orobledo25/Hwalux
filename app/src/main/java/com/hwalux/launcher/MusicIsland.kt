@@ -108,6 +108,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     /** La cápsula de ahora, en coordenadas de la pantalla, para la ventana que se pone encima de todo al abrir y cerrar apps. */
     fun paint(c: Canvas) { if (shown) drawRing(c) }
     private var lastPlaying = 0L
+    private var lastPlayer: String? = null
     private val recheck = Runnable { update() }
     /** Lo último que se dejó en el registro: solo se apunta cuando cambia. */
     private var said = ""
@@ -229,7 +230,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     /** Si se ve o no, y lo que enseña. */
     fun update() {
         val v = ringView ?: return
-        val t = LockMusic.track
+        val pkg = LockMusic.songApp
+        if (pkg != lastPlayer) { lastPlayer = pkg; lastPlaying = 0L }
+        val t = LockMusic.islandSong?.takeIf { pkg != null && LockMusic.deskDefault(svc, pkg) }
         if (t != null) tune = t
         val now = SystemClock.uptimeMillis()
         if (t?.playing == true) lastPlaying = now
@@ -237,7 +240,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val kept = t != null && !t.playing && lastPlaying > 0L && now - lastPlaying < KEEP_MS
         if (kept) main.postDelayed(recheck, KEEP_MS - (now - lastPlaying) + 50L)
         val landscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val inter = pm.isInteractive; val locked = km.isKeyguardLocked; val own = front != null && front == LockMusic.playingApp
+        val inter = pm.isInteractive; val locked = km.isKeyguardLocked; val own = front != null && front == pkg
         val free = inter && !locked && !landscape && !full && !calling
         val sp = svc.getSharedPreferences(HomeSettings.FILE, android.content.Context.MODE_PRIVATE)
         fun thing(kind: Int, key: String) = if (sp.getBoolean(key, true)) Clocks.first(kind, front) else null
@@ -306,22 +309,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     private fun measure() {
         val m = wm.currentWindowMetrics
         screenW = m.bounds.width()
-        val cut = m.windowInsets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty && it.top <= 0 }
         val sp = svc.getSharedPreferences(HomeSettings.FILE, android.content.Context.MODE_PRIVATE)
-        val down = sp.getInt("island_y", 0).toFloat(); val grow = sp.getInt("island_size", 0).toFloat()
-        // Huawei y Honor declaran un rectángulo más alto que el lente, que queda en su parte baja: ahí la cápsula baja un poco
-        // y crece un poco para que el borde real de la cámara no asome. Si el sistema declara el círculo del lente, se usa tal cual.
-        // Lo demás lo afina cada quien en Ajustes → Cápsula.
-        // Ancha (cámara y sensor 3D juntos, como en los Mate): la cápsula toma su alto y se estira a lo ancho para taparla entera.
-        flat = 0f
-        if (cut != null) {
-            val tall = cut.height() > cut.width() * 1.3f
-            val wideCut = cut.width() > cut.height() * 1.3f
-            cx = cut.exactCenterX(); cy = cut.exactCenterY() + ((if (tall) DROP else 0f) + down) * d
-            ring = (if (wideCut) cut.height() else cut.width()) / 2f + ((if (tall) 4f else 3f) + grow) * d
-            if (wideCut) flat = (cut.width() - cut.height()) / 2f
-        }
-        else { cx = screenW / 2f; cy = 14f * d; ring = 14f * d }
+        val lens = camera(m, sp, d)
+        cx = lens.x; cy = lens.y; ring = lens.radius; flat = lens.flat
         card.set(10f * d, 8f * d, screenW - 10f * d, 8f * d + CARD_H * d)
         wide = sp.getBoolean("island_wide", true)
         pair = two
@@ -414,6 +404,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
 
     private fun openCard() {
+        Banners.hide()
         if (opened || !shown) return
         // Aún se estaba cerrando: la misma tarjeta vuelve a abrirse desde donde iba. Otra nueva dejaría la vieja olvidada
         // encima, y el anillo, creyéndose tapado, dejaría de latir.
@@ -451,7 +442,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
 
     private fun openApp() {
         val k = clock
-        val pi = if (k != null) k.open else tune?.open
+        val pi = if (k != null) k.open else LockMusic.deskOpen(tune)
         close()
         if (pi == null) {
             // Un aviso sin nada que abrir: se vuelve a su app.
@@ -1065,9 +1056,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
                         y - downY < -36f * d -> close()
                         p == SWAP -> if (hit(x, y) == SWAP) swap()
                         clock != null && p in 0..2 -> if (hit(x, y) == p) clock?.acts?.getOrNull(p)?.actionIntent?.let { try { it.send() } catch (_: Throwable) { } }
-                        p == 0 && hit(x, y) == 0 -> LockMusic.previous()
-                        p == 1 && hit(x, y) == 1 -> LockMusic.toggle()
-                        p == 2 && hit(x, y) == 2 -> LockMusic.next()
+                        p in 0..2 && hit(x, y) == p -> LockMusic.deskButton(tune, p)
                         p == OPEN && hit(x, y) == OPEN -> openApp()
                     }
                     if (opened) main.postDelayed(autoClose, STAY_MS)
@@ -1079,6 +1068,19 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
 
     companion object {
+        // El aviso debe nacer del mismo punto aunque se haya ajustado la posición de la cápsula.
+        class Lens(val x: Float, val y: Float, val radius: Float, val flat: Float)
+        fun camera(m: android.view.WindowMetrics, sp: android.content.SharedPreferences, d: Float): Lens {
+            val cut = m.windowInsets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty && it.top <= 0 }
+                ?: return Lens(m.bounds.width() / 2f, 14f * d, 14f * d, 0f)
+            // En Huawei el lente queda en la parte baja del recorte alto. En los Mate también cabe el sensor 3D.
+            val tall = cut.height() > cut.width() * 1.3f
+            val wide = cut.width() > cut.height() * 1.3f
+            val y = cut.exactCenterY() + ((if (tall) DROP else 0f) + sp.getInt("island_y", 0)) * d
+            val r = (if (wide) cut.height() else cut.width()) / 2f + ((if (tall) 4f else 3f) + sp.getInt("island_size", 0)) * d
+            return Lens(cut.exactCenterX(), y, r, if (wide) (cut.width() - cut.height()) / 2f else 0f)
+        }
+
         /** Quita o devuelve los iconos de avisos de la barra; contesta si puede. Lo pone el ayudante de Shizuku ([NativeOpen]) mientras está encendido. */
         var hideIcons: ((Boolean) -> Boolean)? = null
         /** Dónde se ha visto la cápsula hace poco, con su halo: las imágenes de las apps la llevan. */
