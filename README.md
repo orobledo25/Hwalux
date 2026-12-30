@@ -40,6 +40,7 @@
 **Notification and controls panels** (optional, experimental)
 - Your notifications on glass, with replies in the same card. "Clear all" takes them away in a whirl.
 - Controls when you swipe down from the right: Wi-Fi, Bluetooth, flashlight, music, brightness and volume. The phone's own panel stays one tap away.
+- With Shizuku running and authorized, tap Wi-Fi or Bluetooth to switch it on or off. Hold Wi-Fi to choose a network or Bluetooth to open its settings.
 - A glass volume bar next to the side buttons, in calls too.
 
 **Gestures and capsule** (optional)
@@ -117,6 +118,8 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
 | See or turn on a permission | **Settings → System → Permissions** |
 | Hide status bar icons | **Settings → Gestures → System bars**, with Shizuku (optional) or a computer |
+| App animations | **Settings → System → Shizuku**. Choose real window transitions, EMUI recents and keeping the app live during a swipe independently. |
+| Icons beside the capsule | **Settings → System → Shizuku**. Choose which icons to hide while the capsule appears. |
 | Pause the service in banking apps | **Settings → System → Permissions**. No computer needed; with the permission above, it comes back by itself |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Lock → Notifications** |
@@ -144,7 +147,7 @@ They are all optional, and you grant them yourself.
 | Calendar | Optional: shows your events in the calendar and "Your day" widgets. They are only read on the phone and never leave it |
 | Modify system settings | Optional: only to change brightness and to lock or unlock rotation from the panels |
 | Nearby devices (Bluetooth) | Optional: only so the phone can ask whether to turn Bluetooth on or off from the controls panel |
-| Shizuku | Optional, a separate app: gives, once, the permission to hide status bar icons and to come back by itself after your bank, and switches Wi-Fi, Bluetooth or data with one tap |
+| Shizuku | Optional. Enables connectivity controls, real window animations and hiding icons while the capsule appears. It can also grant permission to restore gestures after leaving a banking app. |
 | Photos | Optional: only for Huawei's Gallery widget, which looks for them from inside Hwalux. Hwalux does not look at them, save them or send them |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.

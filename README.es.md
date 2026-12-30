@@ -40,6 +40,7 @@
 **Panel de avisos y controles** (opcional, experimental)
 - Tus avisos en cristal, con respuesta en la misma tarjeta. «Borrar todo» se los lleva en un remolino.
 - Controles al bajar por la derecha: Wi-Fi, Bluetooth, linterna, música, brillo y volumen. El panel del teléfono sigue a un toque.
+- Con Shizuku en ejecución y autorizado, toca Wi-Fi o Bluetooth para encenderlo o apagarlo. Mantén pulsado Wi-Fi para elegir una red o Bluetooth para abrir sus ajustes.
 - Barra de volumen de cristal junto a los botones laterales, también en llamadas.
 
 **Gestos y cápsula** (opcional)
@@ -117,6 +118,8 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
 | Ver o activar un permiso | **Ajustes → Sistema → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Gestos → Barras del sistema**, con Shizuku (opcional) o una computadora |
+| Animaciones de las apps | **Ajustes → Sistema → Shizuku**. Activa por separado la ventana real al abrir y cerrar, los recientes de EMUI y mantener la app activa durante el gesto. |
+| Iconos junto a la cápsula | **Ajustes → Sistema → Shizuku**. Elige qué iconos ocultar mientras aparece la cápsula. |
 | Pausar el servicio en apps de bancos | **Ajustes → Sistema → Permisos**. No necesita computadora; con el permiso de arriba, vuelve solo |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Bloqueo → Avisos** |
@@ -144,7 +147,7 @@ Todos son opcionales y los das tú.
 | Calendario | Opcional: enseña tus eventos en los widgets de calendario y «Tu día». Solo se leen en el teléfono y no salen de él |
 | Modificar ajustes del sistema | Opcional: solo para mover el brillo y fijar o soltar el giro desde los paneles |
 | Dispositivos cercanos (Bluetooth) | Opcional: solo para que el teléfono te pregunte si enciende o apaga el Bluetooth desde el panel de controles |
-| Shizuku | Opcional, es otra app: da una sola vez el permiso para ocultar iconos de la barra y volver solo tras abrir tu banco, y cambia Wi-Fi, Bluetooth o datos de un toque |
+| Shizuku | Opcional. Permite controlar las conexiones, animar las ventanas reales y ocultar iconos durante la cápsula. También permite conceder el permiso para reactivar los gestos al volver de una app bancaria. |
 | Fotos | Opcional: solo para el widget de Galería de Huawei, que las busca desde dentro de Hwalux. Hwalux no las mira, guarda ni envía |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.

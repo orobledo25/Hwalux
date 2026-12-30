@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.2-rc1
+
+**English**
+
+- Settings → System → Shizuku includes real window animations, EMUI recents and live app gestures on compatible devices. Each option starts off. If Shizuku is unavailable the usual animation takes over.
+- The control panel retains one-tap Wi-Fi and Bluetooth switches with Shizuku. Hold Wi-Fi to see networks.
+- Optional glass banners emerge from the camera. The music widget and capsule filter out video apps by default.
+- Returning home reads only the status strip. Notification cards skip crossing checks when their order stays fixed.
+
+**Español**
+
+- En Ajustes → Sistema → Shizuku puedes activar la ventana real al abrir y cerrar, los recientes de EMUI y la app activa durante el gesto en teléfonos compatibles. Cada opción empieza apagada. Si Shizuku no está disponible se usa la animación habitual.
+- El panel conserva los controles de Wi-Fi y Bluetooth de un toque con Shizuku. Mantén pulsado Wi-Fi para ver las redes.
+- Los banners de cristal opcionales nacen de la cámara. El widget y la cápsula de música filtran por defecto las apps de vídeo.
+- Al volver al escritorio se lee solo la franja de la barra. Los avisos omiten el cálculo de cruces mientras mantienen el orden.
+
 ## 2.0.1
 
 **English**
