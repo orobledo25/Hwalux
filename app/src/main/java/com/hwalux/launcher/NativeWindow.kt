@@ -52,6 +52,7 @@ object NativeOpen {
     private var helper: Shizu.Helper? = null
     private var starting = false
     private var failedAt = 0L
+    private var lastServer: IBinder? = null
     private var count = 0
     private val waiting = HashMap<Int, (Boolean) -> Unit>()
     /** Listo para la próxima apertura. */
@@ -95,12 +96,16 @@ object NativeOpen {
         if (!wanted(c)) { stop(); refused = false; failedAt = 0L; return }
         if (ready) introduce()
         if (helper != null || starting || refused || !Shizu.running) return
-        if (failedAt != 0L && SystemClock.uptimeMillis() - failedAt < AGAIN_MS) return
+        // El minuto de espera solo protege frente a errores del mismo servidor.
+        val server = Shizu.connection ?: return
+        if (lastServer === server && failedAt != 0L && SystemClock.uptimeMillis() - failedAt < AGAIN_MS) return
+        lastServer = server
         starting = true
         Thread({
             val h = try { if (Shizu.allowed()) Shizu.windowHelper(c, "NativeWindow").also { if (it == null) Log.w("Hwalux", "Ventana real: el ayudante no arrancó") } else { Log.i("Hwalux", "Ventana real: sin autorizar en Shizuku"); null } } catch (e: Throwable) { Log.w("Hwalux", "Ventana real: $e"); null }
             main.post {
                 starting = false
+                if (Shizu.connection !== server) { h?.close(); renew(); return@post }
                 if (h == null) { failedAt = SystemClock.uptimeMillis(); return@post }
                 if (!wanted(c)) { h.close(); return@post }
                 helper = h; listen(h)
@@ -117,7 +122,10 @@ object NativeOpen {
             if (helper !== h) return@post
             helper = null; ready = false; known = false; stranger = false; dropHold(true); failedAt = SystemClock.uptimeMillis(); still("$flying"); offerHide(false)
             for (f in ArrayList(waiting.values)) f(false)
-            waiting.clear(); taken(false); Shizu.changed?.run()
+            waiting.clear(); taken(false)
+            // Si el servidor volvió antes de que se cerrara la tubería vieja, su aviso llegó con el ayudante anterior vivo.
+            if (lastServer !== Shizu.connection) renew()
+            Shizu.changed?.run()
         }
     }, "ventana real, respuestas").start()
 

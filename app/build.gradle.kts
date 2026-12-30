@@ -13,7 +13,7 @@ android {
         minSdk = 33 // RuntimeShader / AGSL
         targetSdk = 36
         versionCode = 237
-        versionName = "2.0.2-rc1"
+        versionName = "2.0.2-rc2"
     }
 
     compileOptions {
