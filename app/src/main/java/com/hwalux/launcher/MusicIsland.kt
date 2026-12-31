@@ -233,7 +233,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val v = ringView ?: return
         val pkg = LockMusic.songApp
         if (pkg != lastPlayer) { lastPlayer = pkg; lastPlaying = 0L }
-        val t = LockMusic.islandSong?.takeIf { pkg != null && LockMusic.deskDefault(svc, pkg) }
+        val t = LockMusic.islandSong?.takeIf { pkg != null && LockMusic.shownOnDesk(svc, pkg) }
         if (t != null) tune = t
         val now = SystemClock.uptimeMillis()
         if (t?.playing == true) lastPlaying = now
