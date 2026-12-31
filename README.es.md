@@ -26,7 +26,7 @@
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
 - «Tu día»: una tarjeta que cambia con el momento, con el tiempo, tus citas, tu alarma y la batería. Arrastra el sol por su arco para ver lo que viene.
-- Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».
+- Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, foto, batería y «cristal vivo».
 - Panel opcional a la izquierda de la primera página, con los widgets que elijas.
 - Copia de seguridad de todo el escritorio en un archivo.
 
@@ -41,11 +41,13 @@
 - Tus avisos en cristal, con respuesta en la misma tarjeta. «Borrar todo» se los lleva en un remolino.
 - Controles al bajar por la derecha: Wi-Fi, Bluetooth, linterna, música, brillo y volumen. El panel del teléfono sigue a un toque.
 - Con Shizuku en ejecución y autorizado, toca Wi-Fi o Bluetooth para encenderlo o apagarlo. Mantén pulsado Wi-Fi para elegir una red o Bluetooth para abrir sus ajustes.
+- Con el teléfono de lado, los avisos y los controles salen a la vez, también sobre un video a pantalla completa.
 - Barra de volumen de cristal junto a los botones laterales, también en llamadas.
 
 **Gestos y cápsula** (opcional)
 - La ventana de la app sigue al dedo al subir desde la barra y vuelve a su icono. *Solo en teléfonos Huawei.*
 - Doble toque en un hueco vacío para bloquear.
+- Botón para girar la pantalla solo una vez, sin quitar el bloqueo de giro.
 - Cápsula alrededor de la cámara frontal con tu música, temporizadores, descargas y rutas.
 
 <p align="center">
@@ -116,6 +118,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
 | Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Inicio → Cápsula**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
+| Botón para girar | **Ajustes → Gestos**. Con el giro bloqueado, pon el teléfono de lado y tócalo |
 | Ver o activar un permiso | **Ajustes → Sistema → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Gestos → Barras del sistema**, con Shizuku (opcional) o una computadora |
 | Animaciones de las apps | **Ajustes → Sistema → Shizuku**. Activa por separado la ventana real al abrir y cerrar, los recientes de EMUI y mantener la app activa durante el gesto. |

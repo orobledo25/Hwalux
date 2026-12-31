@@ -11,11 +11,23 @@
 - When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
 - The control panel retains one-tap Wi-Fi and Bluetooth switches with Shizuku. Hold Wi-Fi to see networks.
 - The panel uses EMUI blue, or your light color if you prefer, with finer particles in brightness and volume and a subtle reflection when you tilt the phone.
-- "Your day" gets a soft sky that follows the weather.
 - Optional glass banners emerge from the camera and are easier to read in light theme.
 - The music widget and capsule filter out video apps by default, and Settings → Music decides for both. The widget remembers the last song after a restart.
 - The side volume bar looks the same over any app and hides smoothly.
 - Closing an app no longer shows its icon twice when it has a badge.
+- With the phone on vibrate or silent, WhatsApp statuses get their sound back with the volume buttons even with "Volume with the side buttons" turned on. Hwalux was keeping those keys.
+- The notification panel also opens with the phone sideways, over full-screen video too, with notifications and controls side by side. It stays out of games.
+- New rotate button, off by default (Settings → Gestures): with rotation locked, hold the phone sideways and tap it to turn the screen just that once.
+- The expanded player on the lock screen and in the panel is now a single sheet of glass, with plain buttons and the cover blending into the lock screen. Video thumbnails lose their black bars.
+- Home menus grow out of what you hold, in your wallpaper's color, and each app's shortcuts show their own icons.
+- Folders: a new "Large and 4" style, dropped apps always go to the end, and the resize corner is easier to grab.
+- New Photo widget with four shapes: Arch, Pill, Flower and Pebble. It needs no permission.
+- The calendar widget scrolls, and you can pick a day and add an event from it.
+- "Your day" has a new design: a ribbon of light with your events on it and a soft sky that follows the weather.
+- Dock background: none, Glass, Shelf or Horizon, in Settings → Look → Glass.
+- Adding a widget opens faster: Hwalux's own come first, and Android widgets load only when you ask for them.
+- Unlocking by fingerprint can go without animation, and the light sweep now plays with it too.
+- In Settings, options no longer get cut off or overlap.
 - Returning home reads only the status strip, and the drawer, the home screen and notification cards do less work while moving.
 
 **Español**
@@ -25,11 +37,23 @@
 - Al reiniciar Shizuku, Hwalux vuelve a conectar el ayudante de animaciones sin tener que salir de Ajustes. Si el mismo servidor sigue fallando, se conserva la espera entre intentos para ahorrar batería.
 - El panel conserva los controles de Wi-Fi y Bluetooth de un toque con Shizuku. Mantén pulsado Wi-Fi para ver las redes.
 - El panel usa el azul de EMUI, o el color de tu luz si lo prefieres, con partículas más finas en brillo y volumen y un reflejo sutil al inclinar el teléfono.
-- «Tu día» tiene un cielo suave según el clima.
 - Los banners de cristal opcionales nacen de la cámara y se leen mejor en tema claro.
 - El widget y la cápsula de música filtran por defecto las apps de vídeo, y Ajustes → Música decide por los dos. El widget recuerda la última canción tras reiniciar.
 - La barra lateral de volumen se ve igual sobre cualquier app y se oculta sin tirones.
 - Al cerrar una app con globo ya no se ve su icono dos veces.
+- Con el teléfono en vibración o silencio, los estados de WhatsApp recuperan el sonido con los botones de volumen aunque tengas encendido «Volumen con los botones laterales». Hwalux se quedaba esas teclas.
+- El panel de avisos se abre también con el teléfono de lado, incluso sobre un video a pantalla completa, con los avisos y los controles a la vez. En los juegos no sale.
+- Botón para girar, apagado de serie (Ajustes → Gestos): con el giro bloqueado, pon el teléfono de lado y tócalo para girar la pantalla solo esa vez.
+- El reproductor ampliado del bloqueo y del panel es ahora una sola lámina de cristal, con botones limpios y la carátula fundida en el bloqueo. Las miniaturas de video pierden sus franjas negras.
+- Los menús del escritorio nacen de lo que mantienes pulsado, con el color de tu fondo, y los accesos de cada app salen con su icono.
+- Carpetas: estilo nuevo «Grandes y 4», las apps que sueltas entran siempre al final y la esquina para cambiar el tamaño se agarra mejor.
+- Widget Foto con cuatro formas: Arco, Cápsula, Flor y Piedra. No pide permisos.
+- El widget de calendario se desliza, y puedes elegir un día y añadir un evento desde él.
+- «Tu día» tiene un diseño nuevo: una cinta de luz con tus eventos y un cielo suave según el clima.
+- Fondo del dock: ninguno, Cristal, Repisa u Horizonte, en Ajustes → Aspecto → Cristal.
+- Añadir un widget abre antes: primero salen los de Hwalux, y los de Android se cargan solo cuando los pides.
+- Entrar con la huella puede ir sin animación, y el recorrido de luz ya sale también con ella.
+- En Ajustes, las opciones ya no se cortan ni se enciman.
 - Al volver al escritorio se lee solo la franja de la barra, y el cajón, el escritorio y los avisos trabajan menos mientras se mueven.
 
 ## 2.0.1

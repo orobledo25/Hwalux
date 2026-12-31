@@ -26,7 +26,7 @@
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
 - "Your day": a card that changes with the moment, with the weather, your events, your alarm and the battery. Drag the sun along its arc to see what is coming.
-- Clock (glass, analog and digital), map, weather, calendar, music, notes, battery and "living glass" widgets.
+- Clock (glass, analog and digital), map, weather, calendar, music, notes, photo, battery and "living glass" widgets.
 - Optional panel to the left of the first page, with the widgets you choose.
 - Backup and restore of the whole home screen in one file.
 
@@ -41,11 +41,13 @@
 - Your notifications on glass, with replies in the same card. "Clear all" takes them away in a whirl.
 - Controls when you swipe down from the right: Wi-Fi, Bluetooth, flashlight, music, brightness and volume. The phone's own panel stays one tap away.
 - With Shizuku running and authorized, tap Wi-Fi or Bluetooth to switch it on or off. Hold Wi-Fi to choose a network or Bluetooth to open its settings.
+- With the phone sideways, notifications and controls come out side by side, over full-screen video too.
 - A glass volume bar next to the side buttons, in calls too.
 
 **Gestures and capsule** (optional)
 - The app window follows your finger when you swipe up from the bar, and returns to its icon. *Huawei phones only.*
 - Double tap on an empty spot to lock.
+- A button to rotate the screen just once, keeping rotation locked.
 - Capsule around the front camera with your music, timers, downloads and directions.
 
 <p align="center">
@@ -116,6 +118,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
 | Capsule: music, timers, downloads and directions | **Settings → Home → Capsule**. Tap it to open the controls and swipe up to close it |
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
+| Rotate button | **Settings → Gestures**. With rotation locked, hold the phone sideways and tap it |
 | See or turn on a permission | **Settings → System → Permissions** |
 | Hide status bar icons | **Settings → Gestures → System bars**, with Shizuku (optional) or a computer |
 | App animations | **Settings → System → Shizuku**. Choose real window transitions, EMUI recents and keeping the app live during a swipe independently. |
