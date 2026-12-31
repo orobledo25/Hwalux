@@ -753,7 +753,10 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     private val timeInk = text(BIG, 400, 245).apply { isLinearText = true; isSubpixelText = true }
     private val dateInk = text(14f, 400, 215)
     private val empty = text(15f, 400, 200).apply { textAlign = Paint.Align.CENTER }
-    private val pillInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f * d; color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); alpha = 235; typeface = Typeface.create(Typeface.DEFAULT, 600, false); textAlign = Paint.Align.CENTER }
+    /** Lo que va sobre un botón de cristal: oscuro en el tema claro, porque ahí el cristal es claro. */
+    private val glassInk = if (dark) Color.WHITE else 0xFF141A2E.toInt()
+    /** Lo que va suelto sobre el fondo: blanco en los dos temas, como la hora y los nombres de los botones, y con la misma sombra tenue. */
+    private val pillInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f * d; color = Color.WHITE; alpha = 235; setShadowLayer(4f * d, 0f, 0.5f * d, 0x55000000); typeface = Typeface.create(Typeface.DEFAULT, 600, false); textAlign = Paint.Align.CENTER }
     private val pill = RectF()
 
     private var minute = -1L
@@ -995,21 +998,21 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         val rest = seen * (1f - 1.8f * out).coerceIn(0f, 1f) * (1f - 1.8f * peek).coerceIn(0f, 1f) * (1f - veil).coerceIn(0f, 1f)
         if (duo) {
             val k = stay * ((a - 0.5f) / 0.5f).coerceIn(0f, 1f)
-            if (k > 0.01f && !pill.isEmpty) { pane.draw(c, pill, half, lens, k, tx, ty); drawTrash(c, pill.centerX(), pill.centerY(), pillInk.color, 0.92f * k) }
-            if (k > 0.01f && !sysPill.isEmpty) { val was = pillInk.color; pillInk.color = Color.WHITE; pillInk.alpha = (165 * k).toInt(); c.drawText(label, sysPill.centerX(), sysPill.centerY() + 4.5f * d, pillInk); pillInk.color = was; pillInk.alpha = 235 }
+            if (k > 0.01f && !pill.isEmpty) { pane.draw(c, pill, half, lens, k, tx, ty); drawTrash(c, pill.centerX(), pill.centerY(), glassInk, 0.92f * k) }
+            if (k > 0.01f && !sysPill.isEmpty) { pillInk.alpha = (165 * k).toInt(); c.drawText(label, sysPill.centerX(), sysPill.centerY() + 4.5f * d, pillInk) }
         } else if (rest > 0f) {
             // La marca larga se encoge mientras crece la otra, al paso del dedo.
             val short = 6f * d; val long = 20f * d; val thick = 2.5f * d
             var x = w / 2f - (short + long + 7f * d) / 2f
             for (i in 0..1) {
                 val near = if (i == 0) 1f - flip else flip; val wide = short + (long - short) * near
-                markInk.color = pillInk.color; markInk.alpha = ((70 + 135 * near) * rest).toInt()
+                markInk.alpha = ((70 + 135 * near) * rest).toInt()
                 c.drawRoundRect(x, cy - thick, x + wide, cy + thick, thick, thick, markInk); x += wide + 7f * d
             }
             val clearAlpha = if (canClear) rest * (1f - flip * 2f).coerceIn(0f, 1f) else 0f; val sysAlpha = if (showSys) rest * (flip * 2f - 1f).coerceIn(0f, 1f) else 0f
             if (clearAlpha > 0.01f) {
                 pillDraw.set(side - 2f * half, cy - half, side, cy + half); pane.draw(c, pillDraw, half, lens, clearAlpha, tx, ty)
-                drawTrash(c, pillDraw.centerX(), cy, pillInk.color, 0.92f * clearAlpha)
+                drawTrash(c, pillDraw.centerX(), cy, glassInk, 0.92f * clearAlpha)
             }
             if (sysAlpha > 0.01f) { pillInk.alpha = (165 * sysAlpha).toInt(); c.drawText(label, side - own / 2f, cy + 4.5f * d, pillInk) }
         }
@@ -1190,7 +1193,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         invalidate()
     }
     private fun near(b: RectF, x: Float, y: Float) = x > b.left - 8f * d && x < b.right + 4f * d && y > b.top - 8f * d && y < b.bottom + 10f * d
-    private val markInk = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val markInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; setShadowLayer(4f * d, 0f, 0.5f * d, 0x55000000) }
     private val pillDraw = RectF()
     private val trashInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     /** Papelera fina para «Borrar todo» al alcance del pulgar en Avisos. */

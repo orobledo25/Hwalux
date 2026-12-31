@@ -29,6 +29,7 @@
 - Adding a widget opens faster: Hwalux's own come first, and Android widgets load only when you ask for them.
 - Unlocking by fingerprint can go without animation, and the light sweep now plays with it too.
 - In Settings, options no longer get cut off or overlap.
+- In light theme, the marks and the system panel label at the bottom of the panel are white, like the clock and the button names.
 - Returning home reads only the status strip, and the drawer, the home screen and notification cards do less work while moving.
 
 **Español**
@@ -56,6 +57,7 @@
 - Añadir un widget abre antes: primero salen los de Hwalux, y los de Android se cargan solo cuando los pides.
 - Entrar con la huella puede ir sin animación, y el recorrido de luz ya sale también con ella.
 - En Ajustes, las opciones ya no se cortan ni se enciman.
+- En tema claro, las marcas y el acceso al panel del sistema, abajo en el panel, van en blanco, como la hora y los nombres de los botones.
 - Al volver al escritorio se lee solo la franja de la barra, y el cajón, el escritorio y los avisos trabajan menos mientras se mueven.
 
 ## 2.0.1
