@@ -33,6 +33,8 @@ object WidgetTint {
     private val SET = listOf(HWALUX, HWALUX, make(202f, 0.86f, 178f, 0.80f), make(158f, 0.66f, 186f, 0.70f), make(268f, 0.80f, 312f, 0.62f), make(26f, 0.90f, 326f, 0.66f), make(41f, 0.82f, 24f, 0.78f), GRAPHITE)
 
     @Volatile var now = HWALUX; private set
+    /** El de los menús: el color que más se ve en el fondo, que no siempre es el primero de la paleta. */
+    @Volatile private var lead = HWALUX
     /** Sube cuando cambia: cada tarjeta se rehace al notarlo. */
     @Volatile var rev = 0; private set
     private var key = ""
@@ -42,17 +44,18 @@ object WidgetTint {
 
     /** El líquido de la batería: con una paleta rojiza parecería que se acaba, así que ahí se queda el de siempre. */
     val liquid: Tone get() = if (reddish) HWALUX.day else now.day
-    private val reddish: Boolean get() { val h = FloatArray(3); Color.colorToHSV(now.day.a, h); return h[1] > 0.3f && (h[0] < 17f || h[0] > 338f) }
+    private val reddish: Boolean get() = red(now)
+    private fun red(p: Pair): Boolean { val h = FloatArray(3); Color.colorToHSV(p.day.a, h); return h[1] > 0.3f && (h[0] < 17f || h[0] > 338f) }
 
     /** El de los menús del escritorio y la luz de lo elegido. Nunca rojo: ahí parecería un aviso. */
-    fun menu(dark: Boolean): Int = (if (reddish) HWALUX else now).let { if (dark) it.night.ink else it.day.ink }
+    fun menu(dark: Boolean): Int = (if (red(lead)) HWALUX else lead).let { if (dark) it.night.ink else it.day.ink }
 
     /** Vuelve a mirar el ajuste y el fondo. */
     fun sync(ctx: Context) {
         val i = index(ctx); val photo = Wallpaper.mode(ctx) == Wallpaper.MODE_PHOTO
         val k = if (i > 0) "$i" else if (photo) "f" + prefs(ctx).getString(PHOTO, "") else "p${Palettes.index(ctx)}"
         if (k == key) return
-        key = k; now = of(ctx, i); rev++
+        key = k; now = of(ctx, i); lead = if (i > 0 || photo) now else lead(Palettes.index(ctx)); rev++
     }
 
     private fun of(ctx: Context, i: Int): Pair = when {
@@ -68,6 +71,19 @@ object WidgetTint {
         val c = Palettes.all[i].c; val h = FloatArray(3); val g = FloatArray(3)
         Color.colorToHSV(Color.rgb(c[0][0], c[0][1], c[0][2]), h); Color.colorToHSV(Color.rgb(c[1][0], c[1][1], c[1][2]), g)
         return if (h[1] < 0.2f) GRAPHITE else make(h[0], h[1].coerceIn(0.45f, 0.85f), g[0], g[1].coerceIn(0.45f, 0.85f))
+    }
+
+    /**
+     * De los dos primeros, el que se parece al fondo de la paleta. Estelar es azul con un velo violeta, y el violeta va primero: los menús
+     * salían morados encima de un escritorio azul. En las demás coincide con el primero.
+     */
+    private fun lead(i: Int): Pair {
+        if (i == 0) return HWALUX
+        val p = Palettes.all[i]; val h = FloatArray(3)
+        fun hue(v: FloatArray): Float { Color.colorToHSV(Color.rgb(v[0], v[1], v[2]), h); return h[0] }
+        fun apart(a: Float, b: Float) = abs((a - b + 540f) % 360f - 180f)
+        val bg = hue(p.bg); val one = hue(p.c[0]); val grey = h[1] < 0.2f; val two = hue(p.c[1]); val sat = h[1]
+        return if (grey || apart(two, bg) >= apart(one, bg)) light(i) else make(two, sat.coerceIn(0.45f, 0.70f), one, 0.45f)
     }
 
     /** Los dos tonos que más pesan en la foto, contando más los vivos. Se guardan: al arrancar, las tarjetas llegan antes que la foto. */
