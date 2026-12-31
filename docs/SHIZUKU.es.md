@@ -6,7 +6,7 @@ Si Shizuku ya está en ejecución, [ve directo a Hwalux](#conectar). Si solo qui
 
 ## Iniciar Shizuku
 
-Si estás en la 2.0.1, ya puedes usar los controles. Las tres animaciones se incorporan en la candidata 2.0.2 con Shizuku.
+Si estás en la 2.0.1, ya puedes usar los controles. Las tres animaciones llegan con la 2.0.2.
 
 Instala [Shizuku desde su sitio oficial](https://shizuku.rikka.app/). Permite que muestre la notificación de emparejamiento si vas a usar el método inalámbrico. Usa una computadora o una red de confianza. Autoriza solo apps que conozcas, porque Shizuku les permite ejecutar acciones con permisos de depuración.
 
@@ -66,6 +66,6 @@ Si una opción falla, apaga solo ese interruptor para volver a la animación hab
 
 Después de reiniciar el teléfono, inicia Shizuku otra vez. Si ya está emparejado, prueba **Iniciar** antes de repetir el emparejamiento. Con USB, vuelve a conectar el teléfono, comprueba `adb devices` y repite los pasos 4 a 6. Si EMUI cierra Shizuku al desconectar el cable, revisa *Inicio de aplicaciones* y permite que se ejecute en segundo plano. En algunos modelos también hace falta *Permitir depuración ADB en modo Solo carga*.
 
-Si Shizuku se detiene, Hwalux usa la animación habitual. Para retirarle el acceso a Hwalux, abre la lista de apps autorizadas de Shizuku y desmarca tu copia. Desde la **2.0.2-rc2**, al volver el servidor se reconecta el ayudante sin cerrar Ajustes. Si ves **Conectada** pero una opción sigue en **Preparándose…**, revisa la autorización en Shizuku y vuelve a **Sistema → Shizuku**. Si el teléfono indica que no la admite, deja esa opción apagada.
+Si Shizuku se detiene, Hwalux usa la animación habitual. Para retirarle el acceso a Hwalux, abre la lista de apps autorizadas de Shizuku y desmarca tu copia. Desde la **2.0.2**, al volver el servidor se reconecta el ayudante sin cerrar Ajustes. Si ves **Conectada** pero una opción sigue en **Preparándose…**, revisa la autorización en Shizuku y vuelve a **Sistema → Shizuku**. Si el teléfono indica que no la admite, deja esa opción apagada.
 
 Cuando termines de usar Shizuku, puedes detenerlo, revocar el acceso de Hwalux en Shizuku y apagar la depuración que activaste. El permiso que hayas concedido para [reactivar el servicio de accesibilidad](BANCOS.md#automatico) se conserva por separado.

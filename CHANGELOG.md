@@ -1,32 +1,36 @@
 # Changelog
 
-## 2.0.2-rc2
+## 2.0.2
 
 [Activar Shizuku en Hwalux](docs/SHIZUKU.es.md) | [Set up Shizuku in Hwalux](docs/SHIZUKU.md)
 
 **English**
 
-- When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
-
-**Español**
-
-- Al reiniciar Shizuku, Hwalux vuelve a conectar el ayudante de animaciones sin tener que salir de Ajustes. Si el mismo servidor sigue fallando, se conserva la espera entre intentos para ahorrar batería.
-
-## 2.0.2-rc1
-
-**English**
-
+- Screen recording from the controls panel, with a live timer and a stop button in the capsule. Android asks every time, and the video is saved without audio in Movies/Hwalux.
 - Settings → System → Shizuku includes real window animations, EMUI recents and live app gestures on compatible devices. Each option starts off. If Shizuku is unavailable the usual animation takes over.
+- When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
 - The control panel retains one-tap Wi-Fi and Bluetooth switches with Shizuku. Hold Wi-Fi to see networks.
-- Optional glass banners emerge from the camera. The music widget and capsule filter out video apps by default.
-- Returning home reads only the status strip. Notification cards skip crossing checks when their order stays fixed.
+- The panel uses EMUI blue, or your light color if you prefer, with finer particles in brightness and volume and a subtle reflection when you tilt the phone.
+- "Your day" gets a soft sky that follows the weather.
+- Optional glass banners emerge from the camera and are easier to read in light theme.
+- The music widget and capsule filter out video apps by default, and Settings → Music decides for both. The widget remembers the last song after a restart.
+- The side volume bar looks the same over any app and hides smoothly.
+- Closing an app no longer shows its icon twice when it has a badge.
+- Returning home reads only the status strip, and the drawer, the home screen and notification cards do less work while moving.
 
 **Español**
 
+- Grabación de pantalla desde el panel de controles, con el tiempo en vivo y el botón de detener en la cápsula. Android pregunta cada vez, y el vídeo se guarda sin audio en Movies/Hwalux.
 - En Ajustes → Sistema → Shizuku puedes activar la ventana real al abrir y cerrar, los recientes de EMUI y la app activa durante el gesto en teléfonos compatibles. Cada opción empieza apagada. Si Shizuku no está disponible se usa la animación habitual.
+- Al reiniciar Shizuku, Hwalux vuelve a conectar el ayudante de animaciones sin tener que salir de Ajustes. Si el mismo servidor sigue fallando, se conserva la espera entre intentos para ahorrar batería.
 - El panel conserva los controles de Wi-Fi y Bluetooth de un toque con Shizuku. Mantén pulsado Wi-Fi para ver las redes.
-- Los banners de cristal opcionales nacen de la cámara. El widget y la cápsula de música filtran por defecto las apps de vídeo.
-- Al volver al escritorio se lee solo la franja de la barra. Los avisos omiten el cálculo de cruces mientras mantienen el orden.
+- El panel usa el azul de EMUI, o el color de tu luz si lo prefieres, con partículas más finas en brillo y volumen y un reflejo sutil al inclinar el teléfono.
+- «Tu día» tiene un cielo suave según el clima.
+- Los banners de cristal opcionales nacen de la cámara y se leen mejor en tema claro.
+- El widget y la cápsula de música filtran por defecto las apps de vídeo, y Ajustes → Música decide por los dos. El widget recuerda la última canción tras reiniciar.
+- La barra lateral de volumen se ve igual sobre cualquier app y se oculta sin tirones.
+- Al cerrar una app con globo ya no se ve su icono dos veces.
+- Al volver al escritorio se lee solo la franja de la barra, y el cajón, el escritorio y los avisos trabajan menos mientras se mueven.
 
 ## 2.0.1
 

@@ -6,7 +6,7 @@ If Shizuku is running, [skip to Hwalux](#connect). If you only want gestures to 
 
 ## Start Shizuku
 
-Version 2.0.1 already supports the controls. The 2.0.2 candidate with Shizuku adds the three animations.
+Version 2.0.1 already supports the controls. Version 2.0.2 adds the three animations.
 
 Install [Shizuku from its official site](https://shizuku.rikka.app/). Allow notifications for wireless pairing. Use a trusted computer or network. Only authorize apps you trust, as Shizuku lets them run actions with debugging privileges.
 
@@ -66,6 +66,6 @@ If an option fails, turn off that switch to restore the usual animation. A test 
 
 Start Shizuku again after rebooting the phone. If already paired, try **Start** before pairing again. For USB, reconnect the cable, check `adb devices` and repeat steps 4–6. If EMUI closes Shizuku when you unplug the phone, check *App launch* and allow it to run in the background. Some models also need *Allow ADB debugging in charge only mode*.
 
-When Shizuku stops, Hwalux uses its usual animation. To revoke access, open the authorized apps list in Shizuku and uncheck your copy of Hwalux. Starting with **2.0.2-rc2**, the helper reconnects when the server returns, even if Settings stays open. If you see **Connected** but an option stays on **Getting ready…**, check authorization in Shizuku and return to **System → Shizuku**. If your phone reports that an option is unsupported, leave it off.
+When Shizuku stops, Hwalux uses its usual animation. To revoke access, open the authorized apps list in Shizuku and uncheck your copy of Hwalux. Starting with **2.0.2**, the helper reconnects when the server returns, even if Settings stays open. If you see **Connected** but an option stays on **Getting ready…**, check authorization in Shizuku and return to **System → Shizuku**. If your phone reports that an option is unsupported, leave it off.
 
 When you're done with Shizuku, you can stop it, revoke Hwalux's access in Shizuku and turn off the debugging options you enabled. The permission to [restore the accessibility service](BANKS.md#automatic) is separate and remains in place.
