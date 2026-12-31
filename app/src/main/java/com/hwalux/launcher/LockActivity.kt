@@ -36,8 +36,8 @@ import kotlin.math.min
 
 /**
  * Experimental. El reloj de cristal a toda la pantalla, delante del bloqueo de Huawei. No sustituye nada: el PIN, la huella
- * y la cara siguen siendo los del sistema, que está justo detrás. Deslizar hacia arriba pide desbloquear. Mantener pulsado la
- * apartaba, y al coger el teléfono se hacía sin querer: ya no. Si fallara, al cerrarse queda el bloqueo normal.
+ * y la cara siguen siendo los del sistema, que está justo detrás. Deslizar hacia arriba pide desbloquear. Mantener pulsado
+ * enseña «Personalizar»; no hace nada más, porque al coger el teléfono se pulsa sin querer. Si fallara, al cerrarse queda el bloqueo normal.
  */
 class LockActivity : Activity() {
     private lateinit var view: LockView
@@ -68,7 +68,7 @@ class LockActivity : Activity() {
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val fast = FastRoll(this)
-        view = LockView(this, fast, false, ::ask, null) { n -> after = n; ask() }
+        view = LockView(this, fast, false, ::ask, ::customize) { n -> after = n; ask() }
         // Al salir de la cámara se vuelve aquí, no al bloqueo del teléfono: esta pantalla se queda debajo.
         view.onCamera = { camera() }
         sheet = FrameLayout(this).apply { addView(view); addView(fast); addView(night) }
@@ -279,6 +279,13 @@ class LockActivity : Activity() {
     /** Se pidió desbloquear deslizando o tocando un aviso, y no con el dedo en el lector. */
     private var slid = false
     private fun still() { slid = false; after = null; view.settle(); asking = false; if (covered) hidden() }
+
+    /** El editor cambia el bloqueo y abre la galería: antes hay que desbloquear. Se cancela igual que un aviso tocado. */
+    private fun customize() {
+        android.util.Log.i("Hwalux", "bloqueo: personalizar, al desbloquear")
+        val go = android.app.PendingIntent.getActivity(this, 0, Intent(this, LockEditor::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
+        after = LockAlert("", "", "", null, "", "", 0L, 1, go, null, emptyList()); ask()
+    }
 
     private fun ask() {
         slid = true
@@ -765,6 +772,8 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     fun look() {
         val old = look; look = picked(); aim(); quick(700L)
         if (old.style != look.style) { size = look.size.toFloat(); minute = -1L; birth?.cancel(); born = 0f; waiting = true; loadScene() }
+        // Otro cristal: la hora nace de nuevo con él, porque también cambia el grosor.
+        else if (old.flat != look.flat) { minute = -1L; birth?.cancel(); born = 0f; waiting = true }
         // Con otro tamaño, la persona puede tapar de más o dejar de hacerlo: se mide al soltar el control.
         else if (old.size != look.size) { removeCallbacks(again); postDelayed(again, 250L) }
         spec = null; invalidate()
@@ -814,7 +823,32 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     private var sideways = false
     private var asked = false
     private var speed: VelocityTracker? = null
-    private val hold = Runnable { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onHold?.invoke() }
+    /** Mantener pulsado un sitio vacío ofrece «Personalizar» un momento. El resto de ese toque ya no cuenta. */
+    private val hold = Runnable { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); swallowed = true; music.press(part, false); quick(1200L); offerTo(true); android.util.Log.i("Hwalux", "bloqueo: se ofrece personalizar") }
+    private var swallowed = false
+    /** «Personalizar» está a la vista. */
+    val offered: Boolean get() = offering
+    private var offer = 0f; private var offering = false; private var offerDown = false
+    private val offerBox = RectF()
+    private val offerGlass by lazy { CardGlass(d, dark, true) }
+    private val offerSheet by lazy { FlatGlass(d) }
+    private val offerInk by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f * d; textAlign = Paint.Align.CENTER; color = if (dark) Color.WHITE else 0xFF141A2E.toInt(); typeface = Typeface.create(Typeface.DEFAULT, 600, false) } }
+    private val offerMove = Spring { v -> offer = v; invalidate() }
+    private val offerGone = Runnable { offerTo(false) }
+    private fun offerTo(on: Boolean) {
+        removeCallbacks(offerGone); if (on) postDelayed(offerGone, 4500L)
+        if (offering != on) { offering = on; quick(900L); offerMove.start(offer, if (on) 1f else 0f, 0f, if (on) 0.38f else 0.26f, if (on) 0.78f else 1f, 0.004f) }
+    }
+    /** Entre la linterna y la cámara. Más arriba está la fecha; la música y la ayuda, que viven ahí, le dejan el sitio mientras tanto. */
+    private fun drawOffer(c: Canvas, w: Int, h: Int, soft: android.graphics.Shader) {
+        if (offer <= 0.004f) return
+        val t = L("Personalizar", "Customize"); val half = offerInk.measureText(t) / 2f + 26f * d; val y = h - 58f * d; val k = offer.coerceIn(0f, 1f)
+        offerBox.set(w / 2f - half, y - 24f * d, w / 2f + half, y + 24f * d)
+        val z = 0.86f + 0.14f * offer - (if (offerDown) 0.03f else 0f)
+        c.save(); c.scale(z, z, w / 2f, y); if (look.flat) offerSheet.draw(c, offerBox, 24f * d, soft, k, tilt.x, tilt.y, inked) else offerGlass.draw(c, offerBox, 24f * d, soft, k, tilt.x, tilt.y)
+        offerInk.color = if (look.flat) (if (inked) 0xFF1B1F2E.toInt() else Color.WHITE) else if (dark) Color.WHITE else 0xFF141A2E.toInt()
+        offerInk.alpha = (240 * k).toInt(); c.drawText(t, w / 2f, y + 5.3f * d, offerInk); c.restore()
+    }
 
     private val calm = object : Runnable {
         // Con la animación de carga a la vista, los 120 Hz siguen aunque lo que los pidió (un aviso, el reloj al salir) ya haya acabado.
@@ -896,7 +930,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     }
     /** Vuelve de la cámara: ya estaba a la vista, sin volver a nacer ni enseñar la ayuda. */
     fun instant() { birth?.cancel(); born = 1f; waiting = false; awakeAt = SystemClock.uptimeMillis() - 6000L; invalidate() }
-    fun rest() { if (marks) phone.stop(); plugWatch(false); removeCallbacks(again); beat.live = false; pulse.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
+    fun rest() { removeCallbacks(hold); removeCallbacks(offerGone); offerMove.cancel(); offer = 0f; offering = false; offerDown = false; swallowed = false; if (marks) phone.stop(); plugWatch(false); removeCallbacks(again); beat.live = false; pulse.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
     /** Sigue subiendo hasta desvanecerse. Desde el borde, el sistema corta el gesto a medias: sin esto se quedaba a la vista, parado, al salir el PIN. */
     private fun rise(v: Float) { quick(900L); back.start(lift, height * 0.36f, max(0f, -v), 0.34f, 1f, 0.5f) }
     /** No se desbloqueó: todo vuelve a su sitio. */
@@ -1032,6 +1066,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         val place = if (tall) h * 0.165f else if (block) { val t = h * LockLook.BLOCK_AT - high / 2f; t + (h * 0.135f - t) * crowd } else { val t = h * 0.4525f - high / 2f; t + (h * 0.10f - t) * crowd }
         val top = place + (h * (if (tall) 0.13f else if (block) 0.115f else 0.072f) - place) * away
         val base = top + high * fit
+        glass.flat = look.flat; keys.flat = look.flat; music.plain = look.flat; music.plainInk = inked
         // De uno en uno: al arrastrar, el siguiente se pide cuando llega el anterior.
         if (asking == null || !glass.busy || asking?.clock != goal.clock) asking = goal
         val ask = asking ?: goal
@@ -1111,23 +1146,25 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         if (keysShown) { keys.place(w, h); keys.draw(c, soft, tilt.x, tilt.y, born.coerceIn(0f, 1f)) }
         music.tight = keysShown; music.calm = saver
         val side = if (keysShown) 97f * d else 40f * d
-        music.dock(c, side, w - side, h - 58f * d, born.coerceIn(0f, 1f), soft, tilt.x, tilt.y)
+        val spare = 1f - offer.coerceIn(0f, 1f)
+        music.dock(c, side, w - side, h - 58f * d, born.coerceIn(0f, 1f) * spare, soft, tilt.x, tilt.y)
         // La ayuda se enseña un momento y se va. Con los botones, debajo de ellos.
         val hintY = if (keysShown) h - 16f * d else h * 0.945f
         val since = (SystemClock.uptimeMillis() - awakeAt) / 1000f
         val ns = (SystemClock.uptimeMillis() - nudgeAt) / 1000f
         val nudge = if (nudgeAt == 0L) 0f else (ns * 6f).coerceIn(0f, 1f) * (2.2f - ns).coerceIn(0f, 1f)
         val help = (since - 0.9f).coerceIn(0f, 1f) * (5f - since).coerceIn(0f, 1f) * (1f - nudge)
-        if (help > 0f && !editing) { hint.alpha = (150 * help).toInt(); c.drawText(this.help, w / 2f, hintY, hint) }
+        if (help > 0f && !editing) { hint.alpha = (150 * help * spare).toInt(); c.drawText(this.help, w / 2f, hintY, hint) }
         // Cargando: cuánto lleva y cuánto falta, donde estaba la ayuda.
         val told = if (power.isEmpty() || editing) 0f else ((since - 5f) / 0.4f).coerceIn(0f, 1f) * (1f - nudge)
         if (told > 0f) {
-            hint.alpha = (165 * told).toInt()
+            hint.alpha = (165 * told * spare).toInt()
             val s = 11f * d; val half = hint.measureText(power) / 2f; val gap = 3.5f * d; val mid = w / 2f + (s * 0.6f + gap) / 2f
             c.drawPath(LockCharge.bolt(bolt, mid - half - gap - s * 0.6f, hintY - s * 0.9f, s), hint); c.drawText(power, mid, hintY, hint)
         }
         if (charge.live) charge.alpha = 1f - gone
-        if (nudge > 0f && !editing) { hint.alpha = (170 * nudge).toInt(); c.drawText(nudgeText, w / 2f, hintY, hint) }
+        if (nudge > 0f && !editing) { hint.alpha = (170 * nudge * spare).toInt(); c.drawText(nudgeText, w / 2f, hintY, hint) }
+        drawOffer(c, w, h, soft)
         c.restore()
         if (layered) c.restore()
         if (flying) c.restore()
@@ -1172,7 +1209,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     /** Medidas de las cifras para un tamaño de 0 a [LockLook.STEPS]. Crecen a lo alto; las gotas, en las dos direcciones. */
     private fun cells(w: Int, h: Int, size: Float): Numerals.Cells {
         val k = size / LockLook.STEPS
-        val g = LockLook.thick(look.weight) // el grosor elegido
+        val g = LockLook.thick(look.weight) + (if (look.flat) LockLook.BODY else 0f) // el grosor elegido
         val full = h * (0.45f + 0.225f * k)
         return when (look.style) {
             LockLook.TALL -> {
@@ -1295,7 +1332,25 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
             }
             return true
         }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            swallowed = false; offerDown = offering && !asked && offerBox.contains(e.x, e.y)
+            if (offerDown) { removeCallbacks(offerGone); invalidate(); return true }
+            if (offering) offerTo(false)
+        }
+        if (offerDown) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                offerDown = false; val go = e.actionMasked == MotionEvent.ACTION_UP && offerBox.contains(e.x, e.y); offerTo(false)
+                if (go) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); asked = true; rise(0f); onHold?.invoke() }
+            }
+            return true
+        }
+        if (swallowed) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { swallowed = false; speed?.recycle(); speed = null }
+            return true
+        }
         when (e.actionMasked) {
+            // Otro dedo: se está agarrando el teléfono, no pidiendo nada.
+            MotionEvent.ACTION_POINTER_DOWN -> removeCallbacks(hold)
             MotionEvent.ACTION_DOWN -> {
                 if (!asked) back.cancel()
                 downX = e.x; downY = e.y; moving = false; sideways = false; pulling = false; rolling = false
@@ -1307,7 +1362,8 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
                 if (part != MusicCard.NONE) music.press(part, true)
                 else if (cards.held == null && !under) cards.held = cards.at(e.x, e.y)
                 speed?.recycle(); speed = VelocityTracker.obtain().also { it.addMovement(e) }
-                if (!editing && onHold != null && (part == MusicCard.NONE || part == MusicCard.COVER || part == MusicCard.TITLE)) postDelayed(hold, 900L)
+                // Los bordes no cuentan: ahí se apoya la mano al cogerlo.
+                if (!editing && onHold != null && !asked && !listing && cards.held == null && e.x > 24f * d && e.x < width - 24f * d && (part == MusicCard.NONE || part == MusicCard.COVER || part == MusicCard.TITLE)) postDelayed(hold, 650L)
                 quick(4000L)
             }
             MotionEvent.ACTION_MOVE -> {

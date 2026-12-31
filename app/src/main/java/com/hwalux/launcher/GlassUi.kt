@@ -415,6 +415,9 @@ class HgSlider(context: Context, private val ui: GlassUi, private val minV: Int,
         private set
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var dragging = false
+    /** Más fina y con la luz de la marca: la del editor del bloqueo. */
+    var fine = false
+        set(v) { field = v; invalidate() }
 
     // Lector de pantalla: se sube y se baja de paso en paso, sin tener que arrastrar.
     init { isScreenReaderFocusable = true }
@@ -448,16 +451,17 @@ class HgSlider(context: Context, private val ui: GlassUi, private val minV: Int,
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val th = 6f * ui.d
+        val th = (if (fine) 3f else 6f) * ui.d
         val f = (value - minV).toFloat() / (maxV - minV).coerceAtLeast(1)
         val x = pad + (w - 2 * pad) * f
         paint.color = if (ui.dark) 0x33FFFFFF else 0x1F000000
         c.drawRoundRect(pad, h / 2 - th / 2, w - pad, h / 2 + th / 2, th / 2, th / 2, paint)
         paint.color = ui.accent
+        if (fine) paint.shader = android.graphics.LinearGradient(pad, 0f, w - pad, 0f, EditorTone.from(ui.dark), EditorTone.to(ui.dark), android.graphics.Shader.TileMode.CLAMP)
         c.drawRoundRect(pad, h / 2 - th / 2, x, h / 2 + th / 2, th / 2, th / 2, paint)
-        paint.color = Color.WHITE
+        paint.shader = null; paint.color = Color.WHITE
         paint.setShadowLayer(4f * ui.d, 0f, 1f * ui.d, 0x40000000)
-        c.drawCircle(x, h / 2, (if (dragging) 12f else 10f) * ui.d, paint)
+        c.drawCircle(x, h / 2, ((if (dragging) 12f else 10f) - (if (fine) 1f else 0f)) * ui.d, paint)
         paint.clearShadowLayer()
     }
 

@@ -31,16 +31,17 @@
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
-- Reloj a pantalla completa en cuatro estilos (Columnas, Esbelto, Gotas y Bloque), de cristal o sólido, con avisos, música, linterna y cámara.
+- Reloj a pantalla completa en cuatro estilos (Columnas, Esbelto, Gotas y Bloque), de cristal plano o con relieve, o sólido, con avisos, música, linterna y cámara. Mantén pulsado un sitio vacío para personalizarlo.
 - Efecto de profundidad: la persona de tu foto queda delante de los números. Se calcula en el teléfono, sin internet.
 
 > [!NOTE]
-> **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada. Para ver la de Huawei, mantén pulsado el reloj y se aparta.
+> **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada.
 
 **Panel de avisos y controles** (opcional, experimental)
 - Tus avisos en cristal, con respuesta en la misma tarjeta. «Borrar todo» se los lleva en un remolino.
 - Controles al bajar por la derecha: Wi-Fi, Bluetooth, linterna, música, brillo y volumen. El panel del teléfono sigue a un toque.
 - Con Shizuku en ejecución y autorizado, toca Wi-Fi o Bluetooth para encenderlo o apagarlo. Mantén pulsado Wi-Fi para elegir una red o Bluetooth para abrir sus ajustes.
+- Tú eliges qué botones redondos salen y en qué orden.
 - Con el teléfono de lado, los avisos y los controles salen a la vez, también sobre un video a pantalla completa.
 - Barra de volumen de cristal junto a los botones laterales, también en llamadas.
 
@@ -115,6 +116,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Función | Dónde se enciende |
 |---|---|
 | Reloj del bloqueo | **Ajustes → Bloqueo → Pantalla**. Desliza hacia arriba para desbloquear |
+| Personalizar el bloqueo | Mantén pulsado un sitio vacío y toca **Personalizar**, o **Ajustes → Bloqueo** |
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
 | Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Inicio → Cápsula**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
@@ -128,6 +130,7 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Globos en los iconos | **Ajustes → Bloqueo → Avisos** |
 | Panel de avisos (experimental) | **Ajustes → Bloqueo → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
 | Panel de controles (experimental) | **Ajustes → Bloqueo → Avisos**, con el panel de avisos encendido. Desliza hacia abajo desde la derecha |
+| Botones del panel de controles | El dibujo pequeño junto a la hora, en el propio panel |
 | Volumen de cristal con los botones laterales | **Ajustes → Bloqueo → Avisos** |
 | Aviso de versiones nuevas | **Ajustes → Sistema → General**. No descarga nada por su cuenta |
 | Clima | **Ajustes → Inicio → Clima**, con tu ubicación aproximada o una ciudad que elijas |

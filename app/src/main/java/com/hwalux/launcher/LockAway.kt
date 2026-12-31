@@ -55,7 +55,7 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
                 when (e.actionMasked) {
                     // Mientras se toca, espera; y si ya oscurecía, vuelve.
                     MotionEvent.ACTION_DOWN -> { removeCallbacks(sleep); if (dusk.isRunning) night(0f, 0.2f) }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { removeCallbacks(sleep); postDelayed(sleep, STAY) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { removeCallbacks(sleep); postDelayed(sleep, if (view?.offered == true) STAY_OFFER else STAY) }
                 }
                 super.dispatchTouchEvent(e)
                 return true
@@ -66,7 +66,7 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
         val clock = LockActivity.wanted(act) && act.getSystemService(KeyguardManager::class.java).isDeviceSecure
         if (clock) {
             val fast = FastRoll(act)
-            view = LockView(act, fast, false, { leave() }, { leave() }) { n -> after = n; leave() }.apply { barStays = true; help = L("Desliza hacia arriba para volver", "Swipe up to go back"); onCamera = { LockKeys.camera(act); leave() } }
+            view = LockView(act, fast, false, { leave() }, { customize() }) { n -> after = n; leave() }.apply { barStays = true; help = L("Desliza hacia arriba para volver", "Swipe up to go back"); onCamera = { LockKeys.camera(act); leave() } }
             b.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); b.addView(fast)
         }
         b.addView(night, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -93,6 +93,13 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
         asked = true
         LockSound.locked()
         box?.postDelayed(stuck, 2500L)
+    }
+
+    /** Aquí el teléfono aún está desbloqueado: el editor se abre sin pedir nada, y al pausarse el escritorio esto se quita solo. */
+    private fun customize() {
+        if (!on || leaving || asked) return
+        box?.removeCallbacks(sleep)
+        try { act.startActivity(android.content.Intent(act, LockEditor::class.java)); android.util.Log.i("Hwalux", "doble toque: personalizar") } catch (_: Throwable) { leave() }
     }
 
     /** Vuelve el escritorio. */
@@ -130,6 +137,8 @@ class LockAway(private val act: Activity, private val root: FrameLayout, private
         private const val DUSK = 0.55f
         private const val QUICK = 0.26f
         private const val STAY = 2500L
+        /** Con «Personalizar» a la vista no se apaga antes de poder tocarlo. */
+        private const val STAY_OFFER = 4800L
     }
 }
 

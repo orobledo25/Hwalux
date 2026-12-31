@@ -349,6 +349,10 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
     }
 
     private val dockPane = CardGlass(d, dark)
+    private val dockSheet by lazy { FlatGlass(d) }
+    /** La píldora, en cristal plano, a juego con la hora del bloqueo; y si sobre ese fondo se escribe en tinta oscura. */
+    var plain = false; var plainInk = false
+    private fun dockTone(alpha: Int) = if (!plain) tone(alpha) else if (plainInk) Color.argb(alpha, 27, 31, 46) else Color.argb(alpha, 255, 255, 255)
     private val dockBox = RectF(); private val thumb = RectF()
     private val dockTitle = text(13f, 600)
     private val dockArtist = text(11.5f, 400)
@@ -369,7 +373,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
         val half = 25f * d * sq; val hw = (right - left) / 2f * sq; val cx = (left + right) / 2f; val y = cy - up * 40f * d
         dockBox.set(cx - hw, y - half, cx + hw, y + half)
         val layer = c.saveLayerAlpha(dockBox.left - 20f * d, dockBox.top - 20f * d, dockBox.right + 20f * d, dockBox.bottom + 24f * d, (255 * a).toInt())
-        dockPane.draw(c, dockBox, half, soft, 1f, tiltX, tiltY)
+        if (plain) dockSheet.draw(c, dockBox, half, soft, 1f, tiltX, tiltY, plainInk) else dockPane.draw(c, dockBox, half, soft, 1f, tiltX, tiltY)
         val s = dockBox.height() - 14f * d
         thumb.set(dockBox.left + 7f * d, dockBox.top + 7f * d, dockBox.left + 7f * d + s, dockBox.top + 7f * d + s)
         val now = cover
@@ -377,9 +381,9 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
         if (now != null && b == null) {
             m.setScale(thumb.width() / now.art.width, thumb.height() / now.art.height); m.postTranslate(thumb.left, thumb.top); now.artShader.setLocalMatrix(m)
             picture.shader = now.artShader; picture.alpha = 255; c.drawOval(thumb, picture)
-        } else if (now == null) { flat.color = tone(40); c.drawOval(thumb, flat) }
+        } else if (now == null) { flat.color = dockTone(40); c.drawOval(thumb, flat) }
         val tx = thumb.right + 10f * d; val room2 = dockBox.right - 34f * d - tx; val ty = dockBox.centerY()
-        dockTitle.color = tone(255); dockArtist.color = tone(185)
+        dockTitle.color = dockTone(255); dockArtist.color = dockTone(195)
         val name = fits.get(t.title, dockTitle, room2)
         if (t.artist.isEmpty()) c.drawText(name, tx, ty + 4.5f * d, dockTitle)
         else {
@@ -387,9 +391,9 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
             c.drawText(fits.get(t.artist, dockArtist, room2), tx, ty + 12.5f * d, dockArtist)
         }
         val bx = dockBox.right - 25f * d
-        if (b != null) b.show(frame, outer * a, thumb, now, t.playing, sound, bx, ty, tone(215))
+        if (b != null) b.show(frame, outer * a, thumb, now, t.playing, sound, bx, ty, dockTone(215))
         else {
-            flat.color = tone(215)
+            flat.color = dockTone(215)
             val bw = 2.6f * d
             for (i in 0..2) {
                 val hgt = (if (i == 1) 14f else 9f) * d * (0.35f + 0.65f * sound); val x = bx + i * 4.6f * d

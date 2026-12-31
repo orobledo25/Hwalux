@@ -22,6 +22,9 @@
 - The expanded player on the lock screen and in the panel is now a single sheet of glass, with plain buttons and the cover blending into the lock screen. Video thumbnails lose their black bars.
 - Home menus grow out of what you hold, in your wallpaper's color, and each app's shortcuts show their own icons.
 - Folders: a new "Large and 4" style, dropped apps always go to the end, and the resize corner is easier to grab.
+- The lock screen clock, its buttons and the music pill are now flat glass that takes the color of your wallpaper, with a band of light that follows the tilt. The home screen clock matches it. The previous look is still there as "Raised".
+- Touch and hold an empty spot on the lock screen to customize it. The editor is new: each shape and material is shown as it looks, in three short pages.
+- Choose which round buttons the controls panel shows, up to 12, and in what order, from the small icon next to the time.
 - New Photo widget with four shapes: Arch, Pill, Flower and Pebble. It needs no permission.
 - The calendar widget scrolls, and you can pick a day and add an event from it.
 - "Your day" has a new design: a ribbon of light with your events on it and a soft sky that follows the weather.
@@ -50,6 +53,9 @@
 - El reproductor ampliado del bloqueo y del panel es ahora una sola lámina de cristal, con botones limpios y la carátula fundida en el bloqueo. Las miniaturas de video pierden sus franjas negras.
 - Los menús del escritorio nacen de lo que mantienes pulsado, con el color de tu fondo, y los accesos de cada app salen con su icono.
 - Carpetas: estilo nuevo «Grandes y 4», las apps que sueltas entran siempre al final y la esquina para cambiar el tamaño se agarra mejor.
+- El reloj del bloqueo, sus botones y la píldora de música son ahora de cristal plano: toman el color de tu fondo y una franja de luz sigue la inclinación. El reloj del escritorio va a juego. El aspecto anterior sigue ahí, como «Relieve».
+- Mantén pulsado un sitio vacío del bloqueo para personalizarlo. El editor es nuevo: cada forma y material se ve tal como queda, en tres páginas cortas.
+- Elige qué botones redondos salen en el panel de controles, hasta 12, y en qué orden, desde el dibujo pequeño junto a la hora.
 - Widget Foto con cuatro formas: Arco, Cápsula, Flor y Piedra. No pide permisos.
 - El widget de calendario se desliza, y puedes elegir un día y añadir un evento desde él.
 - «Tu día» tiene un diseño nuevo: una cinta de luz con tus eventos y un cielo suave según el clima.

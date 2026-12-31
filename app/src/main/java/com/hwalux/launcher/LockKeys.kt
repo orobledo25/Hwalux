@@ -24,6 +24,9 @@ import kotlin.math.min
  */
 internal class LockKeys(private val ctx: Context, private val d: Float, private val dark: Boolean, private val redraw: () -> Unit) {
     private val drops = Array(2) { GlassMaterial(GlassMaterial.ONE) }
+    private val sheets by lazy { Array(2) { FlatGlass(d) } }
+    /** Cristal plano, a juego con la hora; los dibujos van rellenos. */
+    var flat = false
     private val box = RectF()
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
     private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -125,8 +128,14 @@ internal class LockKeys(private val ctx: Context, private val d: Float, private 
             val x = spots[i * 2]; val y = spots[i * 2 + 1]
             val s = r * size[i]
             val dip = ((1f - size[i]) / 0.1f).coerceIn(0f, 1f); val f = fill[i]; val fl = flash[i]
-            val g = drops[i]
             box.set(x - s, y - s, x + s, y + s)
+            if (flat) {
+                val g = sheets[i]
+                g.glowX = touchX[i] + (x - touchX[i]) * f; g.glowY = touchY[i] + (y - touchY[i]) * f
+                g.glowR = s * (0.6f + 0.8f * f + 0.4f * fl); g.glow = (0.35f * dip + 0.8f * f + 1.1f * fl).coerceAtMost(1.6f)
+                g.draw(c, box, s, soft, alpha, tiltX, tiltY, inked)
+            } else {
+            val g = drops[i]
             g.clear(); g.add(box, s)
             g.tint = (if (dark) 0.14f else 0.30f) + 0.10f * maxOf(dip, f); g.refractPx = s * (0.9f + 0.3f * fl); g.bezelPx = s * 0.55f; g.chroma = 0.09f + 0.05f * fl; g.shadow = 0.6f
             // La luz nace donde se apoyó el dedo y, al llenarse, ocupa toda la gota.
@@ -135,14 +144,36 @@ internal class LockKeys(private val ctx: Context, private val d: Float, private 
             glass.shader = g.paintShader(soft, tiltX, tiltY); glass.alpha = (255 * alpha).toInt()
             val out = 16f * d
             c.drawRect(box.left - out, box.top - out * 0.7f, box.right + out, box.bottom + out * 1.3f, glass)
+            }
             // La linterna encendida: una gota llena de luz, con el dibujo oscuro.
             val on = if (i == TORCH) lit else 0f
             if (on > 0f) { disc.color = 0xFFFFFFFF.toInt(); disc.alpha = (235 * on * alpha).toInt(); c.drawCircle(x, y, s * 0.96f, disc) }
             icon.color = mix(if (inked) 0xFF1B1F2E.toInt() else 0xFFFFFFFF.toInt(), 0xFF141A2E.toInt(), on); icon.alpha = (240 * alpha).toInt()
-            icon.strokeWidth = 1.9f * d
+            icon.strokeWidth = 1.9f * d; icon.style = if (flat) Paint.Style.FILL else Paint.Style.STROKE
             val k = s / r * d
-            if (i == TORCH) torchIcon(c, x, y, k) else cameraIcon(c, x, y, k)
+            if (flat) { if (i == TORCH) torchFull(c, x, y, k) else cameraFull(c, x, y, k) }
+            else if (i == TORCH) torchIcon(c, x, y, k) else cameraIcon(c, x, y, k)
         }
+    }
+
+    /** Los mismos dibujos, rellenos: lo que en los otros es línea por dentro, aquí es un hueco. */
+    private fun torchFull(c: Canvas, x: Float, y: Float, k: Float) {
+        c.drawRoundRect(x - 6.7f * k, y - 10.6f * k, x + 6.7f * k, y - 7.6f * k, 1.2f * k, 1.2f * k, icon)
+        path.reset(); path.fillType = Path.FillType.EVEN_ODD
+        path.moveTo(x - 6.5f * k, y - 6.3f * k); path.lineTo(x + 6.5f * k, y - 6.3f * k); path.lineTo(x + 3.9f * k, y - 1.6f * k)
+        path.lineTo(x + 3.9f * k, y + 9f * k); path.quadTo(x + 3.9f * k, y + 11f * k, x + 1.9f * k, y + 11f * k)
+        path.lineTo(x - 1.9f * k, y + 11f * k); path.quadTo(x - 3.9f * k, y + 11f * k, x - 3.9f * k, y + 9f * k)
+        path.lineTo(x - 3.9f * k, y - 1.6f * k); path.close()
+        path.addRoundRect(x - 1.05f * k, y - 0.4f * k, x + 1.05f * k, y + 4.2f * k, 1.05f * k, 1.05f * k, Path.Direction.CW)
+        c.drawPath(path, icon); path.fillType = Path.FillType.WINDING
+    }
+
+    private fun cameraFull(c: Canvas, x: Float, y: Float, k: Float) {
+        path.reset(); path.fillType = Path.FillType.EVEN_ODD
+        path.moveTo(x - 5.6f * k, y - 6.4f * k); path.lineTo(x - 3.6f * k, y - 9.2f * k); path.lineTo(x + 3.6f * k, y - 9.2f * k); path.lineTo(x + 5.6f * k, y - 6.4f * k); path.close()
+        path.addRoundRect(x - 10.8f * k, y - 6.4f * k, x + 10.8f * k, y + 8.6f * k, 3.2f * k, 3.2f * k, Path.Direction.CW)
+        path.addCircle(x, y + 1.1f * k, 4.8f * k, Path.Direction.CW); path.addCircle(x, y + 1.1f * k, 3.1f * k, Path.Direction.CW)
+        c.drawPath(path, icon); path.fillType = Path.FillType.WINDING
     }
 
     private fun torchIcon(c: Canvas, x: Float, y: Float, k: Float) {

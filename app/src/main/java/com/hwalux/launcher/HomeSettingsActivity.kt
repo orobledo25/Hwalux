@@ -563,6 +563,8 @@ class HomeSettingsActivity : Activity() {
                 L("Opcional, con el panel de arriba encendido: Wi‑Fi, Bluetooth, linterna, brillo y demás, con el cristal de Hwalux. Los del teléfono quedan a un toque, abajo; al apagarlo vuelven a salir ellos. Algunos los cambia el teléfono en su propia ventana",
                   "Optional, with the panel above turned on: Wi‑Fi, Bluetooth, torch, brightness and more, on Hwalux glass. The phone’s own stay one tap away, at the bottom; turn this off and they come back. The phone changes some of them in its own window"),
                 ui.switchView(Shade.rights(this)) { on -> HomeSettings.putBool(this, Shade.RIGHT, on); RecentsGesture.shadeChanged(this) }),
+            ui.row(L("Botones del panel de controles", "Control panel buttons"), L("Elige cuáles salen y en qué orden", "Choose which ones show and in what order"),
+                ui.valueText(L("Editar", "Edit")), { DeckEditor.show(this, ui.dark) }),
             ui.row(L("Panel con el teléfono de lado", "Panel in landscape"),
                 L("Avisos y controles a la vez. Se abre deslizando desde el borde de arriba, también sobre un video; en los juegos no sale",
                   "Notifications and controls together. Swipe down from the top edge, over a video too; it stays out of games"),

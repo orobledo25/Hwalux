@@ -1867,6 +1867,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             fun shown(style: Int) { weight.visibility = if (ClockLook.weighs(style)) View.VISIBLE else View.GONE }
             shown(look.style)
             box.addView(ui.segmented(ClockLook.STYLES, look.style) { i -> put("clock_style", i); shown(i) }, lp(0f))
+            box.addView(ui.segmented(LockLook.GLASSES, if (look.flat) 0 else 1) { i -> put("clock_flat", if (i == 0) 1 else 0) }, lp(8f))
             box.addView(ui.between(L("Cristal", "Glass"), L("Sólido", "Solid"), look.solid) { put("clock_solid", it) }, lp(16f))
             box.addView(ui.between(L("Esmerilado", "Frosted"), L("Claro", "Clear"), look.clear) { put("clock_clear", it) }, lp(8f))
             // Los mismos colores que el reloj del bloqueo.
@@ -1889,7 +1890,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 L("Forma, cristal, color y grosor del reloj del bloqueo. Con la misma forma, al desbloquear la hora vuela hasta aquí", "Shape, glass, color and thickness of the lock screen clock. With the same shape, the time flies here when you unlock"), null, {
                 val l = LockLook.load(this)
                 val style = when (l.style) { LockLook.TALL -> ClockLook.TALL; LockLook.DROPS -> ClockLook.DOTS; else -> look.style }
-                put("clock_style", style); put("clock_solid", l.solid); put("clock_clear", l.clear); put("clock_color", l.color); put("clock_weight", l.weight)
+                put("clock_style", style); put("clock_solid", l.solid); put("clock_clear", l.clear); put("clock_color", l.color); put("clock_weight", l.weight); put("clock_flat", if (l.flat) 1 else 0)
                 // La hoja se rehace con los valores nuevos.
                 sheet?.dismiss(); home.postDelayed({ clockStyle() }, 260L)
             }), lp(12f))

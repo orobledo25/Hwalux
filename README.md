@@ -31,16 +31,17 @@
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)
-- Full-screen clock in four styles (Columns, Slim, Drops and Block), in glass or solid, with notifications, music, flashlight and camera.
+- Full-screen clock in four styles (Columns, Slim, Drops and Block), in flat or raised glass or solid, with notifications, music, flashlight and camera. Touch and hold an empty spot to customize it.
 - Depth effect: the person in your photo stands in front of the digits. It is worked out on the phone, offline.
 
 > [!NOTE]
-> **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call. To see Huawei's lock screen, press and hold the clock and it moves aside.
+> **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call.
 
 **Notification and controls panels** (optional, experimental)
 - Your notifications on glass, with replies in the same card. "Clear all" takes them away in a whirl.
 - Controls when you swipe down from the right: Wi-Fi, Bluetooth, flashlight, music, brightness and volume. The phone's own panel stays one tap away.
 - With Shizuku running and authorized, tap Wi-Fi or Bluetooth to switch it on or off. Hold Wi-Fi to choose a network or Bluetooth to open its settings.
+- You choose which round buttons it shows and their order.
 - With the phone sideways, notifications and controls come out side by side, over full-screen video too.
 - A glass volume bar next to the side buttons, in calls too.
 
@@ -115,6 +116,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Feature | Where to turn it on |
 |---|---|
 | Lock screen clock | **Settings → Lock → Screen**. Swipe up to unlock |
+| Customize the lock screen | Touch and hold an empty spot on it and tap **Customize**, or **Settings → Lock** |
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
 | Capsule: music, timers, downloads and directions | **Settings → Home → Capsule**. Tap it to open the controls and swipe up to close it |
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
@@ -128,6 +130,7 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Badges on the icons | **Settings → Lock → Notifications** |
 | Notification panel (experimental) | **Settings → Lock → Notifications**. Swipe down from the left of the camera |
 | Controls panel (experimental) | **Settings → Lock → Notifications**, with the notification panel on. Swipe down from the right |
+| Buttons in the controls panel | The small icon next to the time, in the panel itself |
 | Glass volume bar with the side buttons | **Settings → Lock → Notifications** |
 | New version notice | **Settings → System → General**. It never downloads anything by itself |
 | Weather | **Settings → Home → Weather**, with your approximate location or a city you choose |

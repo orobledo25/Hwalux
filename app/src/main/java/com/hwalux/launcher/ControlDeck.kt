@@ -180,11 +180,15 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
         fun shake(k: Float) = jelly.start(wob, 0f, jelly.speed + 19f * k, 0.44f, 0.24f, 0.02f)
     }
     private val wide = listOf(Switches.Id.WIFI, Switches.Id.BLUE, Switches.Id.DATA, Switches.Id.DND).map { Tile(it, false) }
-    private val small = listOf(Switches.Id.TORCH, Switches.Id.SOUND, Switches.Id.ROTATE, Switches.Id.PLACE, Switches.Id.PLANE, Switches.Id.NFC, Switches.Id.DARK, Switches.Id.HOTSPOT,
-        Switches.Id.RECORD, Switches.Id.LOCK,
-        // Se mantiene el mando en los teléfonos con infrarrojos.
-        if (switches.remote != null) Switches.Id.REMOTE else Switches.Id.HWALUX, Switches.Id.SETTINGS).map { Tile(it, true) }
-    private val tiles = wide + small
+    /** Los que eligió la persona, en su orden. */
+    private var picked = DeckTiles.chosen(ctx, switches.remote != null)
+    private var small = picked.map { Tile(it, true) }
+    private var tiles = wide + small
+    /** Se eligieron otros con el panel abierto. Los que siguen conservan su luz. */
+    fun pick(list: List<Switches.Id>) {
+        val had = small.associateBy { it.id }
+        picked = list; small = list.map { had[it] ?: Tile(it, true) }; tiles = wide + small; lying = lie(); redraw()
+    }
 
     private val pane = CardGlass(d, dark, true)
     private val ink = if (dark) Color.WHITE else 0xFF141A2E.toInt()
@@ -244,7 +248,12 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     var right = 0f; private set
     /** Dónde acaba el último nombre, de lado. */
     var foot = 0f; private set
-    private val lying by lazy { LYING.map { k -> tiles.first { it.id == k } } + small.filter { it.id !in LYING } }
+    /** De serie, delante los que se usan viendo algo. Si la persona puso su orden, manda el suyo. */
+    private var lying = lie()
+    private fun lie(): List<Tile> {
+        val first = if (picked == DeckTiles.born(switches.remote != null)) LYING else listOf(Switches.Id.DATA, Switches.Id.DND)
+        return first.map { k -> tiles.first { it.id == k } } + small.filter { it.id !in first }
+    }
 
     /** Cada pieza entra un poco después que la anterior. [k]: de 0 a 1, cuánto se ve la página. */
     private fun part(k: Float, i: Int): Float { val q = (k * 1.45f - i * 0.028f).coerceIn(0f, 1f); return q * q * (3f - 2f * q) }

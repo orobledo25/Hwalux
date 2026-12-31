@@ -400,6 +400,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         v.onControls = { drop(); svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS) }
         v.onPage = { i -> page(i) }
         v.onNets = { s, at, up -> nets(s, at, up) }
+        v.onEdit = { s, at -> edit(s, at) }
         v.onDo = action@{ k ->
             if (k == Switches.Id.RECORD) {
                 drop()
@@ -427,7 +428,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     private fun redress() {
         val v = shade ?: return; val b = behind; val dark = Prefs.isDark(this)
         if (dark == shown) return
-        if (!v.steady || b == null || opening != null || box != null || web != null) { drop(); return }
+        if (!v.steady || b == null || opening != null || box != null || web != null || desk != null) { drop(); return }
         val me = turn; val d = resources.displayMetrics.density
         work.execute {
             val soft = try { Pair(Blurred.of(b, d, dark), Blurred.of(b, d, dark, 17f, true)) } catch (_: Throwable) { null }
@@ -478,7 +479,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     }
 
     private fun drop() {
-        shut(); shutNets()
+        shut(); shutNets(); shutDesk()
         turn++; opening = null; undress(); behind = null
         val v = shade ?: return
         shade = null; v.stop()
@@ -509,7 +510,7 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
     /** Las redes, en cristal, si Shizuku está encendido y autorizado. False: que salga la ventana del teléfono. */
     private fun nets(soft: Shader, at: RectF, up: Float): Boolean {
         val s = shade?.switches ?: return false
-        if (web != null || box != null || !Shizu.running || !Shizu.allowed()) return false
+        if (web != null || box != null || desk != null || !Shizu.running || !Shizu.allowed()) return false
         val v = WifiBox(this, shown, soft, at, up, s.on(Switches.Id.WIFI), { on -> if (s.on(Switches.Id.WIFI) != on) s.flip(Switches.Id.WIFI) },
             { page(s.window(Switches.Id.WIFI) ?: s.page(Switches.Id.WIFI)) }, { page(s.page(Switches.Id.WIFI)) }, { shade?.aside(false) }, { shutNets() })
         return try {
@@ -518,6 +519,20 @@ class Shade(private val svc: AccessibilityService) : ContextWrapper(svc) {
         } catch (t: Throwable) { Log.w(TAG, "Sin ventana de redes", t); false }
     }
     private fun shutNets() { val v = web ?: return; web = null; try { wm.removeViewImmediate(v) } catch (_: Throwable) { }; shade?.let { it.aside(false); it.requestFocus() } }
+    /** Elegir los botones, encima del panel y con su mismo cristal. */
+    private var desk: DeckBox? = null
+    private fun edit(soft: Shader, at: RectF) {
+        val s = shade?.switches ?: return
+        if (desk != null || web != null || box != null) return
+        val remote = s.remote != null; val m = resources.displayMetrics
+        val v = DeckBox(this, shown, soft, at, m.widthPixels > m.heightPixels, remote, DeckTiles.chosen(this, remote),
+            { l -> DeckTiles.save(this, l, remote); shade?.picked(l) }, { shade?.aside(false) }, { shutDesk() })
+        try {
+            wm.addView(v, params(MATCH_PARENT, MATCH_PARENT, 0, "Hwalux botones").apply { preferredRefreshRate = top })
+            desk = v; shade?.aside(true); v.enter()
+        } catch (t: Throwable) { Log.w(TAG, "Sin ventana de botones", t) }
+    }
+    private fun shutDesk() { val v = desk ?: return; desk = null; try { wm.removeViewImmediate(v) } catch (_: Throwable) { }; shade?.let { it.aside(false); it.requestFocus() } }
     private var box: ReplyBox? = null
     private fun reply(n: LockAlert, soft: Shader, at: RectF, dark: Boolean) {
         if (box != null) return
@@ -719,6 +734,10 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
     var onNets: (Shader, RectF, Float) -> Boolean = { _, _, _ -> false }
     val switches: Switches get() = deck.switches
     var onDo: (Switches.Id) -> Unit = {}
+    /** Elegir los botones aquí mismo. Con el cristal y el sitio del que nace la ventana. */
+    var onEdit: (Shader, RectF) -> Unit = { _, _ -> }
+    fun picked(l: List<Switches.Id>) { deck.pick(l); invalidate() }
+    private val editPill = RectF()
     /** Sale ya por los controles, sin pasar por los avisos. */
     fun startAt() { deck.switches; onDeck = true; turned = 1f; direct = true }
     /** Se abrió por los controles: «atrás» cierra, en vez de pasar por los avisos. */
@@ -995,11 +1014,16 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
             if (canClear) pill.set(r - 2f * half, y - half, r, y + half) else pill.setEmpty()
             if (showSys) sysPill.set(l, y - half, l + own, y + half)
         } else if (onDeck && showSys) pill.set(side - own, cy - half, side, cy + half) else if (!onDeck && canClear) pill.set(side - 2f * half, cy - half, side, cy + half) else pill.setEmpty()
+        // Elegir los botones: arriba, junto a la hora, donde lo tiene el panel del teléfono; un dibujo pequeño y tenue, sin letra. Se toca
+        // bastante más de lo que se ve. De lado, encima de los controles, también a la altura de la hora.
+        if (duo) editPill.set(deckX - 8f * d, 4f * d, deckX - 8f * d + 2f * half, 4f * d + 2f * half) else if (onDeck) { val x = 27f * d + timeInk.measureText(time); val y = (28f + LOWER) * d; editPill.set(x, y - half, x + 2f * half, y + half) } else editPill.setEmpty()
         val rest = seen * (1f - 1.8f * out).coerceIn(0f, 1f) * (1f - 1.8f * peek).coerceIn(0f, 1f) * (1f - veil).coerceIn(0f, 1f)
         if (duo) {
             val k = stay * ((a - 0.5f) / 0.5f).coerceIn(0f, 1f)
             if (k > 0.01f && !pill.isEmpty) { pane.draw(c, pill, half, lens, k, tx, ty); drawTrash(c, pill.centerX(), pill.centerY(), glassInk, 0.92f * k) }
             if (k > 0.01f && !sysPill.isEmpty) { pillInk.alpha = (165 * k).toInt(); c.drawText(label, sysPill.centerX(), sysPill.centerY() + 4.5f * d, pillInk) }
+            val e = k * (1f - 1.8f * peek).coerceIn(0f, 1f) * (1f - veil).coerceIn(0f, 1f)
+            if (e > 0.01f) icons.draw(c, SysIcons.Kind.SLIDERS, editPill.centerX(), editPill.centerY(), EDIT * d, Color.WHITE, 0.42f * e)
         } else if (rest > 0f) {
             // La marca larga se encoge mientras crece la otra, al paso del dedo.
             val short = 6f * d; val long = 20f * d; val thick = 2.5f * d
@@ -1014,6 +1038,9 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                 pillDraw.set(side - 2f * half, cy - half, side, cy + half); pane.draw(c, pillDraw, half, lens, clearAlpha, tx, ty)
                 drawTrash(c, pillDraw.centerX(), cy, glassInk, 0.92f * clearAlpha)
             }
+            // Sale cuando la hora ya casi ha llegado a su sitio: antes se cruzarían. Blanco como ella, en los dos temas.
+            val fixAlpha = rest * (flip * 2f - 1f).coerceIn(0f, 1f) * ((a - 0.6f) / 0.4f).coerceIn(0f, 1f)
+            if (fixAlpha > 0.01f) icons.draw(c, SysIcons.Kind.SLIDERS, 27f * d + timeInk.measureText(time) + half, (28f + LOWER) * d, EDIT * d, Color.WHITE, 0.5f * fixAlpha)
             if (sysAlpha > 0.01f) { pillInk.alpha = (165 * sysAlpha).toInt(); c.drawText(label, side - own / 2f, cy + 4.5f * d, pillInk) }
         }
         if (flip > 0f) {
@@ -1180,6 +1207,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         if (!tapped || long) { if (amt < 1f && !closing) open(0f); return }
         if (!duo && near(seg, x, y)) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); face(false); return }
         if (!duo && !pill.isEmpty && near(pill, x, y)) { onControls(); return }
+        if (!editPill.isEmpty && near(editPill, x, y)) { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); onEdit(lens, RectF(editPill)); return }
         if (k != null) {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             if (k == Switches.Id.RECORD || k == Switches.Id.CAPTURE || k == Switches.Id.LOCK) onDo(k) else if (!deck.switches.flip(k)) onPage(deck.switches.window(k) ?: deck.switches.page(k))
@@ -1249,6 +1277,8 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         const val FOOT = 90f
         /** De lado: dónde empieza todo bajo la hora, y lo que se deja al pie de los avisos. */
         private const val TOP_DUO = 48f
+        /** El dibujo de elegir los botones, en dp. */
+        private const val EDIT = 17f
         private const val FOOT_DUO = 60f
         /** Cuánto se espera a la imagen de detrás antes de entrar con el fondo de respaldo. */
         private const val LATE_MS = 340L
