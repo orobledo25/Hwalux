@@ -339,7 +339,14 @@ class HomeModel(private val context: Context) {
         for (k in saved) {
             if (apps.containsKey(k)) continue
             // Una gemela que falta nunca se cambia por la original. Si su perfil sigue ahí, se le da un momento.
-            if ('@' in k) { if (Twins.alive(context, k)) halfway = true; continue }
+            if ('@' in k) {
+                // Si la misma gemela sale con otra entrada, la que falta es un icono repetido o cambiado: esa ocupa su sitio, una sola vez.
+                val pkg = k.substringBefore('/'); val who = k.substringAfterLast('@')
+                val same = apps.values.filter { it.user != null && it.component.packageName == pkg && it.key.substringAfterLast('@') == who }
+                if (same.isEmpty()) { if (Twins.alive(context, k)) halfway = true }
+                else same.firstOrNull { it.key !in saved && it.key !in used }?.let { swaps[k] = it; used.add(it.key) }
+                continue
+            }
             val cn = ComponentName.unflattenFromString(k) ?: continue
             if (Pins.isPin(cn)) continue
             var pick: AppInfo? = null; var any = false

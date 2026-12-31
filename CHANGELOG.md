@@ -16,6 +16,7 @@
 - The side volume bar looks the same over any app and hides smoothly.
 - Closing an app no longer shows its icon twice when it has a badge.
 - With the phone on vibrate or silent, WhatsApp statuses get their sound back with the volume buttons even with "Volume with the side buttons" turned on. Hwalux was keeping those keys.
+- Twin apps now show one icon each. Apps that let you choose their icon, like Facebook and Messenger, came out once for every icon they include; the extra ones already on your home screen go away by themselves.
 - The notification panel also opens with the phone sideways, over full-screen video too, with notifications and controls side by side. It stays out of games.
 - New rotate button, off by default (Settings → Gestures): with rotation locked, hold the phone sideways and tap it to turn the screen just that once.
 - The expanded player on the lock screen and in the panel is now a single sheet of glass, with plain buttons and the cover blending into the lock screen. Video thumbnails lose their black bars.
@@ -42,6 +43,7 @@
 - La barra lateral de volumen se ve igual sobre cualquier app y se oculta sin tirones.
 - Al cerrar una app con globo ya no se ve su icono dos veces.
 - Con el teléfono en vibración o silencio, los estados de WhatsApp recuperan el sonido con los botones de volumen aunque tengas encendido «Volumen con los botones laterales». Hwalux se quedaba esas teclas.
+- Cada app gemela sale ya con un solo icono. Las que dejan elegir su icono, como Facebook y Messenger, salían una vez por cada icono que traen; los repetidos que ya estén en tu escritorio se quitan solos.
 - El panel de avisos se abre también con el teléfono de lado, incluso sobre un video a pantalla completa, con los avisos y los controles a la vez. En los juegos no sale.
 - Botón para girar, apagado de serie (Ajustes → Gestos): con el giro bloqueado, pon el teléfono de lado y tócalo para girar la pantalla solo esa vez.
 - El reproductor ampliado del bloqueo y del panel es ahora una sola lámina de cristal, con botones limpios y la carátula fundida en el bloqueo. Las miniaturas de video pierden sus franjas negras.
