@@ -21,6 +21,15 @@ object Safety {
         context.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
     } catch (_: Throwable) { true }
 
+    /**
+     * Le toca a Hwalux poner lo suyo sobre todo el teléfono (bloqueo, paneles, cápsula…): solo siendo el launcher predeterminado. Quien lo
+     * quita espera su teléfono como antes. Si el sistema dice que no lo es, se mira también a dónde lleva Inicio: en algún teléfono el
+     * papel podría no estar bien apuntado, y se quedaría sin bloqueo quien sí lo usa.
+     */
+    fun serves(context: Context): Boolean = isHome(context) || try {
+        context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    } catch (_: Throwable) { false }
+
     fun isSafeMode(context: Context): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("safe_mode", false)
 

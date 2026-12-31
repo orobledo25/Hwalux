@@ -23,6 +23,11 @@ internal object Twins {
         val me = Process.myUserHandle()
         la(c).profiles.filter { it != me }.flatMap { u -> try { la(c).getActivityList(null, u) } catch (_: Throwable) { emptyList() } }
             .filter { it.componentName.packageName != c.packageName }
+            .groupBy { it.user to it.componentName.packageName }.values.flatMap { all ->
+                if (all.size == 1) return@flatMap all
+                val own = try { la(c).getActivityList(all[0].componentName.packageName, me).map { it.componentName.className }.toSet() } catch (_: Throwable) { emptySet() }
+                TwinChoice.keep(all, own, { it.componentName.className }, { it.activityInfo.enabled })
+            }
     } catch (_: Throwable) { emptyList() }
 
     /** El perfil de una clave guardada sigue en el teléfono: si su app no sale, puede que aún esté arrancando. */
@@ -31,7 +36,14 @@ internal object Twins {
         return try { la(c).profiles.any { it.hashCode() == id } } catch (_: Throwable) { false }
     }
 
-    fun start(c: Context, app: AppInfo, bounds: Rect?, opts: Bundle?) = la(c).startMainActivity(app.component, app.user, bounds, opts)
+    fun start(c: Context, app: AppInfo, bounds: Rect?, opts: Bundle?) {
+        try { la(c).startMainActivity(app.component, app.user, bounds, opts) } catch (t: Throwable) {
+            // La gemela puede tener encendida otra de sus entradas: se prueban antes de darla por perdida.
+            for (li in la(c).getActivityList(app.component.packageName, app.user)) if (li.componentName != app.component)
+                try { la(c).startMainActivity(li.componentName, app.user, bounds, opts); return } catch (_: Throwable) { }
+            throw t
+        }
+    }
     fun info(c: Context, app: AppInfo) { try { la(c).startAppDetailsActivity(app.component, app.user, null, null) } catch (_: Throwable) { } }
 
     /** De quién cuenta un aviso: los de la gemela van a su icono y no al de la original. */

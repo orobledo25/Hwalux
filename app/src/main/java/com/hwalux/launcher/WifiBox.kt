@@ -42,7 +42,8 @@ internal class WifiBox(ctx: Context, private val dark: Boolean, private val soft
     private val ink = if (dark) Color.WHITE else 0xFF141A2E.toInt()
     private val glass = CardGlass(d, dark, true)
     private val icons = SysIcons()
-    private val hue = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, 38f * d, 38f * d, 0xFF3F72FF.toInt(), 0xFF6470FF.toInt(), Shader.TileMode.CLAMP) }
+    private val accent = Palettes.panelColors(ctx)
+    private val hue = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, 38f * d, 38f * d, accent[0], accent[1], Shader.TileMode.CLAMP) }
     private fun px(v: Float) = (v * d).toInt()
 
     // ---------------- La ventana ----------------

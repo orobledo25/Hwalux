@@ -2,7 +2,7 @@
 
 **Un escritorio para Android hecho de cristal y luz.** El cristal refracta de verdad lo que tiene detrás, la luz se mueve al inclinar el teléfono y cada animación está dibujada para seguir el ritmo de las pantallas de 120 Hz.
 
-[English](README.md) · [Gestos naturales](docs/GESTOS.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md) · [❤ Donar](#donar)
+[English](README.md) · [Gestos naturales](docs/GESTOS.md) · [Shizuku](docs/SHIZUKU.es.md) · [Privacidad](PRIVACIDAD.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md) · [❤ Donar](#donar)
 
 > Proyecto independiente, sin relación con Huawei. Nació en un teléfono Huawei con EMUI 16 y es donde más se prueba.
 
@@ -26,25 +26,29 @@
 - Carpetas grandes que cambian de tamaño arrastrando una esquina, widgets apilables y cajón de apps con buscador.
 - Ordena tus apps por categorías, y se puede deshacer.
 - «Tu día»: una tarjeta que cambia con el momento, con el tiempo, tus citas, tu alarma y la batería. Arrastra el sol por su arco para ver lo que viene.
-- Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, batería y «cristal vivo».
+- Widgets de reloj (de cristal, analógico y digital), mapa, clima, calendario, música, notas, foto, batería y «cristal vivo».
 - Panel opcional a la izquierda de la primera página, con los widgets que elijas.
 - Copia de seguridad de todo el escritorio en un archivo.
 
 **Pantalla de bloqueo** (opcional)
-- Reloj a pantalla completa en cuatro estilos (Columnas, Esbelto, Gotas y Bloque), de cristal o sólido, con avisos, música, linterna y cámara.
+- Reloj a pantalla completa en cuatro estilos (Columnas, Esbelto, Gotas y Bloque), de cristal plano o con relieve, o sólido, con avisos, música, linterna y cámara. Mantén pulsado un sitio vacío para personalizarlo.
 - Efecto de profundidad: la persona de tu foto queda delante de los números. Se calcula en el teléfono, sin internet.
 
 > [!NOTE]
-> **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada. Para ver la de Huawei, mantén pulsado el reloj y se aparta.
+> **El reloj del bloqueo se pone delante de la pantalla de bloqueo de Huawei, que queda oculta detrás.** La seguridad sigue siendo la del teléfono: al deslizar hacia arriba, te pide la huella o el PIN como siempre. Solo aparece si el teléfono tiene PIN, patrón o contraseña, y nunca encima de una llamada.
 
 **Panel de avisos y controles** (opcional, experimental)
 - Tus avisos en cristal, con respuesta en la misma tarjeta. «Borrar todo» se los lleva en un remolino.
 - Controles al bajar por la derecha: Wi-Fi, Bluetooth, linterna, música, brillo y volumen. El panel del teléfono sigue a un toque.
+- Con Shizuku en ejecución y autorizado, toca Wi-Fi o Bluetooth para encenderlo o apagarlo. Mantén pulsado Wi-Fi para elegir una red o Bluetooth para abrir sus ajustes.
+- Tú eliges qué botones redondos salen y en qué orden.
+- Con el teléfono de lado, los avisos y los controles salen a la vez, también sobre un video a pantalla completa.
 - Barra de volumen de cristal junto a los botones laterales, también en llamadas.
 
 **Gestos y cápsula** (opcional)
 - La ventana de la app sigue al dedo al subir desde la barra y vuelve a su icono. *Solo en teléfonos Huawei.*
 - Doble toque en un hueco vacío para bloquear.
+- Botón para girar la pantalla solo una vez, sin quitar el bloqueo de giro.
 - Cápsula alrededor de la cámara frontal con tu música, temporizadores, descargas y rutas.
 
 <p align="center">
@@ -112,21 +116,28 @@ La mayoría viene apagada. Hwalux te lleva al ajuste del teléfono que necesita 
 | Función | Dónde se enciende |
 |---|---|
 | Reloj del bloqueo | **Ajustes → Bloqueo → Pantalla**. Desliza hacia arriba para desbloquear |
+| Personalizar el bloqueo | Mantén pulsado un sitio vacío y toca **Personalizar**, o **Ajustes → Bloqueo** |
 | Efecto de profundidad | **Ajustes → Aspecto**, con el reloj del bloqueo encendido y una foto tuya en esa pantalla |
 | Cápsula: música, temporizadores, descargas y rutas | **Ajustes → Inicio → Cápsula**. Tócala para abrir los controles y desliza hacia arriba para cerrarla |
 | Gesto desde la barra y doble toque para bloquear | **Ajustes → Gestos** |
+| Botón para girar | **Ajustes → Gestos**. Con el giro bloqueado, pon el teléfono de lado y tócalo |
 | Ver o activar un permiso | **Ajustes → Sistema → Permisos** |
 | Ocultar iconos de la barra de estado | **Ajustes → Gestos → Barras del sistema**, con Shizuku (opcional) o una computadora |
+| Animaciones de las apps | **Ajustes → Sistema → Shizuku**. Activa por separado la ventana real al abrir y cerrar, los recientes de EMUI y mantener la app activa durante el gesto. |
+| Iconos junto a la cápsula | **Ajustes → Sistema → Shizuku**. Elige qué iconos ocultar mientras aparece la cápsula. |
 | Pausar el servicio en apps de bancos | **Ajustes → Sistema → Permisos**. No necesita computadora; con el permiso de arriba, vuelve solo |
 | Panel de widgets | **Ajustes → Gestos**. Desliza a la derecha en la primera página para abrirlo |
 | Globos en los iconos | **Ajustes → Bloqueo → Avisos** |
 | Panel de avisos (experimental) | **Ajustes → Bloqueo → Avisos**. Desliza hacia abajo desde la izquierda de la cámara |
 | Panel de controles (experimental) | **Ajustes → Bloqueo → Avisos**, con el panel de avisos encendido. Desliza hacia abajo desde la derecha |
+| Botones del panel de controles | El dibujo pequeño junto a la hora, en el propio panel |
 | Volumen de cristal con los botones laterales | **Ajustes → Bloqueo → Avisos** |
 | Aviso de versiones nuevas | **Ajustes → Sistema → General**. No descarga nada por su cuenta |
 | Clima | **Ajustes → Inicio → Clima**, con tu ubicación aproximada o una ciudad que elijas |
 
 > **¿Tienes un Huawei?** Sigue la [guía de gestos naturales](docs/GESTOS.md): cuatro pasos para que la ventana de la app siga a tu dedo y vuelva a su icono, y los ajustes con los que se ve más fluido.
+
+> **¿Cómo activo Shizuku?** [Guía con cable USB o depuración inalámbrica](docs/SHIZUKU.es.md). Incluye cómo autorizar a Hwalux y probar las tres animaciones.
 
 > **¿Tu app del banco da un aviso o se cierra?** Sigue la [guía de apps de bancos](docs/BANCOS.md): Hwalux se apaga solo al abrirla y vuelve con los botones de volumen, sin computadora, o de forma automática.
 
@@ -144,7 +155,7 @@ Todos son opcionales y los das tú.
 | Calendario | Opcional: enseña tus eventos en los widgets de calendario y «Tu día». Solo se leen en el teléfono y no salen de él |
 | Modificar ajustes del sistema | Opcional: solo para mover el brillo y fijar o soltar el giro desde los paneles |
 | Dispositivos cercanos (Bluetooth) | Opcional: solo para que el teléfono te pregunte si enciende o apaga el Bluetooth desde el panel de controles |
-| Shizuku | Opcional, es otra app: da una sola vez el permiso para ocultar iconos de la barra y volver solo tras abrir tu banco, y cambia Wi-Fi, Bluetooth o datos de un toque |
+| Shizuku | Opcional. Permite controlar las conexiones, animar las ventanas reales y ocultar iconos durante la cápsula. También permite conceder el permiso para reactivar los gestos al volver de una app bancaria. |
 | Fotos | Opcional: solo para el widget de Galería de Huawei, que las busca desde dentro de Hwalux. Hwalux no las mira, guarda ni envía |
 
 Algunos teléfonos bloquean estos permisos en las apps instaladas desde un archivo. Si te pasa, abre la información de la app en los ajustes del teléfono y busca *Permitir ajustes restringidos* en el menú.

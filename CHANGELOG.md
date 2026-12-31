@@ -1,5 +1,77 @@
 # Changelog
 
+## 2.0.2
+
+[Activar Shizuku en Hwalux](docs/SHIZUKU.es.md) | [Set up Shizuku in Hwalux](docs/SHIZUKU.md)
+
+**English**
+
+- Screen recording from the controls panel, with a live timer and a stop button in the capsule. Android asks every time, and the video is saved without audio in Movies/Hwalux.
+- Settings → System → Shizuku includes real window animations, EMUI recents and live app gestures on compatible devices. Each option starts off. If Shizuku is unavailable the usual animation takes over.
+- When Shizuku restarts, Hwalux reconnects the animation helper automatically. If the same server keeps failing, retries remain limited to protect battery life.
+- The control panel retains one-tap Wi-Fi and Bluetooth switches with Shizuku. Hold Wi-Fi to see networks.
+- The panel uses EMUI blue, or your light color if you prefer, with finer particles in brightness and volume and a subtle reflection when you tilt the phone.
+- Optional glass banners emerge from the camera and are easier to read in light theme.
+- The music widget and capsule filter out video apps by default, and Settings → Music decides for both. The widget remembers the last song after a restart.
+- The side volume bar looks the same over any app and hides smoothly.
+- Closing an app no longer shows its icon twice when it has a badge.
+- With the phone on vibrate or silent, WhatsApp statuses get their sound back with the volume buttons even with "Volume with the side buttons" turned on. Hwalux was keeping those keys.
+- Twin apps now show one icon each. Apps that let you choose their icon, like Facebook and Messenger, came out once for every icon they include; the extra ones already on your home screen go away by themselves.
+- A twin app you create goes to the last page of the home screen, and turns to dust when you remove it, like any other app.
+- If you choose another default launcher, the lock screen, panels, capsule, volume bar and rotate button step aside. Your settings are kept for when you come back.
+- Swipe the music card in the notification panel to put it away. The music keeps going, and the card returns when you press play again.
+- The notification panel also opens with the phone sideways, over full-screen video too, with notifications and controls side by side. It stays out of games.
+- New rotate button, off by default (Settings → Gestures): with rotation locked, hold the phone sideways and tap it to turn the screen just that once.
+- The expanded player on the lock screen and in the panel is now a single sheet of glass, with plain buttons and the cover blending into the lock screen. Video thumbnails lose their black bars.
+- Home menus grow out of what you hold, in your wallpaper's color, and each app's shortcuts show their own icons.
+- Folders: a new "Large and 4" style, dropped apps always go to the end, and the resize corner is easier to grab.
+- The lock screen clock, its buttons and the music pill are now flat glass that takes the color of your wallpaper, with a band of light that follows the tilt. The home screen clock matches it. The previous look is still there as "Raised".
+- Touch and hold an empty spot on the lock screen to customize it. The editor is new: each shape and material is shown as it looks, in three short pages.
+- Choose which round buttons the controls panel shows, up to 12, and in what order, from the small icon next to the time.
+- New Photo widget with four shapes: Arch, Pill, Flower and Pebble. It needs no permission.
+- The calendar widget scrolls, and you can pick a day and add an event from it.
+- "Your day" has a new design: a ribbon of light with your events on it and a soft sky that follows the weather.
+- Dock background: none, Glass, Shelf or Horizon, in Settings → Look → Glass.
+- Adding a widget opens faster: Hwalux's own come first, and Android widgets load only when you ask for them.
+- Unlocking by fingerprint can go without animation, and the light sweep now plays with it too.
+- In Settings, options no longer get cut off or overlap.
+- In light theme, the marks and the system panel label at the bottom of the panel are white, like the clock and the button names.
+- Returning home reads only the status strip, and the drawer, the home screen and notification cards do less work while moving.
+
+**Español**
+
+- Grabación de pantalla desde el panel de controles, con el tiempo en vivo y el botón de detener en la cápsula. Android pregunta cada vez, y el vídeo se guarda sin audio en Movies/Hwalux.
+- En Ajustes → Sistema → Shizuku puedes activar la ventana real al abrir y cerrar, los recientes de EMUI y la app activa durante el gesto en teléfonos compatibles. Cada opción empieza apagada. Si Shizuku no está disponible se usa la animación habitual.
+- Al reiniciar Shizuku, Hwalux vuelve a conectar el ayudante de animaciones sin tener que salir de Ajustes. Si el mismo servidor sigue fallando, se conserva la espera entre intentos para ahorrar batería.
+- El panel conserva los controles de Wi-Fi y Bluetooth de un toque con Shizuku. Mantén pulsado Wi-Fi para ver las redes.
+- El panel usa el azul de EMUI, o el color de tu luz si lo prefieres, con partículas más finas en brillo y volumen y un reflejo sutil al inclinar el teléfono.
+- Los banners de cristal opcionales nacen de la cámara y se leen mejor en tema claro.
+- El widget y la cápsula de música filtran por defecto las apps de vídeo, y Ajustes → Música decide por los dos. El widget recuerda la última canción tras reiniciar.
+- La barra lateral de volumen se ve igual sobre cualquier app y se oculta sin tirones.
+- Al cerrar una app con globo ya no se ve su icono dos veces.
+- Con el teléfono en vibración o silencio, los estados de WhatsApp recuperan el sonido con los botones de volumen aunque tengas encendido «Volumen con los botones laterales». Hwalux se quedaba esas teclas.
+- Cada app gemela sale ya con un solo icono. Las que dejan elegir su icono, como Facebook y Messenger, salían una vez por cada icono que traen; los repetidos que ya estén en tu escritorio se quitan solos.
+- La app gemela que crees va a la última página del escritorio y se deshace en polvo al borrarla, como las demás.
+- Si eliges otro launcher predeterminado, el bloqueo, los paneles, la cápsula, la barra de volumen y el botón para girar se retiran. Tus ajustes se conservan por si vuelves.
+- Desliza la tarjeta de música de los avisos para quitarla. La música sigue, y la tarjeta vuelve al darle a reproducir otra vez.
+- El panel de avisos se abre también con el teléfono de lado, incluso sobre un video a pantalla completa, con los avisos y los controles a la vez. En los juegos no sale.
+- Botón para girar, apagado de serie (Ajustes → Gestos): con el giro bloqueado, pon el teléfono de lado y tócalo para girar la pantalla solo esa vez.
+- El reproductor ampliado del bloqueo y del panel es ahora una sola lámina de cristal, con botones limpios y la carátula fundida en el bloqueo. Las miniaturas de video pierden sus franjas negras.
+- Los menús del escritorio nacen de lo que mantienes pulsado, con el color de tu fondo, y los accesos de cada app salen con su icono.
+- Carpetas: estilo nuevo «Grandes y 4», las apps que sueltas entran siempre al final y la esquina para cambiar el tamaño se agarra mejor.
+- El reloj del bloqueo, sus botones y la píldora de música son ahora de cristal plano: toman el color de tu fondo y una franja de luz sigue la inclinación. El reloj del escritorio va a juego. El aspecto anterior sigue ahí, como «Relieve».
+- Mantén pulsado un sitio vacío del bloqueo para personalizarlo. El editor es nuevo: cada forma y material se ve tal como queda, en tres páginas cortas.
+- Elige qué botones redondos salen en el panel de controles, hasta 12, y en qué orden, desde el dibujo pequeño junto a la hora.
+- Widget Foto con cuatro formas: Arco, Cápsula, Flor y Piedra. No pide permisos.
+- El widget de calendario se desliza, y puedes elegir un día y añadir un evento desde él.
+- «Tu día» tiene un diseño nuevo: una cinta de luz con tus eventos y un cielo suave según el clima.
+- Fondo del dock: ninguno, Cristal, Repisa u Horizonte, en Ajustes → Aspecto → Cristal.
+- Añadir un widget abre antes: primero salen los de Hwalux, y los de Android se cargan solo cuando los pides.
+- Entrar con la huella puede ir sin animación, y el recorrido de luz ya sale también con ella.
+- En Ajustes, las opciones ya no se cortan ni se enciman.
+- En tema claro, las marcas y el acceso al panel del sistema, abajo en el panel, van en blanco, como la hora y los nombres de los botones.
+- Al volver al escritorio se lee solo la franja de la barra, y el cajón, el escritorio y los avisos trabajan menos mientras se mueven.
+
 ## 2.0.1
 
 **English**

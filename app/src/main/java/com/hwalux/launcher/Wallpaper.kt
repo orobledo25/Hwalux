@@ -152,8 +152,8 @@ object Wallpaper {
     private fun makeScene(ctx: Context, kind: Int, palette: Int = Palettes.index(ctx)): Bitmap? = try {
             val b = screen(ctx)
             val s = RuntimeShader(Shaders.SCENE)
-            // Algo más ancho que la pantalla: se desplaza al cambiar de página.
-            val w = (b.width() * 1.15f).toInt(); val h = b.height()
+            // Horizonte es simétrico y va centrado; el resto se genera más ancho para desplazarse al cambiar de página.
+            val w = if (kind == 0) b.width() else (b.width() * 1.15f).toInt(); val h = b.height()
             paintScene(s, w.toFloat(), h.toFloat(), kind, palette, Palettes.level, Prefs.isDark(ctx))
             render(s, w, h)
         } catch (_: Throwable) { null }

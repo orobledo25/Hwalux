@@ -33,6 +33,8 @@ object Shizu {
     private const val API = 13
 
     @Volatile private var server: IBinder? = null
+    // Cada arranque del servidor entrega un Binder distinto, incluso si se conserva el permiso.
+    internal val connection: IBinder? get() = server
     private val main = Handler(Looper.getMainLooper())
     /** Cambió algo: se encendió, se apagó o se contestó la pregunta. En el hilo principal. */
     var changed: Runnable? = null

@@ -234,8 +234,8 @@ class SafeWidgetView(context: Context) : AppWidgetHostView(context) {
         set(value) { if (field != value) { field = value; applyInk() } }
     private val own: Boolean get() = appWidgetInfo?.provider?.packageName == context.packageName
 
-    /** Va directo sobre el fondo, sin tarjeta de cristal detrás: el reloj. */
-    val bare: Boolean get() = live is ClockView
+    /** Va directo sobre el fondo, sin tarjeta de cristal detrás: el reloj y la foto con forma. */
+    val bare: Boolean get() = live is ClockView || live is PhotoView
 
     /** El nuestro va como los textos del escritorio: blanco con sombra, salvo sobre fondos casi blancos. */
     var whiteText = true
@@ -256,6 +256,7 @@ class SafeWidgetView(context: Context) : AppWidgetHostView(context) {
         private set
     private fun bringToLife() {
         val v = live ?: LiveView.of(context, appWidgetInfo?.provider?.className ?: return)?.also { live = it; it.whiteText = whiteText } ?: return
+        (v as? PhotoView)?.owner = appWidgetId
         for (i in 0 until childCount) getChildAt(i).let { if (it !== v) it.visibility = View.INVISIBLE }
         if (v.parent == null) addView(v, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) else v.bringToFront()
     }

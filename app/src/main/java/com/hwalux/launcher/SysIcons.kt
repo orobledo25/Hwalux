@@ -27,7 +27,7 @@ import kotlin.math.sin
  * ninguna otra colección. Todos viven en una caja de 24 (la batería, de 34 de ancho) y se escalan a lo que haga falta.
  */
 internal class SysIcons {
-    enum class Kind { WIFI, BLUE, DATA, MOON, TORCH, RING, VIBRATE, SILENT, ROTATE, LOCKED, PLACE, PLANE, NFC, DARK, HOTSPOT, CAPTURE, POWER, GEAR, SLIDERS, BELL, SPARK, REMOTE }
+    enum class Kind { WIFI, BLUE, DATA, MOON, TORCH, RING, VIBRATE, SILENT, ROTATE, LOCKED, PLACE, PLANE, NFC, DARK, HOTSPOT, CAPTURE, RECORD, STOP, POWER, GEAR, SLIDERS, BELL, SPARK, REMOTE }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val full = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -74,6 +74,19 @@ internal class SysIcons {
                 Kind.DARK -> { it.rotate(-360f * rest, 12f, 12f); paint(it, k) }
                 Kind.PLACE -> { it.translate(0f, -9f * abs(sin(2f * turn)) * rest); paint(it, k) }
                 Kind.TORCH -> { it.translate(0f, -4.5f * sin(turn)); paint(it, k) }
+                // El punto se transforma suavemente en el cuadrado de detener (y al revés) con un pulso sutil del anillo.
+                Kind.RECORD, Kind.STOP -> {
+                    it.drawCircle(12f, 12f, 9f + 0.65f * sin(turn), stroke(1.8f))
+                    val toStop = if (k == Kind.STOP) p else rest
+                    val half = 4.75f - 0.75f * toStop
+                    val rad = half - (half - 1.5f) * toStop
+                    it.slab(12f - half, 12f - half, 12f + half, 12f + half, rad)
+                }
+                Kind.HOTSPOT -> { it.dot(12f, 13f, 1.8f); it.bow(12f, 13f, 3.9f, -228f, 48f, 1.9f, wave(p, 0)); it.bow(12f, 13f, 8.1f, -228f, 48f, 1.9f, wave(p, 1)) }
+                Kind.GEAR -> { it.rotate(-90f * rest, 12f, 12f); paint(it, k) }
+                Kind.POWER -> { it.translate(0f, 2.2f * sin(turn)); paint(it, k) }
+                Kind.REMOTE -> { it.rotate(14f * sin(2f * turn) * rest, 12f, 16f); paint(it, k) }
+                Kind.SPARK -> { it.rotate(90f * rest, 12f, 12f); val s = 1f + 0.14f * sin(turn); it.scale(s, s, 12f, 12f); paint(it, k) }
                 else -> paint(it, k)
             }
         }
@@ -188,6 +201,10 @@ internal class SysIcons {
                     c.drawPath(path, stroke(1.9f))
                 }
                 c.dot(12f, 12f, 3.2f)
+            }
+            Kind.RECORD, Kind.STOP -> {
+                c.drawCircle(12f, 12f, 9f, stroke(1.8f))
+                if (k == Kind.STOP) c.slab(8f, 8f, 16f, 16f, 1.5f) else c.dot(12f, 12f, 4.75f)
             }
             Kind.POWER -> { c.slab(5.4f, 10.6f, 18.6f, 20.4f, 2.8f); c.bow(12f, 9.8f, 4.1f, -180f, 0f, 1.9f) }
             Kind.GEAR -> c.drawPath(gear, ink(full, 1f))

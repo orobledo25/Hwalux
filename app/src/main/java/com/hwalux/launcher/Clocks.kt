@@ -65,7 +65,7 @@ internal class Clock(val kind: Int, val pkg: String, val label: String, val tick
                      val far: String = "", val more: String = "", val part: Float = 0f, var face: Icon? = null) {
     val paused: Boolean get() = kind == TIMER && tick.still >= 0L && !tick.over
     val over: Boolean get() = kind == TIMER && tick.over
-    fun text(): String = if (kind == TIMER) tick.text() else far
+    fun text(): String = if (kind == TIMER || kind == FILM) tick.text() else far
     /** Lo que se ve de él: una descarga se vuelve a publicar muchas veces sin que cambie nada. */
     val mark: Any = listOf(kind, label, tick.mark, far, more, acts.map { it.title.toString() })
 
@@ -81,7 +81,7 @@ internal class Clock(val kind: Int, val pkg: String, val label: String, val tick
     fun renew(c: Clock) { open = c.open; acts = c.acts }
 
     companion object {
-        const val TIMER = 0; const val LOAD = 1; const val ROUTE = 2
+        const val TIMER = 0; const val LOAD = 1; const val ROUTE = 2; const val FILM = 3
         private const val PIC = 144
         private val icons = HashMap<String, Bitmap>()
     }

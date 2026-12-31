@@ -32,9 +32,10 @@ import java.util.concurrent.LinkedBlockingDeque
 import kotlin.math.min
 
 /**
- * Selector de widgets en una hoja inferior: agrupado por app, con la vista previa de cada
- * widget y su tamaño en celdas. Hay apps con cientos de widgets, así que solo existen las
- * filas que se ven, y las vistas previas se cargan al aparecer y ya reducidas.
+ * Selector de widgets en una hoja inferior, con la vista previa de cada uno y su tamaño en celdas.
+ * Abre con los de Hwalux; los de las demás apps están en otra página, que no se carga hasta pedirla y
+ * donde cada app sale plegada. Hay apps con cientos de widgets: solo existen las filas que se ven, y los
+ * nombres y las vistas previas se cargan al aparecer, ya reducidas.
  */
 class WidgetPickerSheet(
     private val act: Activity,
@@ -48,10 +49,10 @@ class WidgetPickerSheet(
     /** Adónde irá el que se elija, si no es a esta página. */
     private val about: String? = null,
 ) {
-    private class Entry(val info: AppWidgetProviderInfo, val label: String, val sx: Int, val sy: Int) {
+    private class Entry(val info: AppWidgetProviderInfo, @Volatile var label: String?, val sx: Int, val sy: Int) {
         val key: String = info.provider.flattenToString() + "/" + sx + "x" + sy
     }
-    private class Group(val pkg: String, val name: String, val icon: Bitmap?, val entries: ArrayList<Entry>) { var open = false }
+    private class Group(val pkg: String, val name: String, var icon: Bitmap?, val entries: ArrayList<Entry>) { var open = false }
 
     /** Fila de la lista: la cabecera de una app o una pareja de widgets suyos. */
     private class Row(val group: Group, val first: Int)
@@ -69,11 +70,16 @@ class WidgetPickerSheet(
     private val adapter = Rows()
     private var groups: List<Group> = emptyList()
     private var rows: List<Row> = emptyList()
+    /** Las dos páginas: los de Hwalux y los de las demás apps (null = aún sin pedir). */
+    private var own: List<Group> = emptyList()
+    private var others: List<Group>? = null
+    private var asked = false
+    private var outside = false
     private val previewW = ui.px(134f)
     private val previewH = ui.px(104f)
 
     // Cola de vistas previas: primero lo último que apareció en pantalla.
-    private class Job(val entry: Entry, val view: ImageView)
+    private class Job(val entry: Entry, val view: ImageView, val label: TextView)
     private val jobs = LinkedBlockingDeque<Job>()
     private var loader: Thread? = null
     @Volatile private var closed = false
@@ -90,14 +96,10 @@ class WidgetPickerSheet(
                 background = GradientDrawable().apply { cornerRadius = 2f * ui.d; setColor(if (dark) 0x55FFFFFF else 0x33000000) }
             }, FrameLayout.LayoutParams(ui.px(38f), ui.px(4f), Gravity.CENTER))
         }, LinearLayout.LayoutParams(MATCH_PARENT, ui.px(14f)))
-        root.addView(TextView(act).apply {
-            text = "Widgets"; textSize = 26f; setTextColor(ui.text)
-            typeface = Typeface.create(Typeface.DEFAULT, 700, false)
-            setPadding(ui.px(4f), ui.px(6f), 0, 0)
-        })
+        // Una sola línea discreta: lo que hay debajo ya se ve que son widgets.
         root.addView(TextView(act).apply {
             text = about ?: L("Toca uno para añadirlo a esta página", "Tap one to add it to this page"); textSize = 14f; setTextColor(ui.text2)
-            setPadding(ui.px(4f), 0, 0, ui.px(8f))
+            gravity = Gravity.CENTER; setPadding(0, ui.px(6f), 0, ui.px(12f))
         })
         val status = TextView(act).apply { text = L("Cargando…", "Loading…"); setTextColor(ui.text2); textSize = 14f; setPadding(ui.px(4f), ui.px(20f), 0, 0) }
         val list = ListView(act).apply {
@@ -105,7 +107,7 @@ class WidgetPickerSheet(
             selector = ColorDrawable(0)
             isVerticalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(0, 0, 0, ui.px(44f))
+            setPadding(0, 0, 0, ui.px(if (single) 44f else 12f))
             adapter = this@WidgetPickerSheet.adapter
         }
         root.atTop = { !list.canScrollVertically(-1) }
@@ -113,6 +115,32 @@ class WidgetPickerSheet(
         body.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         body.addView(status, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        // El paso de una página a la otra, siempre a mano abajo.
+        val swap = TextView(act).apply {
+            textSize = 15f; setTextColor(ui.accent); gravity = Gravity.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+            background = GradientDrawable().apply { cornerRadius = 24f * ui.d; setColor(if (dark) 0x1AFFFFFF else 0xB3FFFFFF.toInt()); setStroke(1, if (dark) 0x26FFFFFF else 0x14000000) }
+        }
+        fun turn(to: Boolean) {
+            outside = to
+            swap.text = if (to) L("‹  Widgets de Hwalux", "‹  Hwalux widgets") else L("Widgets de Android  ›", "Android widgets  ›")
+            groups = if (to) others ?: emptyList() else own
+            val wait = if (to) others == null else own.isEmpty()
+            status.text = if (wait) L("Cargando…", "Loading…") else L("No hay widgets disponibles", "No widgets available")
+            status.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
+            rebuild(); list.setSelection(0)
+            if (to && !asked) { asked = true; Thread { loadOthers { if (outside) turn(true) } }.start() }
+        }
+        if (!single) {
+            swap.setOnClickListener { turn(!outside) }
+            root.addView(swap, LinearLayout.LayoutParams(MATCH_PARENT, ui.px(48f)).apply { topMargin = ui.px(6f); bottomMargin = ui.px(30f) })
+            turn(false)
+            // Atrás, desde la segunda página, vuelve a la primera.
+            dialog.setOnKeyListener { _, code, e ->
+                if (code != android.view.KeyEvent.KEYCODE_BACK || !outside) false
+                else { if (e.action == android.view.KeyEvent.ACTION_UP && !e.isCanceled) turn(false); true }
+            }
+        }
 
         dialog.setContentView(root)
         dialog.setOnDismissListener { clear(); closed = true; loader?.interrupt(); jobs.clear(); onClose() }
@@ -127,30 +155,41 @@ class WidgetPickerSheet(
         dialog.show()
 
         Thread {
-            // Los nuestros salen ya: juntar los de todas las apps puede llevar unos segundos la primera vez.
-            if (!single) try {
-                val own = load(AppWidgetManager.getInstance(act).getInstalledProvidersForPackage(act.packageName, Process.myUserHandle()))
-                if (own.isNotEmpty()) act.runOnUiThread { if (!closed && groups.isEmpty()) { groups = own; status.visibility = View.GONE; rebuild() } }
-            } catch (_: Throwable) { }
-            val g = try { load(providers()) } catch (_: Throwable) { emptyList() }
+            val g = try {
+                load(if (single) providers() else AppWidgetManager.getInstance(act).getInstalledProvidersForPackage(act.packageName, Process.myUserHandle()))
+            } catch (_: Throwable) { emptyList() }
+            for (x in g) { x.open = true; x.icon = iconOf(x.pkg) }
             act.runOnUiThread {
                 if (closed) return@runOnUiThread
-                // Lo que ya se había desplegado sigue desplegado.
-                for (x in g) if (groups.any { it.open && it.pkg == x.pkg }) x.open = true
-                if (g.isNotEmpty() || single) groups = g
-                if (single) for (x in g) x.open = true
-                if (groups.isEmpty()) status.text = L("No hay widgets disponibles", "No widgets available") else status.visibility = View.GONE
+                own = g
+                if (outside) return@runOnUiThread
+                groups = g
+                if (g.isEmpty()) status.text = L("No hay widgets disponibles", "No widgets available") else status.visibility = View.GONE
                 rebuild()
             }
         }.start()
         loader = Thread { previewLoop() }.also { it.start() }
     }
 
+    /** Primero los nombres, que ya se pueden tocar; los iconos llegan detrás, por tandas. */
+    private fun loadOthers(ready: () -> Unit) {
+        val g = try { load(providers()) } catch (_: Throwable) { emptyList() }
+        act.runOnUiThread { if (!closed) { others = g; ready() } }
+        for ((i, x) in g.withIndex()) {
+            if (closed) return
+            x.icon = iconOf(x.pkg)
+            if (i % 8 == 7 || i == g.size - 1) act.runOnUiThread { if (!closed && outside) adapter.notifyDataSetChanged() }
+        }
+    }
+
+    private fun iconOf(pkg: String): Bitmap? = try { render(act.packageManager.getApplicationIcon(pkg), ui.px(28f), ui.px(28f)) } catch (_: Throwable) { null }
+
     private fun rebuild() {
         val out = ArrayList<Row>()
         for (g in groups) {
-            out.add(Row(g, -1))
-            val n = if (g.open) g.entries.size else min(PER_ROW, g.entries.size)
+            // En la página de Hwalux sobra decir de quién son.
+            if (single || outside) out.add(Row(g, -1))
+            val n = if (g.open) g.entries.size else if (single) min(PER_ROW, g.entries.size) else 0
             for (i in 0 until n step PER_ROW) out.add(Row(g, i))
         }
         rows = out
@@ -160,23 +199,21 @@ class WidgetPickerSheet(
     private fun load(from: List<AppWidgetProviderInfo>): List<Group> {
         val pm = act.packageManager
         val byPkg = LinkedHashMap<String, Group>()
-        val iconPx = ui.px(28f)
         for (p in from) {
             if (closed) return emptyList()
             val pkg = p.provider.packageName
             var g = byPkg[pkg]
             if (g == null) {
                 var name = pkg
-                var icon: Bitmap? = null
                 try {
                     val ai = pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
                     name = pm.getApplicationLabel(ai).toString()
-                    icon = render(pm.getApplicationIcon(ai), iconPx, iconPx)
                 } catch (_: Throwable) { }
-                g = Group(pkg, name, icon, ArrayList())
+                g = Group(pkg, name, null, ArrayList())
                 byPkg[pkg] = g
             }
-            val label = try { p.loadLabel(pm) } catch (_: Throwable) { null } ?: ""
+            // El nombre obliga a abrir los recursos de su app: con más de mil widgets, eso era casi toda la espera.
+            val label = if (pkg == act.packageName) labelOf(p) else null
             val (sx, sy) = spans(p)
             g.entries.add(Entry(p, label, sx, sy))
             // Los nuestros, también en sus otros tamaños.
@@ -186,6 +223,8 @@ class WidgetPickerSheet(
         // Los propios, primero.
         return byPkg.values.sortedWith { a, b -> if ((a.pkg == act.packageName) != (b.pkg == act.packageName)) (if (a.pkg == act.packageName) -1 else 1) else collator.compare(a.name, b.name) }
     }
+
+    private fun labelOf(p: AppWidgetProviderInfo): String = try { p.loadLabel(act.packageManager) } catch (_: Throwable) { null } ?: ""
 
     /** Dibuja [dr] centrado en una imagen de como mucho [w]×[h], lista para la GPU. */
     private fun render(dr: Drawable, w: Int, h: Int): Bitmap? {
@@ -208,6 +247,10 @@ class WidgetPickerSheet(
             // La fila ya se recicló para otro widget: no hace falta.
             if (j.view.tag !== j.entry) continue
             val info = j.entry.info
+            if (j.entry.label == null) {
+                val name = labelOf(info); j.entry.label = name
+                act.runOnUiThread { if (!closed && j.view.tag === j.entry) j.label.text = name }
+            }
             val b = cache.get(j.entry.key) ?: try {
                 (if (info.provider.packageName == act.packageName) (LiveView.preview(act, info.provider.className, j.entry.sx, j.entry.sy)) else info.loadPreviewImage(act, dpi) ?: info.loadIcon(act, dpi))?.let { render(it, previewW, previewH) }
             } catch (_: Throwable) { null } ?: continue
@@ -284,9 +327,9 @@ class WidgetPickerSheet(
         h.name.text = g.name
         val n = g.entries.size
         h.count.text = if (n == 1) "1 widget" else "$n widgets"
-        val can = n > PER_ROW
+        val can = !single || n > PER_ROW
         h.more.visibility = if (can) View.VISIBLE else View.GONE
-        h.more.text = if (g.open) L("Ver menos", "Show less") else L("Ver todos", "Show all")
+        h.more.text = if (g.open) (if (single) L("Ver menos", "Show less") else L("Cerrar", "Close")) else if (single) L("Ver todos", "Show all") else L("Ver", "Show")
         if (can) h.box.setOnClickListener { g.open = !g.open; rebuild() }
         else { h.box.setOnClickListener(null); h.box.isClickable = false }
     }
@@ -327,11 +370,11 @@ class WidgetPickerSheet(
         c.image.alpha = 1f
         c.image.tag = e
         if (e == null) { c.image.setImageDrawable(null); return }
-        c.label.text = e.label
+        c.label.text = e.label ?: ""
         c.size.text = "${e.sx} × ${e.sy}"
         val b = cache.get(e.key)
         c.image.setImageBitmap(b)
-        if (b == null) jobs.putFirst(Job(e, c.image))
+        if (b == null || e.label == null) jobs.putFirst(Job(e, c.image, c.label))
     }
 }
 

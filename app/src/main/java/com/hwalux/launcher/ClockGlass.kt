@@ -33,8 +33,11 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
     private class Relief(val spec: Spec, val map: BitmapShader, val halo: Bitmap, val left: Float, val top: Float, val w: Int, val h: Int, val split: Float, val tall: Float,
         /** Con los renglones sueltos: la sombra del de abajo ([halo] es entonces la del de arriba) y dónde se separan. */ val low: Bitmap? = null, val seam: Int = 0)
 
-    private val shader = RuntimeShader(GLASS_TEXT)
-    private val paint = Paint().apply { this.shader = this@ClockGlass.shader }
+    private val puffy by lazy { RuntimeShader(GLASS_HEAD + GLASS_TEXT) }
+    private val sheet by lazy { RuntimeShader(GLASS_HEAD + FLAT_TEXT) }
+    private val paint = Paint()
+    /** Lámina plana en vez de cifras infladas. El relieve calculado es el mismo: solo cambia cómo se pinta. */
+    var flat = false
     private val haloPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     /** Hay profundidad (la persona de la foto delante): la sombra se marca más. */
     var deep = false
@@ -67,6 +70,9 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
             }
         }
         val r = cur ?: return null
+        val shader = if (flat) sheet else puffy; paint.shader = shader
+        // Una lámina apenas despega del fondo: con la sombra entera parecería gruesa.
+        val airy = if (flat) 0.27f else 1f
         val x = cx + r.left; val y = base + r.top
 
         // Sombra suave que despega las letras: cae lejos de la luz y se desplaza al inclinar el teléfono, como si flotaran sobre el fondo.
@@ -76,14 +82,14 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
         val far = (if (ink) 3f else 6f + 4f * min(1f, hypot(tiltX, tiltY))) * d * (if (deep) 1.7f else 1f)
         val grow = 3f * d
         haloPaint.color = Color.BLACK
-        haloPaint.alpha = ((if (ink) 22 else if (dark) 90 else 80) * (if (deep) 1.35f else 1f)).toInt()
+        haloPaint.alpha = ((if (ink) 22 else if (dark) 90 else 80) * (if (deep) 1.35f else 1f) * airy).toInt()
         dst.set(x - grow, y - grow, x + r.w + grow, y + r.h + grow)
         dst.offset(-lx / l * far, -ly / l * far + 2f * d)
         if (part != 2) c.drawBitmap(r.halo, null, dst, haloPaint)
         if (part != 1) r.low?.let { c.drawBitmap(it, null, dst, haloPaint) }
         // Encima, el resplandor.
         haloPaint.color = Color.WHITE
-        haloPaint.alpha = ((if (ink) 150 else if (dark) 80 else 70) * (1f - 0.85f * solid) * (1f - 0.55f * clear)).toInt()
+        haloPaint.alpha = ((if (ink) 150 else if (dark) 80 else 70) * (1f - 0.85f * solid) * (1f - 0.55f * clear) * airy).toInt()
         dst.set(x, y - 1f * d, x + r.w, y + r.h - 1f * d)
         if (part != 2) c.drawBitmap(r.halo, null, dst, haloPaint)
         if (part != 1) r.low?.let { c.drawBitmap(it, null, dst, haloPaint) }
@@ -276,7 +282,8 @@ class ClockGlass(private val d: Float, private val onReady: () -> Unit) {
         private const val CORNER = 1.7f
         private const val FLAT = (0xFF shl 24) or (128 shl 16) or (128 shl 8)
 
-        private const val GLASS_TEXT = """
+        /** Lo que comparten los dos cristales. */
+        private const val GLASS_HEAD = """
 uniform shader soft;
 uniform shader relief;
 uniform float2 iAt; // del lienzo a la pantalla, que es donde está el fondo
@@ -293,6 +300,63 @@ uniform float iSharp; // cuánto se ve nítida a través
 uniform float iClear; // 0: esmerilado; 1: transparente
 uniform float iVeil; // el velo oscuro que lleva la foto encima
 ${Shaders.STARS}
+"""
+
+        /**
+         * Cristal plano: una lámina que deja pasar el fondo casi recto, difuminado y algo más claro. El canto es un filo fino, y una sola
+         * franja de luz de celeste a lila cruza toda la hora y se mueve al inclinar.
+         */
+        private const val FLAT_TEXT = """
+half4 main(float2 p) {
+    half4 m = relief.eval(p);
+    if (m.b < 0.004) return half4(0.0);
+    half cov = min(m.b * 2.0, 1.0);
+    float deep = max(m.b * 2.0 - 1.0, 0.0);
+    float2 n = (float2(m.rg) - 128.0 / 255.0) * 2.0;
+    float ln = length(n);
+    float2 dir = n / max(ln, 0.05);
+    float fine = step(iSplit, p.y); // la fecha
+    float k = 1.0 - fine;
+    float rim = (1.0 - smoothstep(0.05, 0.95, deep)) * k;
+    float2 q = p + iAt + dir * rim * iDp * 7.0;
+    half3 bg = soft.eval(q).rgb;
+    // De partida (0,6) es esmerilado del todo; a partir de ahí la foto se va viendo nítida, y por debajo se vuelve lechoso.
+    float open = smoothstep(0.62, 1.0, iClear);
+    if (iSharp > 0.0 && open > 0.0) bg = mix(bg, sharp.eval(q).rgb * half(1.0 - iVeil), half(open * 0.9 * k));
+    float milk = 1.0 - smoothstep(0.0, 0.6, iClear);
+    half lum = dot(bg, half3(0.2126, 0.7152, 0.0722));
+    half3 vivid = clamp(mix(half3(lum), bg, 1.12), half3(0.0), half3(1.0));
+    half3 c = vivid * half(1.16 - 0.08 * open) + half3(0.085, 0.088, 0.105) * half(1.0 - 0.6 * open);
+    c = mix(c, half3(0.93, 0.94, 0.98), half(0.34 * milk));
+    // Sobre lo oscuro, sin brillos que la dibujen, la hora se perdía: ahí la lámina coge más luz.
+    c += half3(0.15, 0.16, 0.20) * half(k * (1.0 - smoothstep(0.08, 0.42, float(lum))) * (1.0 - 0.5 * open));
+    // Sobre un fondo casi blanco no se puede aclarar más: se ahúma con el tono de la marca.
+    half pale = half(max(smoothstep(0.70, 0.88, float(lum)), 0.9 * iInk));
+    c = mix(c, vivid * half3(0.56, 0.59, 0.77), pale * 0.76);
+    c = mix(c, mix(half3(1.0), half3(0.07, 0.09, 0.18), half(iInk)), half(0.88 * fine));
+    if (iSpace.x > 0.5) {
+        float calm = k * smoothstep(0.30, 0.75, deep);
+        if (calm > 0.0) c += (stars(p, 17.0 * iDp, 0.12, 5.0) * 0.55 + stars(p, 46.0 * iDp, 0.09, 37.0) * 0.85) * half(calm);
+    }
+    c = mix(c, half3(iTint.rgb), half(iTint.a * k));
+
+    float2 u = (p - float2(0.0, iSpan.x + iSpan.y * 0.5)) / iSpan.y;
+    float a = dot(u, float2(0.80, 0.60)) + 0.16 - iSpace.y * 0.9 - iSpace.z * 0.5;
+    float glow = exp(-a * a * 16.0) * k;
+    half3 hue = mix(half3(0.66, 0.84, 1.0), half3(0.84, 0.74, 1.0), half(smoothstep(-0.22, 0.22, a)));
+    c += hue * half(glow * mix(0.17, 0.12, float(pale)));
+    float face = dot(dir, iLight) * smoothstep(0.02, 0.10, ln);
+    float hit = pow(max(face, 0.0), 1.6);
+    float back = pow(max(-face, 0.0), 2.4);
+    c += mix(hue, half3(1.0), 0.45) * half(rim * (0.10 + 0.50 * hit + 0.18 * back + 0.16 * glow));
+    // Un resto de grosor en el lado de la sombra.
+    c *= half(1.0 - 0.07 * k * smoothstep(0.1, 0.8, ln) * max(-face, 0.0) * (1.0 - rim));
+    c = mix(clamp(c, half3(0.0), half3(1.0)), half3(iTint.rgb), half(iSolid * k));
+    return half4(c * cov, cov);
+}
+"""
+
+        private const val GLASS_TEXT = """
 half4 main(float2 p) {
     half4 m = relief.eval(p);
     if (m.b < 0.004) return half4(0.0);

@@ -22,7 +22,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /** Cómo es el reloj del bloqueo: forma, material, color y tamaño. Todo se guarda en los ajustes de Hwalux. */
-data class LockLook(val style: Int, val solid: Int, val color: Int, val size: Int, val clear: Int = CLEAR, val weight: Int = WEIGHT) {
+data class LockLook(val style: Int, val solid: Int, val color: Int, val size: Int, val clear: Int = CLEAR, val weight: Int = WEIGHT, /** Lámina plana o, si no, cifras con relieve. */ val flat: Boolean = true) {
     companion object {
         const val COLUMNS = 0; const val TALL = 1; const val THICK = 2; const val DROPS = 3; const val BLOCK = 4
         /** El de un renglón se llamó «Alto»; desde la 1.0.61 tiene la forma esbelta. */
@@ -73,6 +73,9 @@ data class LockLook(val style: Int, val solid: Int, val color: Int, val size: In
         const val CLEAR = 12
         /** De fino a grueso: en medio, el trazo de siempre. */
         const val WEIGHT = 10
+        /** Lo que gana el trazo en el cristal plano: sin relieve hace falta más cuerpo para ver el fondo dentro. */
+        const val BODY = 0.18f
+        val GLASSES get() = listOf(L("Plano", "Flat"), L("Relieve", "Raised"))
         /** Lo que engorda o adelgaza el trazo, de 0,55 a 1,45. */
         fun thick(weight: Int) = 0.55f + 0.045f * weight
         /** El primero es sin color: el cristal tal cual y, en sólido, blanco. */
@@ -95,7 +98,7 @@ data class LockLook(val style: Int, val solid: Int, val color: Int, val size: In
             val style = p.getInt("lock_style", 0).let { if (it in SHOWN) it else COLUMNS }
             return LockLook(style, p.getInt("lock_solid", 0).coerceIn(0, STEPS), p.getInt("lock_color", 0).coerceIn(0, COLORS.size - 1),
                 size(ctx, style),
-                p.getInt("lock_clear", CLEAR).coerceIn(0, STEPS), p.getInt("lock_weight", WEIGHT).coerceIn(0, STEPS))
+                p.getInt("lock_clear", CLEAR).coerceIn(0, STEPS), p.getInt("lock_weight", WEIGHT).coerceIn(0, STEPS), p.getInt("lock_relief", 0) == 0)
         }
     }
 }
@@ -117,6 +120,7 @@ class LockEditor : Activity() {
     private var tab = 0
     private lateinit var backdrop: GlassBackdrop
     private lateinit var panel: LinearLayout
+    private lateinit var head: View
     private lateinit var keep: TextView
     /** Lo que hay puesto, lo que se está probando y el tamaño que se le ha dado a cada forma. */
     private lateinit var saved: LockLook
@@ -140,10 +144,10 @@ class LockEditor : Activity() {
         // Un cambio de foto que quedó a medias, con el editor cerrado de golpe.
         if (b == null && Wallpaper.lockHeld(this)) Wallpaper.undoLock(this)
         wallSaved = Wallpaper.lockWall(this); wall = wallSaved
-        tab = b?.getInt("tab") ?: if (intent.getBooleanExtra(WALL, false)) 1 else 0
+        tab = b?.getInt("tab") ?: if (intent.getBooleanExtra(WALL, false)) 2 else 0
         b?.getIntArray("wall")?.let { wall = Wallpaper.LockWall(it[0], it[1], it[2]) }
         shot = Wallpaper.lockHeld(this)
-        b?.getIntArray("draft")?.let { draft = LockLook(it[0], it[1], it[2], it[3], it[4], it[5]) }
+        b?.getIntArray("draft")?.let { draft = LockLook(it[0], it[1], it[2], it[3], it[4], it[5], it.getOrElse(6) { 1 } == 1) }
         b?.getIntArray("sizes")?.let { for (i in it.indices step 2) sizes[it[i]] = it[i + 1] }
         onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         window.setDecorFitsSystemWindows(false)
@@ -158,8 +162,10 @@ class LockEditor : Activity() {
         fast = FastRoll(this)
         view = sample()
 
-        panel = ui.card().apply { setPadding(ui.px(16f), ui.px(14f), ui.px(16f), ui.px(10f)); elevation = 1f }
+        panel = ui.card().apply { setPadding(ui.px(SIDE), ui.px(8f), ui.px(SIDE), ui.px(14f)); elevation = 1f }
+        head = bar()
         fill()
+        root.addView(head, FrameLayout.LayoutParams(MATCH_PARENT, ui.px(HEAD), Gravity.TOP))
         root.addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         backdrop.register(panel)
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -168,6 +174,7 @@ class LockEditor : Activity() {
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             top = bars.top
+            (head.layoutParams as FrameLayout.LayoutParams).setMargins(ui.px(10f), top, ui.px(10f), 0); head.requestLayout()
             (panel.layoutParams as FrameLayout.LayoutParams).apply { setMargins(ui.px(12f), 0, ui.px(12f), bars.bottom + ui.px(10f)) }
             panel.requestLayout()
             insets
@@ -209,19 +216,19 @@ class LockEditor : Activity() {
     /** La pantalla ocupa lo que dejan los controles; a pantalla completa, los controles salen por abajo. */
     private fun place() {
         val h = view.height; if (h == 0 || panel.height == 0) return
-        val gap = ui.px(14f)
-        val room = panel.top - top - 2f * gap
-        val small = (room / h).coerceIn(0.2f, 1f)
+        val gap = ui.px(14f); val from = top + ui.px(HEAD + 4f)
+        val room = panel.top - from - gap
+        val small = (room.toFloat() / h).coerceIn(0.2f, 1f)
         val s = small + (1f - small) * full
         view.pivotX = view.width / 2f; view.pivotY = 0f
         view.scaleX = s; view.scaleY = s
-        view.translationY = (top + gap) * (1f - full)
+        view.translationY = from * (1f - full)
         view.invalidateOutline()
         val f = full.coerceIn(0f, 1f)
         // A pantalla completa, los iconos de arriba como en el bloqueo: en blanco, salvo sobre un fondo muy claro.
         val lit = f > 0.5f; if (lit != barLit) { barLit = lit; SystemBars.apply(this, ui.dark || lit && !view.inked) }
         panel.translationY = ui.px(24f) * f
-        panel.alpha = 1f - f
+        panel.alpha = 1f - f; head.alpha = 1f - f
     }
 
     /** Cambia lo que se prueba; guardar es aparte. */
@@ -234,6 +241,7 @@ class LockEditor : Activity() {
         for ((s, v) in sizes) HomeSettings.putInt(this, "lock_size_$s", v)
         HomeSettings.putInt(this, "lock_style", draft.style); HomeSettings.putInt(this, "lock_solid", draft.solid)
         HomeSettings.putInt(this, "lock_color", draft.color); HomeSettings.putInt(this, "lock_clear", draft.clear); HomeSettings.putInt(this, "lock_weight", draft.weight)
+        HomeSettings.putInt(this, "lock_relief", if (draft.flat) 0 else 1); ClockLook.rev++ // el del escritorio lo sigue
         keep.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         done = true
         if (wall != wallSaved || shot) {
@@ -255,7 +263,7 @@ class LockEditor : Activity() {
 
     override fun onSaveInstanceState(b: Bundle) {
         super.onSaveInstanceState(b)
-        b.putIntArray("draft", intArrayOf(draft.style, draft.solid, draft.color, draft.size, draft.clear, draft.weight))
+        b.putIntArray("draft", intArrayOf(draft.style, draft.solid, draft.color, draft.size, draft.clear, draft.weight, if (draft.flat) 1 else 0))
         b.putInt("tab", tab); b.putIntArray("wall", intArrayOf(wall.mode, wall.scene, wall.palette))
         b.putIntArray("sizes", sizes.flatMap { listOf(it.key, it.value) }.toIntArray())
     }
@@ -263,38 +271,80 @@ class LockEditor : Activity() {
     private fun fill() {
         val look = draft
         fun lp(top: Float) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ui.px(top) }
-        // Las dos páginas ocupan lo mismo: al pasar de una a otra la muestra no cambia de tamaño.
-        val clock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-        val back = walls()
-        fun turn(i: Int) { tab = i; clock.visibility = if (i == 0) View.VISIBLE else View.INVISIBLE; back.visibility = if (i == 1) View.VISIBLE else View.INVISIBLE }
-        panel.addView(ui.segmented(listOf(L("Reloj", "Clock"), L("Fondo", "Wallpaper")), tab) { i -> turn(i) }, lp(0f))
+        // Todas las páginas ocupan lo mismo: al pasar de una a otra la muestra no cambia de tamaño. Cada una lleva pocas cosas:
+        // con la forma y el cristal juntos había ocho controles seguidos y costaba encontrar el que se buscaba.
+        fun page() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        val shape = page(); val glass = page()
+        val pages = listOf(shape, glass, walls())
+        fun turn(i: Int) {
+            tab = i
+            for ((n, p) in pages.withIndex()) {
+                p.animate().cancel(); p.visibility = if (n == i) View.VISIBLE else View.INVISIBLE
+                if (n == i && p.isLaidOut) { p.alpha = 0f; p.animate().alpha(1f).setDuration(180L).start() } else p.alpha = 1f
+            }
+        }
+        panel.addView(EditorTabs(this, ui, listOf(L("Forma", "Shape"), L("Cristal", "Glass"), L("Fondo", "Wallpaper")), tab) { i -> turn(i) }, lp(0f))
         turn(tab)
-        panel.addView(FrameLayout(this).apply { clipChildren = false; addView(clock); addView(back, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL)) }, lp(10f))
-        clock.addView(ui.segmented(LockLook.STYLES, LockLook.SHOWN.indexOf(look.style).coerceAtLeast(0)) { i -> val s = LockLook.SHOWN[i]; test(draft.copy(style = s, size = sizes[s] ?: LockLook.size(this, s))); size() }, lp(0f))
-        clock.addView(pair(between(L("Cristal", "Glass"), L("Sólido", "Solid"), look.solid) { test(draft.copy(solid = it)) },
-            between(L("Esmerilado", "Frosted"), L("Claro", "Clear"), look.clear) { test(draft.copy(clear = it)) }), lp(12f))
+        panel.addView(FrameLayout(this).apply {
+            clipChildren = false
+            // Forma y Cristal empiezan a la misma altura: centradas, la primera fila saltaba al cambiar.
+            for (p in pages) addView(p, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, if (p === pages[2]) Gravity.CENTER_VERTICAL else Gravity.TOP))
+        }, lp(8f))
+
+        /** Una fila de opciones dibujadas. */
+        fun choices(tiles: List<EditorTile>, on: Int) = LinearLayout(this).apply {
+            for ((i, t) in tiles.withIndex()) { t.isSelected = i == on; addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = ui.px(6f) }) }
+        }
+        val wide = resources.displayMetrics.widthPixels - 2f * ui.px(12f + SIDE)
+        val glasses = ArrayList<EditorTile>(); val shapes = ArrayList<EditorTile>()
+        for ((i, name) in LockLook.STYLES.withIndex()) {
+            val s = LockLook.SHOWN[i]
+            shapes.add(EditorTile(this, ui, name, s, null, (wide - 18f * ui.d) / 4f) {
+                for (o in shapes) o.isSelected = o.style == s
+                for (o in glasses) o.style = s
+                test(draft.copy(style = s, size = sizes[s] ?: LockLook.size(this, s))); size()
+            })
+        }
+        shape.addView(choices(shapes, LockLook.SHOWN.indexOf(look.style).coerceAtLeast(0)), lp(0f))
+        sizeBox = FrameLayout(this).apply { clipChildren = false }
+        shape.addView(pair(sizeBox, level(L("Grosor", "Thickness"), look.weight) { test(draft.copy(weight = it)) }), lp(28f))
+        size()
+
+        for ((i, name) in LockLook.GLASSES.withIndex()) glasses.add(EditorTile(this, ui, name, look.style, i == 0, (wide - 6f * ui.d) / 2f) {
+            for ((n, o) in glasses.withIndex()) o.isSelected = n == i
+            test(draft.copy(flat = i == 0))
+        })
+        glass.addView(choices(glasses, if (look.flat) 0 else 1), lp(0f))
+        glass.addView(pair(level(L("Sólido", "Solid"), look.solid) { test(draft.copy(solid = it)) },
+            level(L("Transparencia", "Clarity"), look.clear) { test(draft.copy(clear = it)) }), lp(12f))
         val dots = LinearLayout(this)
         val all = ArrayList<Swatch>()
         for (i in LockLook.COLORS.indices) {
-            val s = Swatch(this, LockLook.COLORS[i], ui)
+            val s = Swatch(this, LockLook.COLORS[i], ui).apply { small = true }
             s.contentDescription = LockLook.NAMES[i]; s.isSelected = i == look.color
             s.setOnClickListener {
                 for (o in all) o.isSelected = o === s
                 s.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 test(draft.copy(color = i))
             }
-            all.add(s); dots.addView(s, LinearLayout.LayoutParams(0, ui.px(42f), 1f))
+            all.add(s); dots.addView(s, LinearLayout.LayoutParams(0, ui.px(38f), 1f))
         }
-        clock.addView(dots, lp(4f))
-        sizeBox = FrameLayout(this).apply { clipChildren = false }
-        clock.addView(pair(sizeBox, between(L("Fino", "Thin"), L("Grueso", "Thick"), look.weight) { test(draft.copy(weight = it)) }), lp(4f))
-        size()
-        keep = key(L("Guardar", "Save"), true) { save() }
+        glass.addView(dots, lp(2f))
+    }
+
+    /** «Cancelar» y «Guardar», arriba y a los lados: abajo ocupaban una fila entera y le quitaban sitio a la muestra. */
+    private fun bar() = FrameLayout(this).apply {
+        fun word(t: String, strong: Boolean, go: () -> Unit) = object : TextView(this@LockEditor) {
+            override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+        }.apply {
+            text = t; textSize = 16f; gravity = Gravity.CENTER; setTextColor(if (strong) ui.text else ui.text2); setPadding(ui.px(14f), 0, ui.px(14f), 0)
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (strong) 600 else 400, false)
+            setOnClickListener { go() }
+        }
+        addView(word(L("Cancelar", "Cancel"), false) { finish() }, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT, Gravity.START))
+        keep = word(L("Guardar", "Save"), true) { save() }
         val on = changed; keep.isEnabled = on; keep.alpha = if (on) 1f else 0.4f
-        panel.addView(LinearLayout(this).apply {
-            addView(key(L("Cancelar", "Cancel"), false) { finish() }, LinearLayout.LayoutParams(0, ui.px(40f), 1f).apply { rightMargin = ui.px(5f) })
-            addView(keep, LinearLayout.LayoutParams(0, ui.px(40f), 1f).apply { leftMargin = ui.px(5f) })
-        }, lp(4f))
+        addView(keep, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT, Gravity.END))
     }
 
     private fun key(t: String, strong: Boolean, go: () -> Unit) = TextView(this).apply {
@@ -325,7 +375,7 @@ class LockEditor : Activity() {
             row.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(v, LinearLayout.LayoutParams(ui.px(62f), ui.px(96f)))
-                addView(TextView(this@LockEditor).apply { text = name; textSize = 12f; setTextColor(ui.text); gravity = Gravity.CENTER; maxLines = 1; setPadding(0, ui.px(4f), 0, 0) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addView(TextView(this@LockEditor).apply { text = name; textSize = 12f; setTextColor(ui.text); gravity = Gravity.CENTER; maxLines = 1; setPadding(0, ui.px(4f), 0, 0); snug(name, 62f * ui.d * 0.97f) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = ui.px(10f) })
         }
         // El del escritorio, tal como está: su foto, su cristal o la luz.
@@ -368,6 +418,7 @@ class LockEditor : Activity() {
         about.text = if (own) L("En «Encuadrar» también pones a la persona delante de la hora", "“Frame” also lets you put the person in front of the time")
             else if (!lit) L("El mismo que el del escritorio, y cambia con él", "The same as your home screen, and changes with it")
             else L("El color de la luz también cambia en el escritorio", "The light color also changes on the home screen")
+        about.textSize = 12.5f; about.snug(about.text.toString(), (resources.displayMetrics.widthPixels - 2f * ui.px(12f + SIDE)) * 0.97f)
     }
     /** Las fotos de la fila, en pequeño. */
     private fun thumbs(desk: PhotoSwatch?) {
@@ -412,7 +463,7 @@ class LockEditor : Activity() {
     private fun size() {
         val look = draft
         sizeBox.removeAllViews()
-        sizeBox.addView(between(L("Pequeño", "Small"), L("Grande", "Large"), look.size) { sizes[look.style] = it; test(draft.copy(size = it)) })
+        sizeBox.addView(level(L("Tamaño", "Size"), look.size) { sizes[look.style] = it; test(draft.copy(size = it)) })
     }
 
     /** Dos controles en una fila: la muestra no pierde sitio. */
@@ -422,13 +473,11 @@ class LockEditor : Activity() {
         addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = ui.px(10f) })
     }
 
-    private fun between(from: String, to: String, value: Int, onChange: (Int) -> Unit) = LinearLayout(this).apply {
+    /** Una barra con su nombre encima: a la derecha, más. */
+    private fun level(name: String, value: Int, onChange: (Int) -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; clipChildren = false
-        val names = FrameLayout(this@LockEditor)
-        fun tag(t: String, side: Int) = TextView(this@LockEditor).apply { text = t; textSize = 13f; setTextColor(ui.text2); gravity = side }
-        names.addView(tag(from, Gravity.START)); names.addView(tag(to, Gravity.END))
-        addView(names)
-        addView(ui.slider(0, LockLook.STEPS, value, onChange).apply { contentDescription = L("$from a $to", "$from to $to") }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { leftMargin = -ui.px(10f); rightMargin = -ui.px(10f) })
+        addView(TextView(this@LockEditor).apply { text = name; textSize = 13f; setTextColor(ui.text2); maxLines = 1; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+        addView(ui.slider(0, LockLook.STEPS, value, onChange).apply { fine = true; contentDescription = name }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { leftMargin = -ui.px(11f); rightMargin = -ui.px(11f) })
     }
 
     override fun onResume() { super.onResume(); SystemBars.apply(this, ui.dark || barLit && !view.inked); flow.run(); view.wake() }
@@ -438,6 +487,8 @@ class LockEditor : Activity() {
     companion object {
         /** Se abre por el fondo. */
         const val WALL = "wall"
+        /** Margen de los controles por dentro y alto de la fila de «Cancelar» y «Guardar», en dp. */
+        private const val SIDE = 20f; private const val HEAD = 40f
         private const val REQ_PICK = 9
         private const val REQ_FRAME = 10
     }
@@ -473,14 +524,16 @@ class PhotoSwatch(ctx: Context, private val ui: GlassUi) : View(ctx) {
 /** Un color para elegir: círculo con un aro cuando es el actual. */
 class Swatch(ctx: Context, private val tint: Int, private val ui: GlassUi, private val tint2: Int = tint) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Puntos pequeños, y el elegido con un aro neutro: en el editor del bloqueo el color lo pone el reloj. */
+    var small = false
     override fun setSelected(on: Boolean) { super.setSelected(on); invalidate() }
     override fun onDraw(c: Canvas) {
-        val x = width / 2f; val y = height / 2f; val r = min(hypot(x, y), 12f * ui.d)
+        val x = width / 2f; val y = height / 2f; val r = min(hypot(x, y), (if (small) 9f else 12f) * ui.d)
         p.style = Paint.Style.FILL; p.color = tint
         if (tint2 != tint) p.shader = android.graphics.LinearGradient(x - r, y - r, x + r, y + r, tint, tint2, android.graphics.Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, p); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * ui.d; p.color = if (ui.dark) 0x40FFFFFF else 0x26000000
         c.drawCircle(x, y, r, p)
-        if (isSelected) { p.strokeWidth = 2f * ui.d; p.color = ui.accent; c.drawCircle(x, y, r + 3.5f * ui.d, p) }
+        if (isSelected) { p.strokeWidth = (if (small) 1.5f else 2f) * ui.d; p.color = if (small) (if (ui.dark) 0xB3FFFFFF.toInt() else 0x80000000.toInt()) else ui.accent; c.drawCircle(x, y, r + 3.5f * ui.d, p) }
     }
 }

@@ -35,7 +35,7 @@ object ClockLook {
     /** El de cifras propias se llamó «Alto»; desde la 1.0.61 tiene la forma esbelta. */
     val STYLES get() = listOf(L("Redondo", "Round"), L("Esbelto", "Slim"), L("Gotas", "Drops"))
     /** [solid] y [color], como en el reloj del bloqueo: de cristal a sólido, y el color de [LockLook.COLORS]. */
-    data class Look(val style: Int, val clear: Int, val weight: Int, val solid: Int = 0, val color: Int = 0, val size: Int = SIZE)
+    data class Look(val style: Int, val clear: Int, val weight: Int, val solid: Int = 0, val color: Int = 0, val size: Int = SIZE, /** Cristal plano o con relieve. */ val flat: Boolean = true)
     /** De pequeño a grande. De partida, las proporciones del reloj de EMUI; al máximo, todo lo que cabe. */
     const val SIZE = 6
     fun scale(size: Int) = 0.60f + 0.02f * size
@@ -45,7 +45,9 @@ object ClockLook {
         val p = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE)
         return Look(p.getInt("clock_style", ROUND).coerceIn(0, STYLES.size - 1), p.getInt("clock_clear", LockLook.CLEAR).coerceIn(0, LockLook.STEPS),
             p.getInt("clock_weight", LockLook.WEIGHT).coerceIn(0, LockLook.STEPS), p.getInt("clock_solid", 0).coerceIn(0, LockLook.STEPS),
-            p.getInt("clock_color", 0).coerceIn(0, LockLook.COLORS.size - 1), p.getInt("clock_size", SIZE).coerceIn(0, LockLook.STEPS))
+            // Si no se ha elegido aquí, el mismo cristal que el bloqueo: la hora vuela de uno a otro al desbloquear.
+            flat = p.getInt("clock_flat", if (p.getInt("lock_relief", 0) == 0) 1 else 0) == 1,
+            color = p.getInt("clock_color", 0).coerceIn(0, LockLook.COLORS.size - 1), size = p.getInt("clock_size", SIZE).coerceIn(0, LockLook.STEPS))
     }
     /** Las gotas tienen su tamaño: en ellas solo se elige el cristal. */
     fun weighs(style: Int) = style != DOTS
@@ -115,7 +117,7 @@ class ClockFace(private val ctx: Context, private val d: Float, onReady: () -> U
         baseDate = less * if (low) min(14f * d, h * 0.15f) else if (lines == 2) min(17f * d, h * 0.10f) else 17f * d
         val sample = if (lines == 2) "00" else "00:00"
         val rows = (lines - 1) * STACK
-        val g = if (ClockLook.weighs(look.style)) LockLook.thick(look.weight) else 1f
+        val g = if (ClockLook.weighs(look.style)) LockLook.thick(look.weight) + (if (look.flat) LockLook.BODY else 0f) else 1f
         stem = STEM * g; cells = null
         val free = h - (if (low) 14f else if (lines == 2) 38f else 24f) * d - baseDate
         if (look.style != ClockLook.ROUND) {
@@ -205,6 +207,7 @@ class ClockFace(private val ctx: Context, private val d: Float, onReady: () -> U
         val spec = if (own != null) ClockGlass.Spec(text, own.h, parts, datePaint.textSize, dateGap, iconX, 1f, own.stem, lead, own)
             else ClockGlass.Spec(text, size, parts, datePaint.textSize, dateGap, iconX, 1f, size * stem, lead)
         val clear = look.clear / LockLook.STEPS.toFloat()
+        glass.flat = look.flat
         iconX = glass.draw(c, spec, clockPaint, datePaint, cx, base, soft, atX, atY, tiltX, tiltY, dark, ink, now, tint, solidK, sharp, clear, clear, veil)?.iconX ?: return
         if (sky != null && iconX != 0f) WeatherIcon.stamp(c, sky.symbol, cx + iconX, base + dateGap - datePaint.textSize * 0.36f, iconS)
     }

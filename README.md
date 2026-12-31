@@ -2,7 +2,7 @@
 
 **An Android home screen made of glass and light.** The glass really refracts what is behind it, the light moves when you tilt the phone, and every animation is drawn to keep up with 120 Hz screens.
 
-[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [❤ Donate](#donate)
+[Español](README.es.md) · [Natural gestures](docs/GESTURES.md) · [Shizuku](docs/SHIZUKU.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [❤ Donate](#donate)
 
 > Independent project, not affiliated with Huawei. It was born on a Huawei phone with EMUI 16, and that is where it is tested the most.
 
@@ -26,25 +26,29 @@
 - Large folders you resize by dragging a corner, stackable widgets and an app drawer with search.
 - Organizes your apps by category, with undo.
 - "Your day": a card that changes with the moment, with the weather, your events, your alarm and the battery. Drag the sun along its arc to see what is coming.
-- Clock (glass, analog and digital), map, weather, calendar, music, notes, battery and "living glass" widgets.
+- Clock (glass, analog and digital), map, weather, calendar, music, notes, photo, battery and "living glass" widgets.
 - Optional panel to the left of the first page, with the widgets you choose.
 - Backup and restore of the whole home screen in one file.
 
 **Lock screen** (optional)
-- Full-screen clock in four styles (Columns, Slim, Drops and Block), in glass or solid, with notifications, music, flashlight and camera.
+- Full-screen clock in four styles (Columns, Slim, Drops and Block), in flat or raised glass or solid, with notifications, music, flashlight and camera. Touch and hold an empty spot to customize it.
 - Depth effect: the person in your photo stands in front of the digits. It is worked out on the phone, offline.
 
 > [!NOTE]
-> **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call. To see Huawei's lock screen, press and hold the clock and it moves aside.
+> **The lock clock sits in front of Huawei's lock screen, which stays hidden behind it.** Security is still the phone's own: when you swipe up, it asks for your fingerprint or PIN as usual. It only appears if the phone has a PIN, pattern or password, and never on top of a call.
 
 **Notification and controls panels** (optional, experimental)
 - Your notifications on glass, with replies in the same card. "Clear all" takes them away in a whirl.
 - Controls when you swipe down from the right: Wi-Fi, Bluetooth, flashlight, music, brightness and volume. The phone's own panel stays one tap away.
+- With Shizuku running and authorized, tap Wi-Fi or Bluetooth to switch it on or off. Hold Wi-Fi to choose a network or Bluetooth to open its settings.
+- You choose which round buttons it shows and their order.
+- With the phone sideways, notifications and controls come out side by side, over full-screen video too.
 - A glass volume bar next to the side buttons, in calls too.
 
 **Gestures and capsule** (optional)
 - The app window follows your finger when you swipe up from the bar, and returns to its icon. *Huawei phones only.*
 - Double tap on an empty spot to lock.
+- A button to rotate the screen just once, keeping rotation locked.
 - Capsule around the front camera with your music, timers, downloads and directions.
 
 <p align="center">
@@ -112,21 +116,28 @@ Most start off. Hwalux takes you to the phone setting that each one needs.
 | Feature | Where to turn it on |
 |---|---|
 | Lock screen clock | **Settings → Lock → Screen**. Swipe up to unlock |
+| Customize the lock screen | Touch and hold an empty spot on it and tap **Customize**, or **Settings → Lock** |
 | Depth effect | **Settings → Look**, with the lock screen clock on and your own photo on that screen |
 | Capsule: music, timers, downloads and directions | **Settings → Home → Capsule**. Tap it to open the controls and swipe up to close it |
 | Gesture from the bar, and double tap to lock | **Settings → Gestures** |
+| Rotate button | **Settings → Gestures**. With rotation locked, hold the phone sideways and tap it |
 | See or turn on a permission | **Settings → System → Permissions** |
 | Hide status bar icons | **Settings → Gestures → System bars**, with Shizuku (optional) or a computer |
+| App animations | **Settings → System → Shizuku**. Choose real window transitions, EMUI recents and keeping the app live during a swipe independently. |
+| Icons beside the capsule | **Settings → System → Shizuku**. Choose which icons to hide while the capsule appears. |
 | Pause the service in banking apps | **Settings → System → Permissions**. No computer needed; with the permission above, it comes back by itself |
 | Widget panel | **Settings → Gestures**. Swipe right on the first page to open it |
 | Badges on the icons | **Settings → Lock → Notifications** |
 | Notification panel (experimental) | **Settings → Lock → Notifications**. Swipe down from the left of the camera |
 | Controls panel (experimental) | **Settings → Lock → Notifications**, with the notification panel on. Swipe down from the right |
+| Buttons in the controls panel | The small icon next to the time, in the panel itself |
 | Glass volume bar with the side buttons | **Settings → Lock → Notifications** |
 | New version notice | **Settings → System → General**. It never downloads anything by itself |
 | Weather | **Settings → Home → Weather**, with your approximate location or a city you choose |
 
 > **On a Huawei phone?** Follow the [guide to natural gestures](docs/GESTURES.md): four steps so the app window follows your finger and returns to its icon, plus the settings that make it look smoothest.
+
+> **How do I start Shizuku?** [USB and wireless debugging guide](docs/SHIZUKU.md). Authorize Hwalux and try the three animations.
 
 > **Does your banking app show a warning or close?** Follow the [banking apps guide](docs/BANKS.md): Hwalux turns itself off when it opens and comes back with the volume buttons, no computer needed, or automatically.
 
@@ -144,7 +155,7 @@ They are all optional, and you grant them yourself.
 | Calendar | Optional: shows your events in the calendar and "Your day" widgets. They are only read on the phone and never leave it |
 | Modify system settings | Optional: only to change brightness and to lock or unlock rotation from the panels |
 | Nearby devices (Bluetooth) | Optional: only so the phone can ask whether to turn Bluetooth on or off from the controls panel |
-| Shizuku | Optional, a separate app: gives, once, the permission to hide status bar icons and to come back by itself after your bank, and switches Wi-Fi, Bluetooth or data with one tap |
+| Shizuku | Optional. Enables connectivity controls, real window animations and hiding icons while the capsule appears. It can also grant permission to restore gestures after leaving a banking app. |
 | Photos | Optional: only for Huawei's Gallery widget, which looks for them from inside Hwalux. Hwalux does not look at them, save them or send them |
 
 Some phones block these permissions for apps installed from a file. If so, open the app's info in the phone settings and look for *Allow restricted settings* in the menu.

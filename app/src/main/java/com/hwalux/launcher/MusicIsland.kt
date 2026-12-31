@@ -108,6 +108,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     /** La cápsula de ahora, en coordenadas de la pantalla, para la ventana que se pone encima de todo al abrir y cerrar apps. */
     fun paint(c: Canvas) { if (shown) drawRing(c) }
     private var lastPlaying = 0L
+    private var lastPlayer: String? = null
     private val recheck = Runnable { update() }
     /** Lo último que se dejó en el registro: solo se apunta cuando cambia. */
     private var said = ""
@@ -207,10 +208,11 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         LockMusic.island = Runnable { update() }
         LockMusic.start(svc)
         Clocks.listener = Runnable { update() }
+        ScreenFilm.island = Runnable { update() }
         measure()
         BarIcons.listener = Runnable { refit() }
         val v = RingView()
-        try { wm.addView(v, ringParams(false)); ringView = v } catch (_: Throwable) { LockMusic.island = null; Clocks.listener = null; return }
+        try { wm.addView(v, ringParams(false)); ringView = v } catch (_: Throwable) { LockMusic.island = null; Clocks.listener = null; ScreenFilm.island = null; return }
         try { audio.addOnModeChangedListener(svc.mainExecutor, calls); heard(audio.mode) } catch (_: Throwable) { }
         update()
     }
@@ -219,7 +221,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
         calm(); life = 1f; bud = 1f; tune = null
         main.removeCallbacks(recheck); main.removeCallbacks(autoClose); spring.cancel(); shut.cancel(); fitting.cancel(); mixing.cancel()
-        LockMusic.island = null; BarIcons.listener = null; Clocks.listener = null; clock = null; spare = null; two = false; pair = false; mark.setEmpty()
+        LockMusic.island = null; BarIcons.listener = null; Clocks.listener = null; ScreenFilm.island = null; clock = null; spare = null; two = false; pair = false; mark.setEmpty()
         if (LockMusic.listener == null) LockMusic.stop()
         removeCard()
         ringView?.let { it.removeCallbacks(null); try { wm.removeViewImmediate(it) } catch (_: Throwable) { } }
@@ -229,7 +231,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     /** Si se ve o no, y lo que enseña. */
     fun update() {
         val v = ringView ?: return
-        val t = LockMusic.track
+        val pkg = LockMusic.songApp
+        if (pkg != lastPlayer) { lastPlayer = pkg; lastPlaying = 0L }
+        val t = LockMusic.islandSong?.takeIf { pkg != null && LockMusic.shownOnDesk(svc, pkg) }
         if (t != null) tune = t
         val now = SystemClock.uptimeMillis()
         if (t?.playing == true) lastPlaying = now
@@ -237,19 +241,27 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val kept = t != null && !t.playing && lastPlaying > 0L && now - lastPlaying < KEEP_MS
         if (kept) main.postDelayed(recheck, KEEP_MS - (now - lastPlaying) + 50L)
         val landscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val inter = pm.isInteractive; val locked = km.isKeyguardLocked; val own = front != null && front == LockMusic.playingApp
+        val inter = pm.isInteractive; val locked = km.isKeyguardLocked; val own = front != null && front == pkg
         val free = inter && !locked && !landscape && !full && !calling
         val sp = svc.getSharedPreferences(HomeSettings.FILE, android.content.Context.MODE_PRIVATE)
         fun thing(kind: Int, key: String) = if (sp.getBoolean(key, true)) Clocks.first(kind, front) else null
         val music = t != null && (t.playing || kept) && !own
         // Por orden de prisa. Una descarga va detrás de la música: suele empezar sola, y no debe quitarle el sitio.
-        val timer = thing(Clock.TIMER, "island_clock"); val things = ArrayList<Clock?>(4)
+        val timer = thing(Clock.TIMER, "island_clock"); val things = ArrayList<Clock?>(5)
+        val film = if (ScreenFilm.active && ScreenFilm.startedAt > 0L) {
+            val stop = ScreenFilm.stopIntent(svc)
+            val act = android.app.Notification.Action.Builder(null, L("Detener y guardar", "Stop and save"), stop).build()
+            Clock(Clock.FILM, svc.packageName, L("Grabando pantalla", "Recording screen"),
+                Ticking(ScreenFilm.startedAt, false, -1L, false), Palettes.panelColors(svc)[0], null, listOf(act),
+                more = L("Sin audio · Películas/Hwalux", "No audio · Movies/Hwalux"))
+        } else null
         if (timer?.over == true) things.add(timer)
+        if (film != null) things.add(film)
         thing(Clock.ROUTE, "island_route")?.let { things.add(it) }
         if (timer?.over == false) things.add(timer)
         if (music) things.add(null)
         thing(Clock.LOAD, "island_load")?.let { things.add(it) }
-        val was = clock; val wasTwo = two
+        val was = clock; val wasTwo = two; val wasSpare = spare
         // Se paró con la tarjeta abierta: se cierra con lo que enseñaba, y al acabar vuelve lo demás o se va.
         if (free && cardView != null && shown && (things.isEmpty() || was != null && things.none { it?.kind == was.kind })) { close(); return }
         val ready = wasFree; wasFree = free
@@ -268,8 +280,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
         val wasPair = pair; val wasShown = shown
         two = things.size > 1
         var at = if (picked == null) -1 else things.indexOfFirst { (it?.kind ?: MUSIC) == picked }
-        // El temporizador que acaba de terminar pasa delante: está sonando.
-        if (at < 0 || timer?.over == true) { picked = null; at = 0 }
+        // El temporizador que acaba de terminar o una grabación recién iniciada pasan delante para verse al instante.
+        val filmJustStarted = film != null && was?.kind != Clock.FILM && wasSpare?.kind != Clock.FILM
+        if (at < 0 || timer?.over == true || filmJustStarted) { picked = null; at = 0 }
         val front0 = clock?.kind
         clock = things.getOrNull(at); if (shown && clock?.kind != front0 && !mixing.isRunning && lively) { mix = 0f; mixing.start(MIX_S, 1f) }
         spare = if (two) things[(at + 1) % things.size] else null
@@ -306,22 +319,9 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     private fun measure() {
         val m = wm.currentWindowMetrics
         screenW = m.bounds.width()
-        val cut = m.windowInsets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty && it.top <= 0 }
         val sp = svc.getSharedPreferences(HomeSettings.FILE, android.content.Context.MODE_PRIVATE)
-        val down = sp.getInt("island_y", 0).toFloat(); val grow = sp.getInt("island_size", 0).toFloat()
-        // Huawei y Honor declaran un rectángulo más alto que el lente, que queda en su parte baja: ahí la cápsula baja un poco
-        // y crece un poco para que el borde real de la cámara no asome. Si el sistema declara el círculo del lente, se usa tal cual.
-        // Lo demás lo afina cada quien en Ajustes → Cápsula.
-        // Ancha (cámara y sensor 3D juntos, como en los Mate): la cápsula toma su alto y se estira a lo ancho para taparla entera.
-        flat = 0f
-        if (cut != null) {
-            val tall = cut.height() > cut.width() * 1.3f
-            val wideCut = cut.width() > cut.height() * 1.3f
-            cx = cut.exactCenterX(); cy = cut.exactCenterY() + ((if (tall) DROP else 0f) + down) * d
-            ring = (if (wideCut) cut.height() else cut.width()) / 2f + ((if (tall) 4f else 3f) + grow) * d
-            if (wideCut) flat = (cut.width() - cut.height()) / 2f
-        }
-        else { cx = screenW / 2f; cy = 14f * d; ring = 14f * d }
+        val lens = camera(m, sp, d)
+        cx = lens.x; cy = lens.y; ring = lens.radius; flat = lens.flat
         card.set(10f * d, 8f * d, screenW - 10f * d, 8f * d + CARD_H * d)
         wide = sp.getBoolean("island_wide", true)
         pair = two
@@ -414,6 +414,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
 
     private fun openCard() {
+        Banners.hide()
         if (opened || !shown) return
         // Aún se estaba cerrando: la misma tarjeta vuelve a abrirse desde donde iba. Otra nueva dejaría la vieja olvidada
         // encima, y el anillo, creyéndose tapado, dejaría de latir.
@@ -451,7 +452,8 @@ internal class MusicIsland(private val svc: AccessibilityService) {
 
     private fun openApp() {
         val k = clock
-        val pi = if (k != null) k.open else tune?.open
+        if (k?.kind == Clock.FILM) { close(); return }
+        val pi = if (k != null) k.open else LockMusic.deskOpen(tune)
         close()
         if (pi == null) {
             // Un aviso sin nada que abrir: se vuelve a su app.
@@ -564,11 +566,18 @@ internal class MusicIsland(private val svc: AccessibilityService) {
             drawSpare(c, x, cy, r * 0.74f, (255 * mix * out * ease((bud - 0.45f) / 0.5f)).toInt())
         }
         if (timer != null) {
-            ringHalo.color = light(timer.tone, 0.15f); ringHalo.alpha = if (timer.over) 255 else 150; aura(); bubble()
+            if (timer.kind == Clock.FILM) {
+                // Pulso suave en azul-morado al ritmo del segundero: sin cuadros extra entre segundos.
+                val pulse = ((timer.tick.ms() / 1000L) and 1L) == 0L
+                ringHalo.color = light(timer.tone, 0.22f); ringHalo.alpha = if (pulse) 245 else 115
+            } else {
+                ringHalo.color = light(timer.tone, 0.15f); ringHalo.alpha = if (timer.over) 255 else 150
+            }
+            aura(); bubble()
             drawClock(c, timer, mix)
-            // Una vez por segundo, y ninguna si está encogida o en pausa.
+            // Una vez por segundo, y ninguna si está encogida o en pausa; grabando sigue latiendo aunque se encoja.
             val next = timer.tick.next()
-            return if (next > 0L && fit > 0f) next + 4L else 0L
+            return if (next > 0L && (fit > 0f || timer.kind == Clock.FILM)) next + 4L else 0L
         }
         if (t == null) { bubble(); return 0L }
         val live = live(t)
@@ -617,6 +626,16 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
     /** El dibujo de lo que hay en marcha: el reloj del temporizador, o la pausa si está parado; la descarga con lo que lleva; el próximo giro. */
     private fun drawDial(c: Canvas, k: Clock, x: Float, y: Float, r: Float, alpha: Int) {
+        if (k.kind == Clock.FILM) {
+            val pulse = ((k.tick.ms() / 1000L) and 1L) == 0L
+            pillInk.color = light(k.tone, 0.08f); pillInk.alpha = alpha; c.drawCircle(x, y, r, pillInk)
+            // Anillo y punto central de grabación en blanco frío, latiendo una vez por segundo.
+            arc.strokeWidth = r * 0.16f; arc.color = Color.WHITE; arc.alpha = (alpha * 0.92f).toInt()
+            c.drawCircle(x, y, r * 0.58f, arc)
+            pillInk.color = Color.WHITE; pillInk.alpha = (alpha * (if (pulse) 1f else 0.62f)).toInt()
+            c.drawCircle(x, y, r * (if (pulse) 0.30f else 0.24f), pillInk)
+            return
+        }
         if (k.kind == Clock.LOAD) {
             val w = r * 0.2f; val o = r - w / 2f; arc.strokeWidth = w
             arc.color = Color.WHITE; arc.alpha = alpha * 0x33 / 255; c.drawCircle(x, y, o, arc)
@@ -642,7 +661,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
 
     /** Con una hora o más, en la pastilla solo caben los minutos. */
-    private fun short(k: Clock): String { if (k.kind != Clock.TIMER) return k.far; val m = k.tick.ms(); return if (m >= 3_600_000L) "${(m + 59_999L) / 60_000L} min" else k.tick.text() }
+    private fun short(k: Clock): String { if (k.kind != Clock.TIMER && k.kind != Clock.FILM) return k.far; val m = k.tick.ms(); return if (m >= 3_600_000L) "${(m + 59_999L) / 60_000L} min" else k.tick.text() }
 
     private fun drawClock(c: Canvas, k: Clock, a: Float) {
         val alpha = (a * ((fit - 0.4f) / 0.6f).coerceIn(0f, 1f) * ease((life - 0.6f) / 0.4f) * 255).toInt()
@@ -1065,9 +1084,7 @@ internal class MusicIsland(private val svc: AccessibilityService) {
                         y - downY < -36f * d -> close()
                         p == SWAP -> if (hit(x, y) == SWAP) swap()
                         clock != null && p in 0..2 -> if (hit(x, y) == p) clock?.acts?.getOrNull(p)?.actionIntent?.let { try { it.send() } catch (_: Throwable) { } }
-                        p == 0 && hit(x, y) == 0 -> LockMusic.previous()
-                        p == 1 && hit(x, y) == 1 -> LockMusic.toggle()
-                        p == 2 && hit(x, y) == 2 -> LockMusic.next()
+                        p in 0..2 && hit(x, y) == p -> LockMusic.deskButton(tune, p)
                         p == OPEN && hit(x, y) == OPEN -> openApp()
                     }
                     if (opened) main.postDelayed(autoClose, STAY_MS)
@@ -1079,6 +1096,19 @@ internal class MusicIsland(private val svc: AccessibilityService) {
     }
 
     companion object {
+        // El aviso debe nacer del mismo punto aunque se haya ajustado la posición de la cápsula.
+        class Lens(val x: Float, val y: Float, val radius: Float, val flat: Float)
+        fun camera(m: android.view.WindowMetrics, sp: android.content.SharedPreferences, d: Float): Lens {
+            val cut = m.windowInsets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty && it.top <= 0 }
+                ?: return Lens(m.bounds.width() / 2f, 14f * d, 14f * d, 0f)
+            // En Huawei el lente queda en la parte baja del recorte alto. En los Mate también cabe el sensor 3D.
+            val tall = cut.height() > cut.width() * 1.3f
+            val wide = cut.width() > cut.height() * 1.3f
+            val y = cut.exactCenterY() + ((if (tall) DROP else 0f) + sp.getInt("island_y", 0)) * d
+            val r = (if (wide) cut.height() else cut.width()) / 2f + ((if (tall) 4f else 3f) + sp.getInt("island_size", 0)) * d
+            return Lens(cut.exactCenterX(), y, r, if (wide) (cut.width() - cut.height()) / 2f else 0f)
+        }
+
         /** Quita o devuelve los iconos de avisos de la barra; contesta si puede. Lo pone el ayudante de Shizuku ([NativeOpen]) mientras está encendido. */
         var hideIcons: ((Boolean) -> Boolean)? = null
         /** Dónde se ha visto la cápsula hace poco, con su halo: las imágenes de las apps la llevan. */

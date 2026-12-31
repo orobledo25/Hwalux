@@ -4,9 +4,13 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
 
+    <!-- Grabación opcional: consentimiento de Android por sesión y notificación para detenerla. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Solo para la barra de brillo del panel de avisos; lo concede la persona en su propia pantalla. -->
+    <!-- Solo para el brillo y el giro desde el panel de avisos; lo concede la persona en su propia pantalla. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- Ocultar iconos del sistema (versión completa): solo si se concede a mano, una vez, con adb. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -113,6 +117,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout"
             android:windowSoftInputMode="adjustPan">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -180,6 +185,12 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".FilmAsk" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:taskAffinity="" />
+        <service android:name=".ScreenFilm" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- La pregunta de Bluetooth de los controles: transparente. -->
         <activity
             android:name=".BlueAsk"
@@ -245,6 +256,12 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/notes_widget" />
+        </receiver>
+        <receiver android:name=".PhotoWidget" android:exported="true" android:label="@string/photo_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/photo_widget" />
         </receiver>
         <receiver android:name=".DialWidget" android:exported="true" android:label="@string/dial_label">
             <intent-filter>

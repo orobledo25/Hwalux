@@ -49,6 +49,7 @@ internal class ReplyBox(ctx: Context, private val dark: Boolean, private val sof
     private val glass = CardGlass(d, dark, true)
     private val box = RectF()
     private val key = n.key
+    private val flat = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     private val field = EditText(ctx)
     private val said = TextView(ctx)
     private val arrow = Arrow(ctx)
@@ -108,7 +109,9 @@ internal class ReplyBox(ctx: Context, private val dark: Boolean, private val sof
         said.apply { textSize = 13f; setTextColor(if (dark) 0xFFFF8A80.toInt() else 0xFFD93025.toInt()); visibility = View.GONE; setPadding(px(4f), px(6f), px(4f), 0) }
         card.addView(said)
         val side = from.left.toInt()
-        addView(card, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { leftMargin = side; rightMargin = side })
+        addView(card, if (flat) LayoutParams(from.width().toInt(), WRAP_CONTENT).apply { leftMargin = side } else LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { leftMargin = side; rightMargin = side })
+        // De lado el teclado se queda con media pantalla: la conversación no cabe.
+        if (flat) talk.visibility = View.GONE
         setOnApplyWindowInsetsListener { _, i ->
             val k = i.getInsets(WindowInsets.Type.ime()).bottom.toFloat()
             if (k != low && !leaving) { low = k; talk.requestLayout(); settle() }
@@ -118,7 +121,7 @@ internal class ReplyBox(ctx: Context, private val dark: Boolean, private val sof
     }
 
     /** Donde estaba, o lo justo más arriba para que el teclado no la tape. */
-    private fun goal(): Float = max(TOP * d, min(from.top, height - low - 10f * d - card.height))
+    private fun goal(): Float = max((if (flat) 12f else TOP) * d, min(from.top, height - low - 10f * d - card.height))
     private fun settle() {
         if (height == 0 || card.height == 0) return
         val to = goal()

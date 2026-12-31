@@ -24,6 +24,9 @@
     <string name="music_label">Música</string>
     <string name="music_widget_desc">Lo que suena en cualquier app, con su carátula y sus botones.</string>
     <string name="music_open">Toca para abrir tu música</string>
+    <string name="photo_label">Foto</string>
+    <string name="photo_widget_desc">Una foto tuya con la forma que quieras: arco, cápsula, flor o piedra.</string>
+    <string name="photo_open">Se elige en el escritorio de Hwalux</string>
     <string name="notes_label">Notas</string>
     <string name="notes_widget_desc">Tus notas y listas en el escritorio. Las casillas se marcan sin abrirlas.</string>
     <string name="notes_open">Se escriben en el escritorio de Hwalux</string>

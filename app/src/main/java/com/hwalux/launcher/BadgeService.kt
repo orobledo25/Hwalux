@@ -17,9 +17,9 @@ import android.service.notification.StatusBarNotification
  */
 class BadgeService : NotificationListenerService() {
 
-    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; reading = false; read(); LockMusic.retry(this)
+    override fun onListenerConnected() { Badges.connected = true; LockNotices.service = this; Banners.sync(this); reading = false; read(); LockMusic.retry(this)
         try { BarIcons.record(null); activeNotifications?.forEach { Clocks.put(it); if (BarIcons.isRecording(it)) BarIcons.record(it.key, BarIcons.stopOf(it)) } } catch (_: Throwable) { } }
-    override fun onListenerDisconnected() { Badges.connected = false; Clocks.clear(); LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.record(null); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
+    override fun onListenerDisconnected() { Badges.connected = false; Banners.sync(this); Clocks.clear(); LockNotices.service = null; LockActivity.silent(null); main.removeCallbacks(later); waiting = false; counted = emptySet(); BarIcons.live(emptyList()); BarIcons.record(null); BarIcons.update(0 to emptySet()); Badges.update(HashMap()) }
 
     private val main = Handler(Looper.getMainLooper())
     /** Los avisos que cuentan, según la última lectura. */
@@ -52,10 +52,12 @@ class BadgeService : NotificationListenerService() {
         val n = sbn?.notification
         if (n != null && n.category == Notification.CATEGORY_CALL && n.fullScreenIntent != null) LockActivity.calling(sbn.key, n.fullScreenIntent)
         if (sbn != null) { BarIcons.live(sbn.key, BarIcons.isLive(sbn)); if (BarIcons.isRecording(sbn)) BarIcons.record(sbn.key, BarIcons.stopOf(sbn)); Clocks.put(sbn) }
+        if (sbn != null) Banners.posted(this, sbn)
         changed(sbn, false)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) {
+            Banners.hide(sbn.key)
             LockActivity.silent(sbn.key); BarIcons.live(sbn.key, false); if (sbn.key == BarIcons.recording) BarIcons.record(null); Clocks.drop(sbn.key)
             val n = sbn.notification
             if (n != null && (LockNotices.isOngoingCall(n) || n.category == Notification.CATEGORY_ALARM)) LockActivity.over(this, sbn.packageName)
@@ -239,7 +241,7 @@ object Badges {
         LockMusic.retry(ctx)
         RecentsGesture.shadeChanged(ctx)
         val now = SystemClock.elapsedRealtime()
-        if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) && !Shade.wanted(ctx) || !hasAccess(ctx)) return
+        if (connected || askedAt != 0L && now - askedAt < 10_000L || !enabled(ctx) && !LockNotices.wanted(ctx) && !Shade.wanted(ctx) && !Banners.wanted(ctx) || !hasAccess(ctx)) return
         askedAt = now
         val app = ctx.applicationContext
         Handler(Looper.getMainLooper()).postDelayed({

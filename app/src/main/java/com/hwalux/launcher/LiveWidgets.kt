@@ -233,6 +233,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             CalendarWidget::class.java.name -> CalendarView(ctx)
             MusicWidget::class.java.name -> MusicView(ctx)
             NotesWidget::class.java.name -> NotesView(ctx)
+            PhotoWidget::class.java.name -> PhotoView(ctx)
             DialWidget::class.java.name -> DialView(ctx)
             DigitsWidget::class.java.name -> DigitsView(ctx)
             MapWidget::class.java.name -> MapView(ctx)
@@ -247,6 +248,7 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             WeatherWidget::class.java.name, MusicWidget::class.java.name, MapWidget::class.java.name -> listOf(Pair(4, 2))
             CalendarWidget::class.java.name, NotesWidget::class.java.name -> listOf(Pair(4, 2), Pair(4, 4))
             DayWidget::class.java.name -> listOf(Pair(4, 4))
+            PhotoWidget::class.java.name -> listOf(Pair(2, 2), Pair(4, 2))
             else -> emptyList()
         }
 
@@ -284,7 +286,8 @@ abstract class LiveView(ctx: Context) : View(ctx) {
             (v as? DayView)?.sample()
             val pic = Picture(); val c = pic.beginRecording(s, h)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
-            c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)
+            // La foto va suelta, sin tarjeta detrás.
+            if (v !is PhotoView) c.drawRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, p)
             // En el escritorio las esquinas las recorta quien lo aloja.
             c.save(); c.clipPath(Path().apply { addRoundRect(0f, 0f, s.toFloat(), h.toFloat(), 30f * v.d, 30f * v.d, Path.Direction.CW) })
             v.paint(c, light)

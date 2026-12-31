@@ -201,6 +201,8 @@ class HomeSettingsActivity : Activity() {
     /** Lo que falta se ve como algo que se puede tocar. */
     private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accentText) }
 
+    /** Lo que se enseñó con Hwalux de predeterminado, o sin serlo. */
+    private var served = true
     override fun onResume() {
         super.onResume(); Shizu.changed = Runnable { if (!isDestroyed && (page == "permisos" || page == "barra" || page == "shizuku")) goPage(page) }; left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
         SystemBars.apply(this, ui.dark)
@@ -209,7 +211,7 @@ class HomeSettingsActivity : Activity() {
         Palettes.index(this).let { if (it != backdrop.palette) { backdrop.palette = it; backdrop.invalidate() } }
         // De vuelta de usar el escritorio con la medida en marcha: se termina y se enseña.
         if (::ui.isInitialized && Fluency.back(this)) goPage("fluidez", 0)
-        else if (::ui.isInitialized && (askedRecents || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
+        else if (::ui.isInitialized && (askedRecents || Safety.serves(this) != served || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
             askedRecents = false; recreate()
         }
         // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
@@ -238,15 +240,21 @@ class HomeSettingsActivity : Activity() {
             root.addView(backdrop, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         } else { backdrop.forget(); backdrop.dark = dark; backdrop.palette = Palettes.index(this); scroller?.let { root.removeView(it) } }
         // Al entrar se funde pieza a pieza, sin una capa aparte del tamaño de la pantalla.
-        val scroll = object : ScrollView(this) { override fun hasOverlappingRendering() = false }
+        // Arriba, lo que sube se desvanece antes de llegar a la hora y los iconos del teléfono: el título los pisaba. Abajo, poco a poco
+        // detrás de la barra, para que no asome por debajo de ella. El largo es uno para los dos lados; el de arriba usa solo una parte.
+        val scroll = object : ScrollView(this) {
+            override fun hasOverlappingRendering() = false
+            override fun getTopFadingEdgeStrength() = (scrollY / ui.px(20f).toFloat()).coerceIn(0f, 1f) * 20f / FADE
+        }
         scroll.isVerticalScrollBarEnabled = false
+        scroll.isVerticalFadingEdgeEnabled = true; scroll.setFadingEdgeLength(ui.px(FADE))
         var turned = 0
         scroll.setOnScrollChangeListener { v, _, y, _, was ->
             backdrop.invalidate(); root.invalidate()
             // Al bajar se encoge y al subir vuelve; los movimientos pequeños no cuentan.
             if ((y > was) != (turned > 0)) turned = 0
             turned += y - was
-            val end = (v as ScrollView).getChildAt(0).height - v.height
+            val end = (v as ScrollView).getChildAt(0).height - (v.height - v.paddingTop)
             if (y <= ui.px(8f) || turned < -ui.px(14f)) bar?.shrink(false) else if (turned > ui.px(14f) && y < end) bar?.shrink(true)
         }
         root.addView(scroll, 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -365,6 +373,10 @@ class HomeSettingsActivity : Activity() {
         )
 
         }
+        served = Safety.serves(this)
+        // Encender algo aquí y que no salga parecería un fallo.
+        if (!served && Edition.hasGesture(this) && page in setOf("reloj", "musica", "capsula", "globos")) card(
+            ui.row(L("Hwalux no es tu launcher predeterminado", "Hwalux isn’t your default launcher"), L("El bloqueo, los paneles y la cápsula esperan hasta que lo elijas. Tus ajustes se conservan", "The lock screen, panels and capsule wait until you choose it. Your settings are kept"), ui.chevron(), { open(Intent(Settings.ACTION_HOME_SETTINGS)) }))
         if (page == "reloj" && Edition.hasGesture(this)) {
         // Pantalla de bloqueo
         section(L("Pantalla de bloqueo", "Lock screen"))
@@ -384,8 +396,8 @@ class HomeSettingsActivity : Activity() {
                 ui.switchView(sp.getBoolean("lock_fly", true)) { on -> HomeSettings.putBool(this, "lock_fly", on) }),
             sliderRow(L("Duración del vuelo", "Flight duration"), 300, 900, sp.getInt("lock_fly_ms", LockActivity.FLY_MS), " ms", 20) { v -> HomeSettings.putInt(this, "lock_fly_ms", v) },
             ui.row(L("Al entrar con la huella", "When you unlock by fingerprint"),
-                L("Onda: la luz sale del lector y el escritorio nace con ella. Gota: solo se abulta el borde, como una gota de cristal bajo el dedo", "Wave: light spreads from the sensor and the home screen rises with it. Drop: only the edge swells, like a glass drop under your finger"),
-                sized(ui.segmented(listOf(L("Onda", "Wave"), L("Gota", "Drop")), sp.getInt("unlock_touch", 0).coerceIn(0, 1)) { i -> HomeSettings.putInt(this, "unlock_touch", i) }, 150f)),
+                L("Onda: la luz sale del lector y el escritorio nace con ella. Gota: solo se abulta el borde, como una gota de cristal bajo el dedo. Ninguna: el escritorio aparece ya en su sitio", "Wave: light spreads from the sensor and the home screen rises with it. Drop: only the edge swells, like a glass drop under your finger. None: the home screen is simply there"),
+                sized(ui.segmented(listOf(L("Onda", "Wave"), L("Gota", "Drop"), L("Ninguna", "None")), sp.getInt("unlock_touch", 0).coerceIn(0, 2)) { i -> HomeSettings.putInt(this, "unlock_touch", i) }, 196f)),
             ui.row(L("Avisos en el bloqueo", "Notifications on the lock screen"), if (Badges.hasAccess(this)) L("Debajo del reloj. Si el teléfono oculta su contenido, aquí también", "Under the clock. If the phone hides their content, so does this") else noAccess,
                 ui.switchView(sp.getBoolean("lock_notices", true)) { on -> HomeSettings.putBool(this, "lock_notices", on); if (on) askAccess(forNotices) }, if (Badges.hasAccess(this)) null else ({ Badges.openAccess(this) })).missing(!Badges.hasAccess(this)),
             ui.row(L("Linterna y cámara", "Flashlight and camera"), L("Dos botones abajo, a los lados. Mantén pulsado para usarlos; la cámara no desbloquea el teléfono", "Two buttons in the bottom corners. Hold to use them; the camera doesn’t unlock the phone"),
@@ -412,6 +424,19 @@ class HomeSettingsActivity : Activity() {
                     else { RecentsGesture.islandChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this); if (on) askAccess() }
                 }, give).missing(!access),
         )
+        section(L("Banners de cristal", "Glass banners"))
+        val preview = ui.row(L("Probar un aviso", "Preview a banner"),
+            L("Sale de la cámara. Desliza hacia arriba para ocultarlo. La prueba no cambia los avisos del teléfono.",
+              "It opens from the camera. Swipe up to hide it. This preview leaves phone notifications unchanged."), ui.chevron(), {
+            root.findViewWithTag<GlassBanner>("banner_demo")?.let { root.removeView(it) }
+            val demo = LockAlert("demo", packageName, "Hwalux", applicationInfo.loadIcon(packageManager),
+                L("Mensaje de ejemplo", "Sample message"), L("¿Nos vemos a las seis?", "Shall we meet at six?"),
+                System.currentTimeMillis(), 1, null, null, emptyList())
+            val v = GlassBanner(this, demo, { root.removeView(it) }, {})
+            v.tag = "banner_demo"
+            root.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, v.high))
+        })
+        if (StatusIcons.offered(this)) card(bannerRow(), preview) else card(preview)
         section(L("Qué enseña", "What it shows"))
         card(
             ui.row(L("Música", "Music"), L("Siempre que suene algo", "Whenever something plays"), null),
@@ -450,9 +475,21 @@ class HomeSettingsActivity : Activity() {
                 ui.switchView(sp.getBoolean("lock_music", true)) { on -> HomeSettings.putBool(this, "lock_music", on); if (on) askAccess() }, give).missing(!access),
             ui.row(L("Cápsula de la cámara", "Camera capsule"), L("La música, los temporizadores, las descargas y las rutas, junto a la cámara", "Music, timers, downloads and directions, next to the camera"), ui.chevron(), { goPage("capsula") }),
         )
-        // Qué apps salen en el bloqueo: de entrada, todas menos las de video. La cápsula de la cámara las muestra todas.
-        section(L("Apps en el bloqueo", "Apps on the lock screen"))
         val heard = LockMusic.seen(this).mapNotNull { p -> try { p to packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Throwable) { null } }.sortedBy { it.second.lowercase() }
+        section(L("Apps de música del widget y la cápsula", "Widget and capsule music apps"))
+        card(ui.row(L("Recordar la última canción", "Remember the last song"),
+            L("Guarda solo la última canción y su carátula en este teléfono, incluso tras reiniciarlo. Al apagarlo se borra la copia.",
+              "Keeps just the last song and its artwork on this phone, even after a restart. Turn it off to delete the copy."),
+            ui.switchView(LockMusic.keepSong(this)) { on -> LockMusic.keepSong(this, on) }))
+        card(ui.row(L("Solo música por defecto", "Music by default"),
+            L("Elige los reproductores de música para ambos. El widget conserva la última canción en pausa al ver videos.",
+              "Choose music players for both. The widget keeps your last song paused while you watch videos."), null),
+            *heard.map { (p, label) ->
+                val note = if (p == MusicChoice.GBOX)
+                    L("Incluye Netflix y otras apps que se reproducen dentro de GBox.", "Includes Netflix and other apps playing through GBox.") else null
+                ui.row(label, note, ui.switchView(LockMusic.shownOnDesk(this, p)) { on -> LockMusic.setDesk(this, p, on) })
+            }.toTypedArray())
+        section(L("Apps en el bloqueo", "Apps on the lock screen"))
         if (heard.isEmpty()) card(ui.row(L("Aún no ha sonado nada", "Nothing has played yet"), L("Aquí aparecerán las apps que reproduzcan algo, para elegir cuáles salen en el bloqueo. Las de video (series y películas) no salen de entrada", "Apps that play something will show up here, so you can choose which ones appear on the lock screen. Video apps (shows and movies) are left out by default"), null))
         else card(*heard.map { (p, label) ->
             val video = LockMusic.video(this, p)
@@ -532,6 +569,20 @@ class HomeSettingsActivity : Activity() {
                 L("Opcional, con el panel de arriba encendido: Wi‑Fi, Bluetooth, linterna, brillo y demás, con el cristal de Hwalux. Los del teléfono quedan a un toque, abajo; al apagarlo vuelven a salir ellos. Algunos los cambia el teléfono en su propia ventana",
                   "Optional, with the panel above turned on: Wi‑Fi, Bluetooth, torch, brightness and more, on Hwalux glass. The phone’s own stay one tap away, at the bottom; turn this off and they come back. The phone changes some of them in its own window"),
                 ui.switchView(Shade.rights(this)) { on -> HomeSettings.putBool(this, Shade.RIGHT, on); RecentsGesture.shadeChanged(this) }),
+            ui.row(L("Botones del panel de controles", "Control panel buttons"), L("Elige cuáles salen y en qué orden", "Choose which ones show and in what order"),
+                ui.valueText(L("Editar", "Edit")), { DeckEditor.show(this, ui.dark) }),
+            ui.row(L("Panel con el teléfono de lado", "Panel in landscape"),
+                L("Avisos y controles a la vez. Se abre deslizando desde el borde de arriba, también sobre un video; en los juegos no sale",
+                  "Notifications and controls together. Swipe down from the top edge, over a video too; it stays out of games"),
+                ui.switchView(Shade.sideways(this)) { on -> HomeSettings.putBool(this, Shade.SIDEWAYS, on); RecentsGesture.shadeChanged(this) }),
+            ui.row(L("Usar color de la luz en el panel", "Use light color in panel"),
+                L("Tiñe los controles activos, las partículas y el indicador de grabación con la paleta de luz elegida en lugar del azul clásico",
+                  "Tints active controls, slider particles and the recording indicator with your chosen light palette instead of classic blue"),
+                ui.switchView(Shade.lightTint(this)) { on -> HomeSettings.putBool(this, Shade.LIGHT_TINT, on); RecentsGesture.shadeChanged(this) }),
+            ui.row(if (Edition.huawei) L("Botón de Huawei en el panel", "Huawei button in panel") else L("Botón del sistema en el panel", "System button in panel"),
+                L("Acceso rápido al panel del teléfono abajo a la derecha en Controles. Si lo apagas, la barra queda centrada sola",
+                  "Quick shortcut to the phone’s panel at the bottom right of Controls. Turn it off for a centered bar"),
+                ui.switchView(Shade.sysButton(this)) { on -> HomeSettings.putBool(this, Shade.SYS_BTN, on); RecentsGesture.shadeChanged(this) }),
             ui.row(L("Volumen con los botones laterales", "Volume with the side buttons"),
                 L("Al pulsarlos sale la barra de cristal a su lado, en vez del control del teléfono. En una llamada mueven el volumen de la llamada. Con alarmas, la cámara abierta o el teléfono bloqueado sigue el del teléfono",
                   "Pressing them shows the glass bar next to them instead of the phone’s own control. During a call they change the call volume. With alarms, the camera open or the phone locked, the phone’s own control stays"),
@@ -543,7 +594,7 @@ class HomeSettingsActivity : Activity() {
                         onCancel = { HomeSettings.putBool(this, VolumeKeys.ON, false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false); accessNext = true })
                     else { RecentsGesture.volumeChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this) }
                 }),
-            ui.row(L("Cambiar el brillo desde el panel", "Change brightness from the panel"), L("Android pide un permiso aparte: modificar ajustes del sistema. Solo se usa para el brillo", "Android asks for a separate permission: modify system settings. It’s only used for brightness"),
+            ui.row(L("Cambiar el brillo desde el panel", "Change brightness from the panel"), L("Android pide un permiso aparte: modificar ajustes del sistema. Solo se usa para el brillo y el giro", "Android asks for a separate permission: modify system settings. It’s only used for brightness and rotation"),
                 ui.valueText(if (Settings.System.canWrite(this)) L("Activo", "On") else L("Activar", "Turn on")), { backFromPhone = true; open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }),
         )
         }
@@ -636,7 +687,9 @@ class HomeSettingsActivity : Activity() {
                 else L("La persona o la mascota de tu foto queda delante de la hora. Se recorta en el teléfono: la foto no sale de él. Al encuadrar se ve cómo queda", "The person or pet in your photo stays in front of the time. It’s cut out on the phone: the photo never leaves it. Framing shows how it looks")
             lock += ui.row(L("Profundidad", "Depth"), why, ui.switchView(Depth.on(this)) { v -> depth(v) })
         }
+        // Ocupa el sitio de la otra, que se esconde: sin el hueco entre tarjetas.
         sides.add(card(*lock.toTypedArray()))
+        (sides[1].layoutParams as LinearLayout.LayoutParams).topMargin = 0
         sides[if (wallLock) 0 else 1].visibility = View.GONE
 
         }
@@ -687,7 +740,11 @@ class HomeSettingsActivity : Activity() {
         // Dock y widgets
         section(L("Dock y widgets", "Dock and widgets"))
         card(
-            ui.row(L("Fondo de cristal del dock", "Glass behind the dock"), L("Desactívalo para dejar solo los iconos", "Turn it off to leave just the icons"), ui.switchView(s.dockGlass) { v -> HomeSettings.putBool(this, "dock_glass", v) }),
+            ui.row(L("Fondo del dock", "Dock background"), L("Repisa: un canto de luz con el reflejo de los iconos. Horizonte: el cristal sube desde el borde, sin marco", "Shelf: an edge of light that mirrors the icons. Horizon: glass rising from the edge, frameless"), null).apply { tag = "nodiv" },
+            sized(ui.segmented(listOf(L("Ninguno", "None"), L("Cristal", "Glass"), L("Repisa", "Shelf"), L("Horizonte", "Horizon")), if (s.dockGlass) s.dockStyle + 1 else 0) { i ->
+                if (i > 0) HomeSettings.putInt(this, "dock_style", i - 1)
+                HomeSettings.putBool(this, "dock_glass", i > 0)
+            }, -1f),
             ui.row(L("Fondo de cristal de los widgets", "Glass behind widgets"), L("Tarjeta de cristal detrás de cada widget", "A glass card behind each widget"), ui.switchView(s.widgetGlass) { v -> HomeSettings.putBool(this, "widget_glass", v) }),
         )
 
@@ -714,6 +771,14 @@ class HomeSettingsActivity : Activity() {
                         // El servicio estaba apagado: encenderlo para esto no debe traer también el gesto de la barra.
                         onCancel = { HomeSettings.putBool(this, "tap_lock", false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false) })
                     else if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this)
+                }),
+            ui.row(L("Botón para girar", "Rotate button"), L("Con el giro bloqueado, al poner el teléfono de lado sale un botón unos segundos. Tócalo y gira solo esa vez: el bloqueo sigue puesto, y al salir de la app vuelve a como estaba", "With rotation locked, turning the phone sideways shows a button for a few seconds. Tap it to rotate just this once: the lock stays on, and leaving the app puts everything back"),
+                ui.switchView(recentsGesture && TurnButton.wanted(this)) { on ->
+                    HomeSettings.putBool(this, TurnButton.ON, on)
+                    if (on && !RecentsGesture.isOn(this)) askService(L("Botón para girar", "Rotate button"),
+                        L("Android solo deja poner un botón encima de las demás apps a un servicio de accesibilidad. Para esto no toma imágenes.", "Android only lets an accessibility service put a button on top of other apps. It doesn’t take images for this."),
+                        onCancel = { HomeSettings.putBool(this, TurnButton.ON, false) }, onGo = { HomeSettings.putBool(this, "recents_gesture", false) })
+                    else { RecentsGesture.turnChanged(this); if (!on && !RecentsGesture.gestureOn(this)) RecentsGesture.turnOff(this) }
                 }),
             *(if (!Edition.huawei) emptyArray() else arrayOf<View>(ui.row(L("Que EMUI no lo cierre", "Keep EMUI from closing it"),
                 L("Si el gesto deja de funcionar al rato: en Inicio de aplicaciones, Hwalux Launcher en «Gestionar manualmente» con todo encendido", "If the gesture stops working after a while: in App launch, set Hwalux Launcher to “Manage manually” with everything on"),
@@ -886,7 +951,8 @@ class HomeSettingsActivity : Activity() {
 
     private fun seat() {
         val pad = ui.px(16f)
-        list.setPadding(pad + insets.left, insets.top + ui.px(14f), pad + insets.right, insets.bottom + ui.px(FloatBar.TAKES))
+        scroller?.setPadding(0, insets.top, 0, 0)
+        list.setPadding(pad + insets.left, ui.px(14f), pad + insets.right, insets.bottom + ui.px(FloatBar.TAKES))
         (bar?.layoutParams as? FrameLayout.LayoutParams)?.let { p -> val m = (insets.bottom + ui.px(12f - FloatBar.ROOM)).coerceAtLeast(0); if (p.bottomMargin != m) { p.bottomMargin = m; bar?.requestLayout() } }
     }
 
@@ -901,7 +967,10 @@ class HomeSettingsActivity : Activity() {
                 rows[i - 1].javaClass != View::class.java && rows[i].javaClass != View::class.java) c.addView(ui.dividerView())
             c.addView(rows[i])
         }
-        list.addView(c, ui.lp())
+        // Dos tarjetas seguidas, sin título en medio, quedaban pegadas y con los bordes uno sobre otro.
+        val next = list.getChildAt(list.childCount - 1)?.tag == CARD
+        c.tag = CARD
+        list.addView(c, ui.lp().apply { if (next) topMargin = ui.px(12f) })
         backdrop.register(c)
         return c
     }
@@ -913,6 +982,9 @@ class HomeSettingsActivity : Activity() {
     }
 
     private class Spacer(ctx: android.content.Context) : View(ctx)
+    private val CARD = "card"
+    /** Lo que ocupa el desvanecido de abajo, en dp: la barra y algo más. */
+    private val FADE = 124f
 
     private fun spacer(dp: Float): View = Spacer(this).apply { layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, ui.px(dp)) }
 
@@ -998,6 +1070,48 @@ class HomeSettingsActivity : Activity() {
                 if (page == "escritorio") goPage("escritorio")
             }
         }.start()
+    }
+
+    /** La muestra no requiere permisos. Solo se sustituye el aviso del sistema con confirmación expresa. */
+    private fun bannerRow(): View {
+        val title = L("Usar banners de Hwalux", "Use Hwalux banners")
+        val restore = Banners.pending(this)
+        val enabled = Banners.wanted(this)
+        val writable = StatusIcons.canWrite(this)
+        val description = when {
+            restore -> L("Falta restaurar los banners del teléfono. Toca para reintentar.", "Phone banners still need restoring. Tap to retry.")
+            !writable -> L("Necesita el permiso para modificar la barra de estado. Toca para ver cómo darlo.", "This needs the status bar permission. Tap for instructions.")
+            !Safety.isHome(this) -> L("Elige Hwalux como inicio predeterminado.", "Set Hwalux as your default home app.")
+            else -> L("Avisos importantes en vertical y con el teléfono desbloqueado. Toca para abrir o desliza para ocultar.",
+                      "Important notifications in portrait while unlocked. Tap to open or swipe to hide.")
+        }
+        fun change(on: Boolean) {
+            val ok = Banners.set(this, on)
+            goPage(page)
+            if (!ok) Notice.show(this, if (Banners.pending(this))
+                L("Devuelve el permiso de la barra de estado y vuelve a intentarlo", "Restore the status bar permission and try again")
+                else L("Comprueba el acceso a avisos, Accesibilidad y el inicio predeterminado", "Check notification access, Accessibility and your default home app"))
+        }
+        if (!writable && !enabled) return ui.row(title, description, ui.chevron(), { goPage("barra") })
+        if (restore) return ui.row(L("Restaurar banners", "Restore banners"), description, ui.chevron(), { change(false) })
+        return ui.row(title, description, ui.switchView(enabled) { on ->
+            when {
+                !on -> change(false)
+                !Badges.hasAccess(this) -> { goPage(page); askAccess(forNotices) }
+                !RecentsGesture.isOn(this) -> {
+                    goPage(page)
+                    askService(title, L("Hwalux usa este servicio para mostrar el banner sobre otras apps.", "Hwalux uses this service to display banners over other apps."))
+                }
+                !Badges.connected -> {
+                    Badges.ensureConnected(this); goPage(page)
+                    Notice.show(this, L("Espera a que se conecten los avisos y vuelve a intentarlo", "Wait for notification access to connect and try again"))
+                }
+                else -> GlassConfirm.show(this, ui.dark, L("¿Sustituir los banners de EMUI?", "Replace EMUI banners?"),
+                    L("Hwalux apagará los banners de EMUI para todas las apps. Los avisos seguirán en el panel. No verás banners en horizontal, durante el bloqueo ni con No molestar.\n\nAl desactivar esta opción se recuperará el ajuste anterior. Apágala antes de desinstalar Hwalux.",
+                      "Hwalux will turn off EMUI banners for all apps. Notifications stay in the panel. Banners won’t appear in landscape, while locked or in Do Not Disturb.\n\nTurning this off restores the previous setting. Turn it off before uninstalling Hwalux."),
+                    L("Sustituir", "Replace"), false, onCancel = { goPage(page) }) { change(true) }
+            }
+        })
     }
 
     // ---------------- Apps de bancos ----------------

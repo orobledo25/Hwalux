@@ -73,34 +73,11 @@ adb shell pm revoke com.hwalux.launcher android.permission.WRITE_SECURE_SETTINGS
 
 ## If you would rather use Shizuku
 
-[Shizuku](https://shizuku.rikka.app/) is a separate, free app that can give that same permission. If your phone's menu has no *Wireless debugging*, as happens on Huawei, it also needs a computer to start. For pausing in banking apps, option 2 is shorter.
+1. [Start Shizuku and authorize Hwalux](SHIZUKU.md). Use wireless debugging if your phone offers it, or a USB cable and computer.
+2. Return to **Hwalux settings → System → Permissions → Automatic, hands-free**. Tap **Give permission** and accept if prompted.
+3. Check for **Ready**. Hwalux keeps this permission if you stop or uninstall Shizuku.
 
-1. Do steps 1 to 6 of [option 2](#automatic) and install Shizuku on the phone.
-2. In the computer window, type:
-
-   ```
-   adb shell
-   ```
-
-3. Paste this whole line (Shizuku 13.6 or later):
-
-   ```
-   pm_path=$(pm path moe.shizuku.privileged.api) && apk_path=${pm_path#package:} && $(dirname $apk_path)/lib/*/libshizuku.so
-   ```
-
-4. Open Shizuku. The top should say that it is running.
-5. In the Hwalux settings open **System → Permissions** → *Automatic, hands-free*, tap *Give permission* and accept.
-
-Hwalux keeps the permission even if Shizuku closes or you uninstall it.
-
-**To keep Shizuku from closing**, if you use it for other things, in *Developer options*:
-
-- Turn on *Allow ADB debugging in Charge only mode*.
-- Turn on *Disable ADB authorization timeout*.
-- Leave the USB configuration on *Charge only* or *No data transfer*.
-- Don't turn off *USB debugging*.
-
-Also let Shizuku run in the background in the battery settings. It may still close now and then, and it always closes when the phone restarts: repeat steps 2 and 3 when it does.
+[Real window animations and one-tap controls](SHIZUKU.md#connect) require Shizuku to stay running. If you only need the banking app pause and have a computer handy, [option 2](#automatic) saves you installing another app.
 
 <a id="by-hand"></a>
 

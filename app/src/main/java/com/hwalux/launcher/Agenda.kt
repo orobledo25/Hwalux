@@ -16,8 +16,8 @@ import java.util.concurrent.Executors
 internal object Agenda {
     /** [from] y [to]: días, contados desde 1970. */
     class Event(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val color: Int, val from: Long, val to: Long)
-    /** [marks]: los días con algo, y de qué color. [next]: lo que aún no ha acabado, por orden. */
-    class Data(val allowed: Boolean, val marks: Map<Long, Int>, val next: List<Event>, val hi: Int?, val lo: Int?, val symbol: String?)
+    /** [marks]: los días con algo, y de qué color. [next]: lo que aún no ha acabado, por orden. [month]: todos los eventos del mes cargado. */
+    class Data(val allowed: Boolean, val marks: Map<Long, Int>, val next: List<Event>, val hi: Int?, val lo: Int?, val symbol: String?, val month: List<Event> = emptyList())
 
     /** 1970-01-01 en días julianos, como los cuenta el calendario de Android. */
     private const val EPOCH = 2440588L
@@ -30,13 +30,14 @@ internal object Agenda {
     fun load(ctx: Context, first: LocalDate, last: LocalDate, done: (Data) -> Unit) = work.execute {
         val sky = try { if (Weather.enabled(ctx)) Weather.outlook(ctx) else null } catch (_: Throwable) { null }
         val ok = allowed(ctx)
-        val marks = HashMap<Long, Int>(); var next: List<Event> = emptyList()
+        val marks = HashMap<Long, Int>(); var next: List<Event> = emptyList(); var month: List<Event> = emptyList()
         if (ok) try {
             val today = LocalDate.now()
-            for (e in read(ctx, first, last)) for (day in maxOf(e.from, first.toEpochDay())..minOf(e.to, last.toEpochDay())) marks.putIfAbsent(day, e.color)
+            month = read(ctx, first, last)
+            for (e in month) for (day in maxOf(e.from, first.toEpochDay())..minOf(e.to, last.toEpochDay())) marks.putIfAbsent(day, e.color)
             next = read(ctx, today, today.plusDays(AHEAD_DAYS))
         } catch (t: Throwable) { Log.w("Hwalux", "Eventos del calendario", t) }
-        done(Data(ok, marks, next, sky?.hi, sky?.lo, sky?.now?.symbol))
+        done(Data(ok, marks, next, sky?.hi, sky?.lo, sky?.now?.symbol, month))
     }
 
     private fun read(ctx: Context, first: LocalDate, last: LocalDate): List<Event> {
@@ -79,7 +80,16 @@ internal object Agenda {
     }
     fun openEvent(ctx: Context, e: Event) = go(ctx, Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end))
-    fun add(ctx: Context) = go(ctx, Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI))
+    fun add(ctx: Context, day: LocalDate? = null) {
+        val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        // Si el usuario eligió otro día en el widget, el alta ya parte desde esa fecha.
+        if (day != null && day != LocalDate.now()) {
+            val z = ZoneId.systemDefault()
+            i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, day.atTime(9, 0).atZone(z).toInstant().toEpochMilli())
+            i.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, day.atTime(10, 0).atZone(z).toInstant().toEpochMilli())
+        }
+        go(ctx, i)
+    }
     val uri: Uri get() = CalendarContract.CONTENT_URI
 
     /** Para el selector, cuando aún no hay permiso. */
@@ -88,9 +98,10 @@ internal object Agenda {
         fun at(h: Int, m: Int) = t.atTime(h, m).atZone(z).toInstant().toEpochMilli()
         val d = t.toEpochDay()
         fun ev(s: String, a: Long, b: Long, c: Long) = Event(-1L, s, a, b, false, c.toInt(), d, d)
-        return Data(true, mapOf(d to 0xFF34C38F.toInt(), d + 1 to 0xFFFFB020.toInt(), d + 3 to 0xFF4F8BFF.toInt(), d - 2 to 0xFF8A5CF6.toInt()), listOf(
+        val list = listOf(
             ev(L("Desayuno en familia", "Family breakfast"), at(8, 0), at(9, 30), 0xFF34C38F),
             ev(L("Reunión", "Meeting"), at(9, 30), at(12, 30), 0xFFFFB020),
-            ev(L("Llamada con el equipo", "Team call"), at(13, 0), at(15, 30), 0xFF4F8BFF)), 24, 13, "partlycloudy_day")
+            ev(L("Llamada con el equipo", "Team call"), at(13, 0), at(15, 30), 0xFF4F8BFF))
+        return Data(true, mapOf(d to 0xFF34C38F.toInt(), d + 1 to 0xFFFFB020.toInt(), d + 3 to 0xFF4F8BFF.toInt(), d - 2 to 0xFF8A5CF6.toInt()), list, 24, 13, "partlycloudy_day", list)
     }
 }
