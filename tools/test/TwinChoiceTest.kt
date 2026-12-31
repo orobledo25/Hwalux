@@ -17,5 +17,19 @@ fun main() {
     // Con una sola no hay nada que elegir, aunque esté apagada de fábrica: es la que la gemela usa.
     check(keep(setOf("Login"), "Neon" to false) == listOf("Neon"))
     check(keep(setOf("Login")).isEmpty())
+    fun news(now: Set<String>, old: Set<String>?, gone: Set<String> = emptySet(), alive: Boolean = true) = TwinChoice.news(now, old, gone) { alive }.let { it.fresh to it.seen }
+    val fb = "com.facebook@128"; val wa = "com.whatsapp@128"
+    // La primera vez solo se apuntan: actualizar Hwalux no llena el escritorio de gemelas que ya estaban.
+    check(news(setOf(fb), null) == (emptySet<String>() to setOf(fb)))
+    // Recién creada; en la carga siguiente ya no es nueva.
+    check(news(setOf(fb), emptySet()) == (setOf(fb) to setOf(fb)))
+    check(news(setOf(fb), setOf(fb)) == (emptySet<String>() to setOf(fb)))
+    check(news(setOf(fb, wa), setOf(fb)) == (setOf(wa) to setOf(fb, wa)))
+    // Borrada y vuelta a crear, también si las dos cosas pasan entre dos cargas.
+    check(news(emptySet(), setOf(fb), setOf(fb)) == (emptySet<String>() to emptySet<String>()))
+    check(news(setOf(fb), setOf(fb), setOf(fb)) == (setOf(fb) to setOf(fb)))
+    // Falta porque su perfil aún arranca: sigue apuntada. Sin perfil, se olvida.
+    check(news(emptySet(), setOf(fb)) == (emptySet<String>() to setOf(fb)))
+    check(news(emptySet(), setOf(fb), alive = false) == (emptySet<String>() to emptySet<String>()))
     println("TwinChoice OK")
 }

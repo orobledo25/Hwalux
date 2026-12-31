@@ -135,6 +135,29 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
         return if (x < 1f) x else -1f
     }
 
+    // ---- Quitarla con el dedo (solo en el panel) ----
+    /** Cuánto se ha apartado de su sitio. */
+    private var aside = 0f
+    private var grip = 0f
+    /** Lo que hay que hacer cuando haya salido del todo, y a qué distancia. */
+    private var onOut: (() -> Unit)? = null
+    private var limit = 0f
+    private val tug = Spring { v -> aside = v; if (abs(v) >= limit) leave(); redraw() }
+    private fun leave() { val o = onOut; onOut = null; o?.invoke() }
+    private var trail: Glitter? = null
+    private val moved = RuntimeShader("uniform shader s; uniform float x; half4 main(float2 p) { return s.eval(p + float2(x, 0.0)); }")
+    fun grab() { tug.cancel(); onOut = null; grip = aside }
+    fun drag(dx: Float) { aside = grip + dx; redraw() }
+    /** Al soltar: se va si iba lejos o deprisa, como los demás avisos; si no, vuelve. [out]: ya salió. */
+    fun release(w: Int, v: Float, up: Boolean, out: () -> Unit) {
+        if (!up || !(abs(aside) > w * 0.35f || abs(v) > 900f * d && v * aside > 0f)) { tug.start(aside, 0f, if (up) v else 0f, 0.38f, 0.58f, 0.5f); return }
+        val way = if (aside > 0f) 1f else -1f
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) { aside = way * w * 1.1f; out(); redraw(); return }
+        trail = Glitter(14f * d, w - 14f * d, box.top, box.bottom, aside, d)
+        onOut = out; limit = w * 1.03f
+        tug.start(aside, way * w * 1.35f, v, 0.46f, 1f, 2f) { leave() }
+    }
+
     private val k get() = open.coerceIn(0f, 1f)
     /** El color del álbum lo tapa todo: la luz de detrás no hace falta. */
     val covers: Boolean get() = open >= 0.999f && mix >= 1f && cover != null
@@ -152,7 +175,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
 
     /** Al encender la pantalla: todo en su sitio, sin animación. */
     fun reset(t: LockTrack?, wide: Boolean) {
-        grow.cancel(); lift.cancel(); track = t; gone = t == null; cover = t?.cover; before = null; mix = 1f
+        grow.cancel(); lift.cancel(); tug.cancel(); aside = 0f; trail = null; onOut = null; track = t; gone = t == null; cover = t?.cover; before = null; mix = 1f
         room = if (gone) 0f else 1f; open = if (wide && !gone) 1f else 0f; up = open; sound = if (t?.playing != false) 1f else 0f
         pressed = NONE; push = 0f; finger = -1f; knob = 0f
     }
@@ -160,7 +183,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
     fun take(t: LockTrack?) {
         if (t == null) { if (!gone) { gone = true; finger = -1f; if (spreading) spread(false) }; return }
         // Vuelve a sonar algo después de un silencio: tal como lo había dejado.
-        gone = false
+        if (gone) { gone = false; tug.cancel(); aside = 0f; onOut = null }
         if (t === track) return
         if (t.cover !== cover) { if (room > 0f) { before = cover; mix = 0f }; cover = t.cover }
         track = t
@@ -176,7 +199,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
 
     /** Un paso de lo que cambia solo; devuelve si aún queda camino. */
     fun step(): Boolean {
-        var left = grow.isRunning || lift.isRunning
+        var left = grow.isRunning || lift.isRunning || tug.isRunning || trail != null
         fun go(a: Float, b: Float, speed: Float = 0.16f): Float { if (abs(b - a) < 0.004f) return b; left = true; return a + (b - a) * speed }
         room = go(room, if (gone) 0f else 1f); mix = go(mix, 1f, 0.11f); sound = go(sound, if (track?.playing == true) 1f else 0f, 0.18f)
         push = go(push, if (pressed != NONE) 1f else 0f, 0.3f); knob = go(knob, if (finger >= 0f) 1f else 0f, 0.22f)
@@ -229,7 +252,9 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
     fun draw(c: Canvas, w: Int, h: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, fade: Float = 1f, /** Hasta dónde llegan arriba el reloj y la fecha: la carátula empieza a verse debajo. */ foot: Float = 0f) {
         // Si no llega a dibujarse nada se mueve: al ocultarse a mitad de un brillo, el bloqueo seguía pidiendo cuadros sin parar.
         busy = false
+        trail?.let { g -> val now = android.view.animation.AnimationUtils.currentAnimationTimeMillis(); g.passed(aside, y, now); if (!g.draw(c, now) && !tug.isRunning) trail = null }
         val t = track ?: return
+        if (abs(aside) >= w) return // ya fuera: su hueco se cierra solo
         // Sube desde la píldora: aparece cuando ya va por la mitad del camino.
         val a = (room * seen * ((up - 0.2f) / 0.8f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
         if (a * fade <= 0f) return
@@ -237,7 +262,9 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, privat
         // Recogida, la capa es solo del tamaño de la tarjeta.
         val under = if (k <= 0f) y + (HIGH + CardGlass.ROOM + 26f) * d + drop else h.toFloat(); val top0 = if (k <= 0f) y - CardGlass.ROOM * d else 0f
         val layer = if (a * fade < 0.999f) c.saveLayerAlpha(0f, top0, w.toFloat(), under, (255 * a * fade).toInt()) else c.save()
-        c.translate(0f, (1f - a) * 26f * d + drop)
+        c.translate(aside, (1f - a) * 26f * d + drop)
+        // Se mueve la tarjeta, no lo que se ve a través de su cristal.
+        val soft = if (aside == 0f) soft else moved.also { it.setInputShader("s", soft); it.setFloatUniform("x", aside) }
 
         // Dónde acaba cada cosa con el álbum abierto. En el bloqueo la carátula llega a los bordes y se funde con su propio color;
         // en el panel, o en una pantalla ancha, va entera.

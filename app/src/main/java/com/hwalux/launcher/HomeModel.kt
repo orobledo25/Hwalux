@@ -130,7 +130,8 @@ class HomeModel(private val context: Context) {
      * Carga apps e iconos. Llamar fuera del hilo principal. No guarda: quien la llama debe
      * hacer [save] al aceptar el resultado (si no, pisaría cambios hechos mientras cargaba).
      */
-    fun load(iconPx: Int, gridSpec: GridSpec, drawer: Boolean = false): HomeModel {
+    /** [gone]: lo desinstalado desde la última carga (el paquete o, si es una gemela, su [AppInfo.badge]). */
+    fun load(iconPx: Int, gridSpec: GridSpec, drawer: Boolean = false, gone: Set<String> = emptySet()): HomeModel {
         val now = System.currentTimeMillis()
         spec = gridSpec
         drawerMode = drawer
@@ -190,7 +191,7 @@ class HomeModel(private val context: Context) {
         val placed = HashSet<String>()
         val savedLayout = prefs.getString(KEY_LAYOUT, null); newborn = savedLayout == null
         val savedDock = prefs.getString(KEY_DOCK, null)
-        findSwaps(apps, savedLayout, savedDock)
+        findSwaps(apps, savedLayout, savedDock, gone)
 
         items.clear(); dock.clear()
         if (savedDock != null) {
@@ -289,9 +290,18 @@ class HomeModel(private val context: Context) {
         // Las carpetas y las apps nuevas van de la segunda página en adelante.
         val from = if (savedLayout == null || pageCount() > 1) 1 else 0
         val fresh = freshPackages(apps.values, now)
+        // Las gemelas comparten paquete con su original, que ya estaba visto: se cuentan aparte, o ninguna parecería nueva.
+        val news = TwinChoice.news(apps.values.filter { it.user != null }.mapTo(HashSet()) { it.badge }, prefs.getString(KEY_TWINS, null)?.let { splitOn(it, ',').filterTo(HashSet()) { s -> s.isNotEmpty() } }, gone) { Twins.alive(context, it) }
+        seenTwins = news.seen.sorted().joinToString(",")
+        // Una gemela recién creada va a la última página, y si no cabe, a una nueva. Las demás, al primer hueco.
+        fun isNew(a: AppInfo) = if (a.user != null) a.badge in news.fresh else a.component.packageName in fresh && a.shortcut == null
+        val toHome = addsNew()
         // Un acceso directo recién fijado va al escritorio también en modo cajón: se pidió ponerlo ahí.
         val asked = Pins.asked(context); pinsPlaced = asked
-        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && (it.app.component.packageName in fresh && it.app.shortcut == null || it.app.key in asked)) { if (placeFree(it, from)) items.add(it) }
+        for (it in unplaced) if (!drawer || savedLayout == null || it is AppItem && (isNew(it.app) && (it.app.user == null || toHome) || it.app.key in asked)) {
+            val twin = savedLayout != null && it is AppItem && it.app.user != null && isNew(it.app)
+            if (placeFree(it, if (twin) maxOf(from, pageCount() - 1) else from)) { items.add(it); if (twin) android.util.Log.i("Hwalux", "gemela nueva: a la página ${it.page + 1} de ${pageCount()}") }
+        }
         return this
     }
 
@@ -326,7 +336,7 @@ class HomeModel(private val context: Context) {
      * misma app, así que la nueva ocupa el sitio de la que falta, en vez de perderse el icono. Lo mismo si una actualización le cambia el
      * nombre a su entrada. Solo valen las que no están ya puestas: Teléfono y Contactos, por ejemplo, son dos entradas de la misma app.
      */
-    private fun findSwaps(apps: Map<String, AppInfo>, layout: String?, dockLine: String?) {
+    private fun findSwaps(apps: Map<String, AppInfo>, layout: String?, dockLine: String?, gone: Set<String>) {
         swaps.clear(); halfway = false
         val saved = LinkedHashSet<String>()
         if (dockLine != null) saved.addAll(splitOn(dockLine, ','))
@@ -338,12 +348,12 @@ class HomeModel(private val context: Context) {
         val used = HashSet<String>()
         for (k in saved) {
             if (apps.containsKey(k)) continue
-            // Una gemela que falta nunca se cambia por la original. Si su perfil sigue ahí, se le da un momento.
+            // Una gemela que falta nunca se cambia por la original. Si su perfil sigue ahí, se le da un momento, salvo que se sepa que se borró.
             if ('@' in k) {
                 // Si la misma gemela sale con otra entrada, la que falta es un icono repetido o cambiado: esa ocupa su sitio, una sola vez.
                 val pkg = k.substringBefore('/'); val who = k.substringAfterLast('@')
                 val same = apps.values.filter { it.user != null && it.component.packageName == pkg && it.key.substringAfterLast('@') == who }
-                if (same.isEmpty()) { if (Twins.alive(context, k)) halfway = true }
+                if (same.isEmpty()) { if ("$pkg@$who" !in gone && Twins.alive(context, k)) halfway = true }
                 else same.firstOrNull { it.key !in saved && it.key !in used }?.let { swaps[k] = it; used.add(it.key) }
                 continue
             }
@@ -369,6 +379,8 @@ class HomeModel(private val context: Context) {
     /** Accesos directos pedidos que esta carga ya colocó; se olvidan con el primer [save]. */
     private var pinsPlaced: Set<String> = emptySet()
     private var seenAt = 0L
+    private var seenTwins: String? = null
+    private fun addsNew() = context.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("drawer_new", true)
 
     /**
      * Paquetes instalados desde la última carga, también si el launcher no estaba en marcha. No cuentan las actualizaciones ni las apps
@@ -376,11 +388,11 @@ class HomeModel(private val context: Context) {
      * instalan con el ajuste apagado también se apuntan, así que encenderlo no llena el escritorio de golpe.
      */
     private fun freshPackages(apps: Collection<AppInfo>, now: Long): Set<String> {
-        val all = apps.mapTo(java.util.TreeSet<String>()) { it.component.packageName }
+        val all = java.util.TreeSet<String>(); for (a in apps) if (a.user == null) all.add(a.component.packageName)
         val old = prefs.getString(KEY_SEEN, null)
         val at = prefs.getLong(KEY_SEEN_AT, 0L)
         seen = all.joinToString(","); seenAt = now
-        if (old == null || !context.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("drawer_new", true)) return emptySet()
+        if (old == null || !addsNew()) return emptySet()
         val known = splitOn(old, ',').toHashSet()
         return all.filterTo(HashSet()) { p ->
             p !in known && try { context.packageManager.getPackageInfo(p, PackageManager.PackageInfoFlags.of(0)).firstInstallTime >= at - INSTALL_MS } catch (_: Throwable) { false }
@@ -497,6 +509,7 @@ class HomeModel(private val context: Context) {
         dock.forEachIndexed { i, a -> if (i > 0) dk.append(','); dk.append(a.key) }
         val e = prefs.edit().putString(KEY_LAYOUT, sb.toString()).putString(KEY_DOCK, dk.toString())
         seen?.let { e.putString(KEY_SEEN, it).putLong(KEY_SEEN_AT, seenAt); seen = null }
+        seenTwins?.let { e.putString(KEY_TWINS, it); seenTwins = null }
         if (pinsPlaced.isNotEmpty()) { Pins.placed(context, pinsPlaced); pinsPlaced = emptySet() }
         e.apply()
     }
@@ -848,6 +861,7 @@ class HomeModel(private val context: Context) {
         fun saved(context: Context) = context.getSharedPreferences("hwalux_home", Context.MODE_PRIVATE).contains(KEY_LAYOUT)
         private const val KEY_SEEN = "seen_apps"
         private const val KEY_SEEN_AT = "seen_apps_at"
+        private const val KEY_TWINS = "seen_twins"
         /** Lo que puede tardar en terminar una instalación: su hora es la de cuando empezó. */
         private const val INSTALL_MS = 600_000L
         private const val KEY_DOCK = "dock"

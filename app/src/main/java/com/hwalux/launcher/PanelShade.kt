@@ -797,7 +797,9 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
 
     // Un contenedor no se dibuja a sí mismo si no se le pide.
     init { setWillNotDraw(false); addView(pulse, LayoutParams(LayoutParams.MATCH_PARENT, pulse.tall)); if (duo) { deck.switches; levels.slim = true; levels.fresh() }; music.pulse = pulse; music.reset(song(), false); if (song() != null) music.raise(true); if (songs) { phone.start(); snap.start() } }
-    private fun song() = if (songs) LockMusic.track else null
+    private fun song() = if (songs && !LockMusic.tucked) LockMusic.track else null
+    /** El dedo se lleva la tarjeta de música hacia un lado. */
+    private var tugging = false
     var dropped: ((List<LockAlert>) -> Unit)? = null
     private fun onDrop(gone: List<LockAlert>) { dropped?.invoke(gone) ?: LockNotices.dismiss(gone); invalidate() }
 
@@ -1099,7 +1101,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
         if (seed != null) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; moving = false; sideways = false; rolling = false; leaving = false; scrubbing = false
+                downX = e.x; downY = e.y; moving = false; sideways = false; rolling = false; leaving = false; scrubbing = false; tugging = false
                 if (go.isRunning) { go.cancel(); closing = false }
                 if (!fling.isFinished) { fling.forceFinished(true); moving = true }
                 scrollFrom = scroll; from = amt; turnFrom = turned; flipping = false; pressing = false
@@ -1143,7 +1145,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                     if (!leaving) return true
                 }
                 if (levelling) { if (levels.move(-dy)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); return true }
-                if (!sideways && !rolling && !leaving && !scrubbing && (abs(dx) > 10f * d || abs(dy) > 10f * d)) {
+                if (!sideways && !rolling && !leaving && !scrubbing && !tugging && (abs(dx) > 10f * d || abs(dy) > 10f * d)) {
                     moving = true
                     val flat = abs(dx) > abs(dy)
                     if (levelled) {
@@ -1152,6 +1154,8 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                     }
                     scrubbing = part == MusicCard.BAR && flat
                     if (!scrubbing) music.press(part, false)
+                    // Con el álbum abierto no: ahí la carátula llena el panel y no hay tarjeta que apartar.
+                    if (flat && !scrubbing && part != MusicCard.NONE && music.open <= 0f && !music.spreading) { tugging = true; music.grab() }
                     if (flat && cards.held == null && !scrubbing && part == MusicCard.NONE && !veiled && !duo && dx < 0f) { turning.cancel(); flipping = true; downX = e.x; return true }
                     if (flat) sideways = cards.held != null
                     // Subir cuando ya no queda lista, o desde abajo, recoge el panel.
@@ -1160,6 +1164,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                     else rolling = true
                 }
                 if (scrubbing) music.scrub(e.x)
+                else if (tugging) music.drag(dx)
                 else if (sideways) cards.drag(dx)
                 else if (leaving) { amt = (from + dy / (height * REACH)).coerceIn(0f, 1f); invalidate() }
                 else if (rolling) { val to = scrollFrom - dy; scroll = if (to < 0f) to * 0.35f else if (to > scrollMax) scrollMax + (to - scrollMax) * 0.35f else to; invalidate() }
@@ -1181,6 +1186,7 @@ internal class ShadeView(ctx: Context, private val dark: Boolean, private val li
                 if (onDeck && !levelled && !leaving) { deckTap(e.x, e.y, up && !moving); return true }
                 if (levelled) { if (levels.release(up)) uncover(); if (!onDeck) bars(true); if (peeks) { removeCallbacks(cover); postDelayed(cover, COVER_MS) }; levelled = false; levelling = false; if (amt < 1f) open(0f); return true }
                 if (scrubbing) { val ms = music.drop(); if (up && ms >= 0L) LockMusic.seek(ms); return true }
+                if (tugging) { tugging = false; music.release(width, vx, up) { LockMusic.tuck(); invalidate() }; if (amt < 1f && !closing) open(0f); return true }
                 if (sideways) { cards.release(if (duo) colW else width, vx); return true }
                 val card = cards.held; cards.held = null
                 if (leaving) { if (vy < -300f * d || amt < 0.75f) close(vy) else open(vy); return true }

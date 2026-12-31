@@ -161,6 +161,15 @@ internal object LockMusic {
         // La compresión comparte la cola de las carátulas. Nunca se escribe en cada avance del reloj.
         work.execute { LastSongFile(ctx.noBackupFilesDir).write(e) }
     }
+    /**
+     * La app cuya tarjeta se quitó del panel de avisos con el dedo. La música sigue como estaba y sus mandos siguen en los controles, el
+     * bloqueo y la cápsula; la tarjeta vuelve al darle a reproducir otra vez o si suena otra app.
+     */
+    private var tuckedApp: String? = null
+    private var ran = false
+    val tucked: Boolean get() = tuckedApp != null && tuckedApp == now?.packageName
+    fun tuck() { tuckedApp = now?.packageName }
+
     /** La app de lo que suena. */
     val playingApp: String? get() = now?.packageName
 
@@ -321,6 +330,9 @@ internal object LockMusic {
         if (c == null) for (i in all.indices) { val s = states[i]; if (s?.state == PlaybackState.STATE_PAUSED && s.lastPositionUpdateTime > ago) { c = all[i]; break } }
         if (c == null && !fresh) for (i in all.indices) if (all[i].sessionToken == now?.sessionToken && states[i]?.state == PlaybackState.STATE_PAUSED) { c = all[i]; break }
         chooseSong(all, c, states)
+        val runs = c != null && playing(states[all.indexOf(c)])
+        if (c != null && c.packageName != tuckedApp || runs && !ran) tuckedApp = null
+        ran = runs
         if (c == null) { fresh = false; forget(); return }
         val same = c === now
         now = c

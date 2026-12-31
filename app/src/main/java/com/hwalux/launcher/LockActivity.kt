@@ -445,6 +445,8 @@ class LockActivity : Activity() {
         fun homeDrawn() { if (parting) showing?.fading() }
 
         fun wanted(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("lock_clock", false)
+        /** Encendido y con Hwalux de launcher predeterminado: con otro, el bloqueo vuelve a ser el del teléfono. */
+        fun active(ctx: Context) = wanted(ctx) && RecentsGesture.serves
 
         fun close() { showing?.let { if (it.callAway && !it.fore) it.end() else it.leave() } }
 
@@ -513,7 +515,7 @@ class LockActivity : Activity() {
          */
         private fun restore(ctx: Context, why: String, lit: Long = 0L): Boolean {
             val a = showing
-            if (!wanted(ctx) || a != null && (a.fore || a.asking || parting)) return false
+            if (!active(ctx) || a != null && (a.fore || a.asking || parting)) return false
             if (!ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
             val over = if (lit > 0L) RecentsGesture.over(ctx, lit) else null
             val busy = if (ringing) "suena" else if (over != null) over else if (calls(ctx)) "llamada" else if (LockNotices.urgent()) "aviso urgente" else null
@@ -540,7 +542,7 @@ class LockActivity : Activity() {
         fun lit(ctx: Context) {
             returns = 0
             val at = SystemClock.uptimeMillis()
-            if (wanted(ctx)) main.postDelayed({ if (returns < 1 && awake(ctx) && restore(ctx, "al encender", at)) returns++ }, LIT_MS)
+            if (active(ctx)) main.postDelayed({ if (returns < 1 && awake(ctx) && restore(ctx, "al encender", at)) returns++ }, LIT_MS)
         }
 
         /** Se quitó el aviso de una llamada o de una alarma: lo que hubiera encima se va, y debajo tiene que estar el reloj. */
@@ -572,7 +574,7 @@ class LockActivity : Activity() {
 
         /** Al apagarse la pantalla, para que ya esté cuando se encienda. Solo con un bloqueo de verdad y sin una llamada. */
         fun open(service: Context) {
-            if (!wanted(service)) return
+            if (!active(service)) return
             val lock = service.getSystemService(KeyguardManager::class.java)
             if (!lock.isDeviceSecure) return
             // Se apagó y se desbloqueó con la huella antes de llegar aquí: asomaría encima del escritorio.

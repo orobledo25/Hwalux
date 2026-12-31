@@ -82,14 +82,18 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             reload()
         }
     }
-    /** Paquetes desinstalados cuyo icono aún no se ha quitado del escritorio. */
+    /** Lo desinstalado cuyo icono aún no se ha quitado del escritorio: el paquete o, si es una gemela, su [AppInfo.badge]. */
     private val uninstalled = HashSet<String>()
 
     /** Accesos directos fijados que cambian (uno nuevo de GBox, uno quitado): se recarga. Lo de los paquetes ya lo cuenta [packageReceiver]. */
     private val pinWatch = object : android.content.pm.LauncherApps.Callback() {
         // Las gemelas viven en otro perfil, y [packageReceiver] no se entera de lo que pasa en él.
         private fun twin(user: android.os.UserHandle?) { if (user != null && user != android.os.Process.myUserHandle() && !isDestroyed) reload() }
-        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) = twin(user)
+        // Sin apuntarla, su icono desaparecía de golpe en vez de deshacerse. Al actualizarse no se llama a esto.
+        override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) {
+            if (packageName != null && user != null && user != android.os.Process.myUserHandle()) uninstalled.add(Twins.who(packageName, user))
+            twin(user)
+        }
         override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) = twin(user)
         override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) = twin(user)
         override fun onPackagesAvailable(packageNames: Array<out String>?, user: android.os.UserHandle?, replacing: Boolean) {}
@@ -98,6 +102,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             if (user == android.os.Process.myUserHandle() && !isDestroyed) reload()
         }
     }
+
+    /** Al borrar la última gemela, el sistema puede quitar su perfil entero sin avisar de cada app. */
+    private val profileGone = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { if (!isDestroyed) reload() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -217,6 +224,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         registerReceiver(packageReceiver, filter, Context.RECEIVER_EXPORTED)
         try { getSystemService(android.content.pm.LauncherApps::class.java).registerCallback(pinWatch, android.os.Handler(mainLooper)) } catch (_: Throwable) { }
         registerReceiver(homeChanged, IntentFilter(Safety.HOME_CHANGED), Context.RECEIVER_EXPORTED)
+        registerReceiver(profileGone, IntentFilter(Intent.ACTION_PROFILE_REMOVED), Context.RECEIVER_NOT_EXPORTED)
         lastSpecKey = specKey()
         // Si el proceso sigue vivo, el escritorio aparece al instante con el último modelo
         // (iconos y widgets) y se actualiza en segundo plano.
@@ -247,8 +255,9 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         val iconPx = home.loadIconPx
         val spec = home.gridSpec
         val dm = drawerMode
+        val gone = HashSet(uninstalled)
         Thread {
-            val m = HomeModel(applicationContext).load(iconPx, spec, dm)
+            val m = HomeModel(applicationContext).load(iconPx, spec, dm, gone)
             runOnUiThread { finishReload(m, revision) }
         }.start()
     }
@@ -263,29 +272,34 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         loading = false
         if (HomeModel.revision != revision) { reload(); return }
         // Una app a medio cambiar de icono: aceptar esto la quitaría del escritorio. Si de verdad se ha quedado sin él, la segunda vez se acepta.
+        if (m.halfway && reloadPending) { reload(); return } // mientras se cargaba llegó otro aviso: puede que ya se sepa que se borró
         if (m.halfway && !gaveTime && model != null) { gaveTime = true; home.postDelayed({ if (!isDestroyed) reload() }, SWAP_WAIT_MS); return }
         gaveTime = false
         if (restored) { restored = false; Backup.dropUnused(widgetHost, m.widgets().flatMapTo(HashSet()) { it.allIds() }.also { it.addAll(side.ids) }) }
         val gaps = ArrayList<Reorder.Cell>()
+        // Por clave y no por componente: la original y su gemela tienen el mismo, y la que se queda hacía pasar por viva a la otra.
+        val kept = m.allApps.mapTo(HashSet()) { it.key }
+        model?.allApps?.forEach { a -> if (a.user != null && a.key !in kept && !Twins.alive(this, a.key)) uninstalled.add(a.badge) }
+        fun lost(a: AppInfo) = a.badge in uninstalled && a.key !in kept
         if (uninstalled.isNotEmpty()) {
-            val kept = m.allApps.mapTo(HashSet()) { it.component }
             model?.let { old ->
                 val shown = old.dock + old.items.filterIsInstance<AppItem>().map { it.app } + old.folders().flatMap { it.apps }
-                for (a in shown) if (a.component.packageName in uninstalled && a.component !in kept) home.dissolve(a, true)
-                if (drawer.isOpen) for (a in old.allApps) if (a.component.packageName in uninstalled && a.component !in kept) drawer.dissolve(a)
+                for (a in shown) if (lost(a)) home.dissolve(a, true)
+                if (drawer.isOpen) for (a in old.allApps) if (lost(a)) drawer.dissolve(a)
                 // La carga nueva ya quitó la página que se quedó vacía: se le devuelve el hueco hasta que acabe el polvo.
                 val held = HomeModel.holdPage
                 val oldMax = old.items.maxOfOrNull { it.page } ?: 0; val newMax = m.items.maxOfOrNull { it.page } ?: 0
                 if (held > 0 && newMax < oldMax && held <= newMax) for (it in m.items) if (it.page >= held) it.page++
                 // Las casillas que dejan. En una página que se quedó vacía no hay nada que correr.
-                fun left(it: HomeItem) = when (it) { is AppItem -> listOf(it.app); is FolderItem -> it.apps; is WidgetItem -> emptyList() }.let { l -> l.isNotEmpty() && l.all { a -> a.component.packageName in uninstalled && a.component !in kept } }
+                fun left(it: HomeItem) = when (it) { is AppItem -> listOf(it.app); is FolderItem -> it.apps; is WidgetItem -> emptyList() }.let { l -> l.isNotEmpty() && l.all { a -> lost(a) } }
                 for (it in old.items) if (it.spanX == 1 && it.spanY == 1 && left(it)) {
                     val page = old.items.filter { o -> o.page == it.page }.firstNotNullOfOrNull { o -> m.twin(o) }?.page ?: continue
                     gaps.add(Reorder.Cell(page, it.col, it.row))
                 }
                 gaps.sortByDescending { it.row * m.spec.cols + it.col }
             }
-            uninstalled.clear()
+            // Con otra carga pendiente, esta pudo empezar antes de que se borrara: se olvida cuando esa llegue, o se iría sin deshacerse.
+            if (!reloadPending) uninstalled.clear()
         }
         clockToWidget(m)
         cachedModel = m
@@ -754,7 +768,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         home.removeCallbacks(unstick); home.postDelayed(unstick, 1200L)
         home.removeCallbacks(uncover); home.postDelayed(uncover, 450L)
         home.removeCallbacks(stillLocked); home.postDelayed(stillLocked, 400L)
-        wasHome = Safety.isHome(this)
+        wasHome = Safety.isHome(this); if (wasHome) RecentsGesture.homeShown()
         home.removeCallbacks(notCovered); leftFrom = -1
         if (aside) { aside = false; launchedApp = false }
         home.dark = Prefs.isDark(this)
@@ -1301,6 +1315,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         try { unregisterReceiver(packageReceiver) } catch (_: Throwable) { }
         try { getSystemService(android.content.pm.LauncherApps::class.java).unregisterCallback(pinWatch) } catch (_: Throwable) { }
         try { unregisterReceiver(homeChanged) } catch (_: Throwable) { }
+        try { unregisterReceiver(profileGone) } catch (_: Throwable) { }
         alive.remove(this)
         if (Badges.listener === badgeWatch) Badges.listener = null
         if (WidgetGuard.rebuild === rebuildWidget) WidgetGuard.rebuild = null

@@ -15,4 +15,17 @@ internal object TwinChoice {
         val born = all.filter(on)
         return born.filter { name(it) in own }.ifEmpty { born }.ifEmpty { all.filter { name(it) in own } }.ifEmpty { all.take(1) }
     }
+
+    /** Las gemelas recién creadas ([fresh]) y las que hay que apuntar como ya vistas ([seen]). */
+    class News(val fresh: Set<String>, val seen: Set<String>)
+
+    /**
+     * [now]: las que hay; [old]: las ya vistas, o null si nunca se apuntaron (entonces ninguna es nueva: ya estaban). [gone]: las que se han
+     * borrado desde entonces; si vuelven, son nuevas otra vez. Una que falta sin haberse borrado sigue apuntada mientras exista su perfil
+     * ([alive]): al encender el teléfono tarda en salir, y volvería al escritorio aunque la persona la hubiera quitado de ahí.
+     */
+    fun news(now: Set<String>, old: Set<String>?, gone: Set<String>, alive: (String) -> Boolean): News {
+        val known = old.orEmpty() - gone
+        return News(if (old == null) emptySet() else now - known, now + known.filter { it in now || alive(it) })
+    }
 }

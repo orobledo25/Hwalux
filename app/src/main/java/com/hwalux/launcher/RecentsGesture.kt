@@ -71,7 +71,7 @@ class RecentsGesture : AccessibilityService() {
                 if (getSystemService(android.os.PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockCharge.seen = true
                 return
             }
-            if (intent.action == Safety.HOME_CHANGED) { Banners.sync(context); recentsMade = false; if (!Safety.isHome(context)) stepDown() }
+            if (intent.action == Safety.HOME_CHANGED) { Banners.sync(context); recentsMade = false; if (!Safety.isHome(context)) stepDown(); fit(); main.removeCallbacks(refit); main.postDelayed(refit, 800L) }
             else if (intent.action == Intent.ACTION_SCREEN_OFF) { Banners.hide(); overLock = null; abort(); dropIdle.run(); hide(); island?.update(); turner?.asleep(); LockActivity.dimmed(); LockActivity.open(context) }
             else if (intent.action == Intent.ACTION_SCREEN_ON) LockActivity.lit(context)
         }
@@ -88,6 +88,7 @@ class RecentsGesture : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             // El aviso puede llegar tarde, con el teléfono ya bloqueado otra vez: entonces no va con esta pantalla.
             if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) { LockSound.unlocked(); LockActivity.close() }
+            fit()
             island?.update(); turner?.awake(); forgetOld()
             show(false)
         }
@@ -128,18 +129,30 @@ class RecentsGesture : AccessibilityService() {
         registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Safety.HOME_CHANGED); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED); addAction(Intent.ACTION_SHUTDOWN) }, Context.RECEIVER_NOT_EXPORTED)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), Context.RECEIVER_EXPORTED)
         try { audio.addOnModeChangedListener(mainExecutor, calls) } catch (_: Throwable) { }
-        shadeSet(Shade.wanted(this)); volumeSet(VolumeKeys.wanted(this))
-        if (islandOn(this)) island = MusicIsland(this).also { it.start() }
-        turnSet(TurnButton.wanted(this))
+        fit()
         if (HomeActivity.current?.inFront == true) show(false)
         HomeActivity.current?.serviceChanged()
         // Hwalux acaba de arrancar (una actualización, un reinicio, el sistema lo cerró) con el teléfono ya bloqueado: el aviso de que se
         // apagó la pantalla no le llegó, y se quedaba el bloqueo de Huawei hasta la próxima vez.
         try {
-            if (LockActivity.wanted(this) && getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            if (LockActivity.active(this) && getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
                 if (getSystemService(android.os.PowerManager::class.java).isInteractive) LockActivity.lit(this) else LockActivity.open(this)
             }
         } catch (_: Throwable) { }
+    }
+
+    /** Hwalux es el launcher predeterminado. Guardado: al apagarse la pantalla no hay tiempo de preguntarlo. */
+    private var serving = false
+    /** El sistema avisa del cambio a la vez que lo hace: por si al preguntar aún no estaba apuntado. */
+    private val refit = Runnable { fit() }
+    /**
+     * Pone lo que esté encendido, o lo retira todo si el launcher predeterminado es otro: quedaban los paneles, el bloqueo y la cápsula de
+     * un launcher que la persona ya había quitado. Los ajustes no se tocan, así que al volver a elegirlo todo está como lo dejó.
+     */
+    private fun fit() {
+        val on = Safety.serves(this)
+        if (on != serving) { serving = on; android.util.Log.i("Hwalux", if (on) "launcher predeterminado: bloqueo y paneles puestos" else "otro launcher es el predeterminado: bloqueo y paneles retirados") }
+        shadeSet(on && Shade.wanted(this)); volumeSet(on && VolumeKeys.wanted(this)); islandSet(on && islandOn(this)); turnSet(on && TurnButton.wanted(this))
     }
 
     /** La cápsula de música sobre la cámara, si está encendida. */
@@ -181,7 +194,7 @@ class RecentsGesture : AccessibilityService() {
         abort(); dropIdle.run(); hide(); lockEdge(null); islandSet(false); volumeSet(false); turnSet(false); shadeSet(false); forgetOld(true)
         if (instance === this) instance = null
         HomeActivity.current?.serviceChanged()
-        main.removeCallbacks(hungUp); try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
+        main.removeCallbacks(hungUp); main.removeCallbacks(refit); try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
         try { unregisterReceiver(screen); unregisterReceiver(unlocked) } catch (_: Throwable) { }
         contentResolver.unregisterContentObserver(navigation)
         return super.onUnbind(intent)
@@ -225,7 +238,7 @@ class RecentsGesture : AccessibilityService() {
             else if (cls.endsWith("RecentsActivity") && early) earlyShown()
             else if (cls.endsWith("RecentsActivity")) { show(true); recentsShown(); recentsMade = true }
             else if (Safety.isHome(this)) hide()
-            else { stepDown(); HomeActivity.current?.leaveIfReplaced() }
+            else { stepDown(); fit(); HomeActivity.current?.leaveIfReplaced() }
             return
         }
         if (pkg == packageName && cls == HomeActivity::class.java.name) { Relay.away(); stayed = null; settleTrail(); if (stage == null && HomeActivity.current?.inFront == true) show(false); return }
@@ -2429,14 +2442,18 @@ class RecentsGesture : AccessibilityService() {
         fun openShade(): Boolean = instance?.shade?.summon() ?: false
         /** Un dedo sobre la cápsula de música; true si está bajando el panel. */
         fun lendShade(e: MotionEvent): Boolean = instance?.shade?.lend(e) ?: false
-        fun shadeChanged(ctx: Context) { instance?.let { it.shadeSet(Shade.wanted(ctx)); it.shade?.renew() } }
-        fun volumeChanged(ctx: Context) { instance?.volumeSet(VolumeKeys.wanted(ctx)) }
+        fun shadeChanged(ctx: Context) { instance?.let { it.shadeSet(it.serving && Shade.wanted(ctx)); it.shade?.renew() } }
+        fun volumeChanged(ctx: Context) { instance?.let { it.volumeSet(it.serving && VolumeKeys.wanted(ctx)) } }
         /** El escritorio asoma: ya no se pide la pantalla de lado. */
         fun turnDone() { instance?.turner?.giveBack() }
-        fun turnChanged(ctx: Context) { instance?.turnSet(TurnButton.wanted(ctx)) }
-        fun islandChanged(ctx: Context) { instance?.islandSet(islandOn(ctx)) }
+        fun turnChanged(ctx: Context) { instance?.let { it.turnSet(it.serving && TurnButton.wanted(ctx)) } }
+        fun islandChanged(ctx: Context) { instance?.let { it.islandSet(it.serving && islandOn(ctx)) } }
+        /** Lo pregunta el bloqueo antes de salir. */
+        val serves: Boolean get() = instance?.serving == true
+        /** El escritorio está delante: puede que acaben de elegirlo. */
+        fun homeShown() { instance?.let { if (!it.serving) it.fit() } }
         /** Cambió su forma: se quita y se vuelve a poner con la nueva. */
-        fun islandRestyle(ctx: Context) { instance?.let { it.islandSet(false); it.islandSet(islandOn(ctx)) } }
+        fun islandRestyle(ctx: Context) { instance?.let { it.islandSet(false); it.islandSet(it.serving && islandOn(ctx)) } }
         /** Cambió su posición o su tamaño: se recoloca en su sitio. */
         fun islandPlace() { instance?.island?.restyle() }
 

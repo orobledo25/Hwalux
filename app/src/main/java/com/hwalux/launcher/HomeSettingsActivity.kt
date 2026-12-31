@@ -201,6 +201,8 @@ class HomeSettingsActivity : Activity() {
     /** Lo que falta se ve como algo que se puede tocar. */
     private fun LinearLayout.missing(yes: Boolean) = apply { if (yes) ((getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)?.setTextColor(ui.accentText) }
 
+    /** Lo que se enseñó con Hwalux de predeterminado, o sin serlo. */
+    private var served = true
     override fun onResume() {
         super.onResume(); Shizu.changed = Runnable { if (!isDestroyed && (page == "permisos" || page == "barra" || page == "shizuku")) goPage(page) }; left = false; openedOther = false; backdrop.paused = false; backdrop.invalidate()
         SystemBars.apply(this, ui.dark)
@@ -209,7 +211,7 @@ class HomeSettingsActivity : Activity() {
         Palettes.index(this).let { if (it != backdrop.palette) { backdrop.palette = it; backdrop.invalidate() } }
         // De vuelta de usar el escritorio con la medida en marcha: se termina y se enseña.
         if (::ui.isInitialized && Fluency.back(this)) goPage("fluidez", 0)
-        else if (::ui.isInitialized && (askedRecents || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
+        else if (::ui.isInitialized && (askedRecents || Safety.serves(this) != served || Badges.hasAccess(this) != badgeAccess || RecentsGesture.isOn(this) != recentsGesture)) {
             askedRecents = false; recreate()
         }
         // Se vuelve de encender el servicio para la cápsula: queda el otro permiso.
@@ -371,6 +373,10 @@ class HomeSettingsActivity : Activity() {
         )
 
         }
+        served = Safety.serves(this)
+        // Encender algo aquí y que no salga parecería un fallo.
+        if (!served && Edition.hasGesture(this) && page in setOf("reloj", "musica", "capsula", "globos")) card(
+            ui.row(L("Hwalux no es tu launcher predeterminado", "Hwalux isn’t your default launcher"), L("El bloqueo, los paneles y la cápsula esperan hasta que lo elijas. Tus ajustes se conservan", "The lock screen, panels and capsule wait until you choose it. Your settings are kept"), ui.chevron(), { open(Intent(Settings.ACTION_HOME_SETTINGS)) }))
         if (page == "reloj" && Edition.hasGesture(this)) {
         // Pantalla de bloqueo
         section(L("Pantalla de bloqueo", "Lock screen"))
