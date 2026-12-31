@@ -727,21 +727,23 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     /** Lo que queda de algo que sube por encima de [edge]. */
     fun under(y: Float, edge: Float, d: Float) = (1f - (edge - y) / (52f * d)).coerceIn(0f, 1f)
 
-    /** Sobre la lista: cuántos hay y «Borrar todo». [y]: el centro del renglón. */
-    fun top(c: Canvas, all: List<LockAlert>, w: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, date: String = "", brief: String = "") {
+    /** Sobre la lista: cuántos hay y, opcionalmente, «Borrar todo». [y]: el centro del renglón. */
+    fun top(c: Canvas, all: List<LockAlert>, w: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, date: String = "", brief: String = "", showClear: Boolean = true) {
         val alpha = seen.coerceIn(0f, 1f)
         wipe.setEmpty()
         if (alpha <= 0f || all.isEmpty()) return
         val n = all.sumOf { it.count }
         head.alpha = (235 * alpha).toInt(); val count = if (n == 1) L("1 aviso", "1 notification") else L("$n avisos", "$n notifications")
         c.drawText(count, 22f * d, y + 5f * d, head)
-        // En el panel, la fecha al lado; abreviada si no cabe antes de «Borrar todo».
+        // En el panel, la fecha al lado; abreviada solo si no cabe antes de «Borrar todo» o del borde derecho.
         if (date.isNotEmpty()) {
-            val x = 22f * d + head.measureText(count) + 9f * d; val room = w - 14f * d - pill.measureText(L("Borrar todo", "Clear all")) - 28f * d - 8f * d - x
+            val x = 22f * d + head.measureText(count) + 9f * d
+            val rightLimit = if (showClear) w - 14f * d - pill.measureText(L("Borrar todo", "Clear all")) - 28f * d - 8f * d else w - 22f * d
+            val room = rightLimit - x
             head.typeface = thin; head.alpha = (190 * alpha).toInt()
             c.drawText(if (head.measureText(date) <= room) date else brief, x, y + 5f * d, head); head.typeface = thick
         }
-        if (all.none { it.clear.isNotEmpty() } || sweep >= 0f || wiping) return
+        if (!showClear || all.none { it.clear.isNotEmpty() } || sweep >= 0f || wiping) return
         val wide = pill.measureText(L("Borrar todo", "Clear all")) + 28f * d
         wipe.set(w - 14f * d - wide, y - 16f * d, w - 14f * d, y + 16f * d)
         pane.draw(c, wipe, 16f * d, soft, alpha, tiltX, tiltY)
@@ -860,6 +862,8 @@ internal class NoticeCards(private val d: Float, private val dark: Boolean, priv
     fun rectOf(n: LockAlert): RectF? = spots.firstOrNull { !it.second.isHead && it.second.n === n }?.let { RectF(it.first).apply { if (n.key == bareKey) offset(bare, 0f) } }
     /** Dónde está «Borrar todo», para señalarlo en la presentación. */
     val wipeSpot: RectF get() = wipe
+    /** True mientras corre la animación de borrado de todos los avisos. */
+    val clearing: Boolean get() = sweep >= 0f || wiping
     fun wipes(x: Float, y: Float) = !wipe.isEmpty && wipe.contains(x, y)
 
     /** Un toque en la lista: abre o recoge un grupo. Devuelve si lo hizo. */

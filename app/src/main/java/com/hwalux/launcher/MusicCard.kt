@@ -25,11 +25,12 @@ import kotlin.math.min
 internal class CardGlass(private val d: Float, private val dark: Boolean, /** Más cristal y menos lámina, para los paneles: el velo, más fino, y el canto, más grueso. */ private val rich: Boolean = false) {
     private val g = GlassMaterial(GlassMaterial.ONE)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    fun draw(c: Canvas, box: RectF, r: Float, soft: Shader, alpha: Float, tiltX: Float, tiltY: Float) {
+    fun draw(c: Canvas, box: RectF, r: Float, soft: Shader, alpha: Float, tiltX: Float, tiltY: Float, /** De 0 a 1: sobre el álbum, claro en los dos temas, porque el fondo ya es oscuro. */ over: Float = 0f) {
         g.clear(); g.add(box, r)
         // El blanco justo para leer encima, con la tinta clara o la oscura.
         if (rich) { g.tint = if (dark) 0.09f else 0.27f; g.refractPx = 38f * d; g.bezelPx = min(20f * d, min(box.width(), box.height()) * 0.34f); g.chroma = 0.06f; g.shadow = 0.6f }
         else { g.tint = if (dark) 0.15f else 0.40f; g.refractPx = 20f * d; g.bezelPx = 13f * d; g.chroma = 0.09f; g.shadow = 0.45f }
+        if (over > 0f) g.tint += (0.12f - g.tint) * over
         p.shader = g.paintShader(soft, tiltX, tiltY); p.alpha = (255 * alpha).toInt()
         c.drawRect(box.left - ROOM * d, box.top - ROOM * d, box.right + ROOM * d, box.bottom + ROOM * d, p)
     }
@@ -53,9 +54,10 @@ internal class CardGlass(private val d: Float, private val dark: Boolean, /** M�
 
 /**
  * La tarjeta de música debajo del reloj del bloqueo. Al tocarla, la carátula crece hasta ser un álbum y su color llena la
- * pantalla; es la misma tarjeta todo el tiempo: cada pieza viaja de un sitio al otro.
+ * pantalla; es la misma tarjeta todo el tiempo: cada pieza viaja de un sitio al otro, y su cristal se vuelve la lámina que
+ * reúne título, avance y botones.
  */
-internal class MusicCard(private val d: Float, private val dark: Boolean, rich: Boolean = false, private val redraw: () -> Unit) {
+internal class MusicCard(private val d: Float, private val dark: Boolean, private val rich: Boolean = false, private val redraw: () -> Unit) {
     private val ink = if (dark) Color.WHITE else 0xFF141A2E.toInt()
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pane = CardGlass(d, dark, rich)
@@ -206,6 +208,17 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
     }
 
     private fun mid(a: Float, b: Float) = a + (b - a) * open
+    /** Cuánto se funde ahora la carátula con el fondo. */
+    private var veil = 0f
+    private val melt = RuntimeShader("uniform shader art; uniform float2 top; uniform float2 low; uniform float k; half4 main(float2 p) { float a = smoothstep(top.x, top.y, p.y) * (1.0 - smoothstep(low.x, low.y, p.y)); return art.eval(p) * half(mix(1.0, a, k)); }")
+    private val at0 = RectF()
+    /** Las barritas del álbum, en su propia vista. */
+    var pulse: DockBeat? = null
+    /** El color de la carátula, que pasa de uno a otro con ella; con él se enciende el fondo del panel. */
+    val glow: Int get() { val was = before; return if (was != null && mix < 1f) towards(was.tone, hue, mix) else hue }
+    /** El centro de la carátula. */
+    val heartX: Float get() = art.centerX()
+    val heartY: Float get() = art.centerY()
     /** De la tinta de la tarjeta al blanco del álbum. */
     private fun tone(alpha: Int): Int {
         fun ch(s: Int) = ((ink shr s and 255) + (255 - (ink shr s and 255)) * k).toInt()
@@ -213,7 +226,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
     }
 
     /** [y]: dónde va la tarjeta cuando es tarjeta. */
-    fun draw(c: Canvas, w: Int, h: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, fade: Float = 1f) {
+    fun draw(c: Canvas, w: Int, h: Int, y: Float, seen: Float, soft: Shader, tiltX: Float, tiltY: Float, fade: Float = 1f, /** Hasta dónde llegan arriba el reloj y la fecha: la carátula empieza a verse debajo. */ foot: Float = 0f) {
         // Si no llega a dibujarse nada se mueve: al ocultarse a mitad de un brillo, el bloqueo seguía pidiendo cuadros sin parar.
         busy = false
         val t = track ?: return
@@ -222,24 +235,35 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
         if (a * fade <= 0f) return
         val drop = (1f - up) * 90f * d
         // Recogida, la capa es solo del tamaño de la tarjeta.
-        val low = if (k <= 0f) y + (HIGH + CardGlass.ROOM + 26f) * d + drop else h.toFloat(); val top0 = if (k <= 0f) y - CardGlass.ROOM * d else 0f
-        val layer = if (a * fade < 0.999f) c.saveLayerAlpha(0f, top0, w.toFloat(), low, (255 * a * fade).toInt()) else c.save()
+        val under = if (k <= 0f) y + (HIGH + CardGlass.ROOM + 26f) * d + drop else h.toFloat(); val top0 = if (k <= 0f) y - CardGlass.ROOM * d else 0f
+        val layer = if (a * fade < 0.999f) c.saveLayerAlpha(0f, top0, w.toFloat(), under, (255 * a * fade).toInt()) else c.save()
         c.translate(0f, (1f - a) * 26f * d + drop)
 
-        // El cristal de la tarjeta, que se queda atrás al crecer.
-        box.set(14f * d, y, w - 14f * d, y + HIGH * d)
-        val card = 1f - min(1f, k * 1.8f)
-        if (card > 0f) pane.draw(c, box, 24f * d, soft, card, tiltX, tiltY)
+        // Dónde acaba cada cosa con el álbum abierto. En el bloqueo la carátula llega a los bordes y se funde con su propio color;
+        // en el panel, o en una pantalla ancha, va entera.
+        val melts = !rich && w < h * 0.62f
+        val base = h - (if (rich) 0.13f * h else (if (tight) 128f else 112f) * d)
+        val at1: Float; val s1: Float; val sheet: Float
+        if (melts) { s1 = w * 1.08f; sheet = base - SHEET * d; at1 = sheet + 10f * d - s1 }
+        else { at1 = max(h * 0.245f, foot + 14f * d); s1 = min(w - 80f * d, base - (SHEET + 22f) * d - at1).coerceAtLeast(90f * d); sheet = at1 + s1 + 22f * d }
+        val left1 = (w - s1) / 2f; val half1 = min(w / 2f - 16f * d, 230f * d)
+
+        // El cristal: la tarjeta se vuelve la lámina de abajo.
+        box.set(mid(14f * d, w / 2f - half1), mid(y, sheet), mid(w - 14f * d, w / 2f + half1), mid(y + HIGH * d, sheet + SHEET * d))
+        pane.draw(c, box, mid(24f, 28f) * d, soft, 1f, tiltX, tiltY, k)
 
         // La carátula. En pausa, el álbum se recoge un poco.
-        val at1 = h * (if (tight) 0.245f else 0.30f)
-        val s0 = 90f * d; val s1 = min(w - 72f * d, h * (if (tight) 0.36f else 0.38f)); val left1 = (w - s1) / 2f; val low1 = at1 + s1
+        val s0 = 90f * d
         val size = mid(s0, s1); val x = mid(28f * d, left1); val top = mid(y + 14f * d, at1)
         art.set(x, top, x + size, top + size)
-        val shrink = size * (0.05f * (1f - sound) + 0.012f * (if (pushed == COVER) push else 0f)) * k
+        // La que llega a los bordes se recoge menos: no puede enseñar el suyo.
+        val shrink = size * (if (melts) 0.014f * (1f - sound) + 0.006f * (if (pushed == COVER) push else 0f) else 0.05f * (1f - sound) + 0.012f * (if (pushed == COVER) push else 0f)) * k
         art.inset(shrink, shrink); art.offset(tiltX * 5f * d * k, tiltY * 4f * d * k)
-        val round = mid(14f, 22f).coerceAtLeast(1f) * d
-        shadow(c, 0.22f + 0.5f * k)
+        val round = mid(14f, if (melts) 0f else 22f).coerceAtLeast(1f) * d
+        val low = 0.22f * (1f - k)
+        if (low > 0.01f) shadow(c, low)
+        veil = if (melts) k else 0f
+        if (veil > 0f) { val from = max(foot, at1); melt.setFloatUniform("top", from, from + h * 0.13f); melt.setFloatUniform("low", sheet - 92f * d, sheet + 6f * d); melt.setFloatUniform("k", veil) }
         val now = cover; val was = before
         if (now == null || was == null && mix < 1f) blank(c, round)
         if (was != null && mix < 1f) picture(c, was, round, if (now == null) 1f - mix else 1f)
@@ -247,12 +271,25 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
 
         // Título y artista.
         val tx0 = 28f * d + s0 + 14f * d
-        val tx = mid(tx0, left1); val wide = mid(w - 30f * d - tx0, s1)
-        line(c, t.title, title, 255, tx, mid(y + 34f * d, low1 + 40f * d), mid(1f, 1.45f), wide)
-        line(c, t.artist, artist, 190, tx, mid(y + 53f * d, low1 + 63f * d), mid(1f, 1.2f), wide)
+        val in1 = w / 2f - half1 + 20f * d
+        val tx = mid(tx0, in1); val wide = mid(w - 30f * d - tx0, 2f * half1 - 40f * d)
+        val names = wide - 42f * d * k
+        // A mitad de camino la carátula les pasa por encima: se apagan y vuelven ya en su sitio.
+        val clear = max(1f - 3f * k, (k - 0.6f) / 0.35f).coerceIn(0f, 1f)
+        line(c, t.title, title, (255 * clear).toInt(), tx, mid(y + 34f * d, sheet + 36f * d), mid(1f, 1.34f), names)
+        line(c, t.artist, artist, (190 * clear).toInt(), tx, mid(y + 53f * d, sheet + 57f * d), mid(1f, 1.06f), names)
+        // Las barritas de lo que suena, a la altura del título, en el color de la carátula.
+        val shownBars = ((k - 0.55f) / 0.45f).coerceIn(0f, 1f); val bars = pulse
+        val bx = tx + wide - (4f * DockBeat.STEP + 1.7f) * d; val barY = sheet + 40f * d; val barInk = towards(hue, Color.WHITE, 0.3f)
+        if (bars != null) {
+            if (shownBars > 0.01f) { at0.set(bx, barY - 12f * d, bx + 1f, barY + 12f * d); bars.show(frame, outer * a * fade * shownBars, at0, null, t.playing, sound, bx, barY, barInk) } else bars.hide()
+        } else if (shownBars > 0f) for (i in 0..4) {
+            flat.color = barInk; flat.alpha = (255 * shownBars).toInt(); val hh = DockBeat.TALL[i] * d * (0.3f + 0.6f * sound) / 2f; val xx = bx + i * DockBeat.STEP * d
+            c.drawRoundRect(xx - 1.7f * d, barY - hh, xx + 1.7f * d, barY + hh, 1.7f * d, 1.7f * d, flat)
+        }
 
         // Progreso.
-        val by = mid(y + 67f * d, low1 + 90f * d)
+        val by = mid(y + 67f * d, sheet + 82f * d)
         bar.set(tx, by, tx + wide, by)
         if (t.length > 0) {
             val real = if (finger >= 0f) finger else (t.now() / t.length.toFloat()).coerceIn(0f, 1f)
@@ -263,7 +300,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
             else shownPart = real
             shownOf = t
             val part = shownPart
-            val th = mid(3.5f, 5.5f + 3f * knob) * d
+            val th = mid(3.5f, 4f + 3f * knob) * d
             flat.color = tone(56); c.drawRoundRect(tx, by - th / 2f, tx + wide, by + th / 2f, th / 2f, th / 2f, flat)
             val end = tx + max(th, wide * part)
             // De un color de la carátula al otro; en la tarjeta clara, algo más hacia la tinta para que se lea.
@@ -282,23 +319,31 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
             }
             // La perla del final, con un halo del color de la carátula que se enciende al pasar el brillo.
             val glow = if (run >= 0f) kotlin.math.sin(run * Math.PI.toFloat()) else 0f
-            halo.color = towards(hue, Color.WHITE, 0.15f); halo.alpha = (0x30 + 0x40 * glow).toInt()
+            halo.color = towards(hue, Color.WHITE, 0.15f); halo.alpha = ((0x30 + 0x40 * glow) * (1f - 0.5f * k)).toInt()
             c.drawCircle(end, by, th * (1.7f + 0.5f * glow), halo)
-            flat.color = tone(245); c.drawCircle(end, by, th * 0.95f, flat)
+            flat.color = tone(245); c.drawCircle(end, by, th * mid(0.95f, 1.12f), flat)
             if (k > 0.3f) {
                 small.color = tone((170 * (k - 0.3f) / 0.7f).toInt())
                 val at = (part * t.length).toLong(); val end = "-" + clock(t.length - at)
-                c.drawText(clock(at), tx, by + 22f * d, small); c.drawText(end, tx + wide - small.measureText(end), by + 22f * d, small)
+                c.drawText(clock(at), tx, by + 20f * d, small); c.drawText(end, tx + wide - small.measureText(end), by + 20f * d, small)
             }
         }
 
         // Anterior, pausa y siguiente.
-        val cy = mid(y + 93f * d, low1 + 164f * d); val cx = mid(tx0 + (w - 30f * d - tx0) / 2f, w / 2f); val gap = mid(60f, 98f) * d; val ic = mid(14.5f, 25f) * d
-        val r = mid(15.5f, 30f) * d; val big = mid(17.5f, 38f) * d
-        disc(c, PREVIOUS, cx - gap, cy, r, soft, tiltX, tiltY); disc(c, PLAY, cx, cy, big, soft, tiltX, tiltY); disc(c, NEXT, cx + gap, cy, r, soft, tiltX, tiltY)
-        shine(c, PREVIOUS, cx - gap, cy, r); shine(c, PLAY, cx, cy, big); shine(c, NEXT, cx + gap, cy, r)
+        val cy = mid(y + 93f * d, sheet + 141f * d); val cx = mid(tx0 + (w - 30f * d - tx0) / 2f, w / 2f); val gap = mid(60f, min(95f, half1 / d * 0.5f)) * d; val ic = mid(14.5f, 30f) * d
+        // En la tarjeta son gotas; en la lámina, solo el dibujo: ya están sobre su cristal.
+        val drop0 = (1f - 2.2f * k).coerceIn(0f, 1f)
+        if (drop0 > 0f) {
+            val r = mid(15.5f, 24f) * d; val big = mid(17.5f, 28f) * d
+            val keys = if (drop0 < 1f) c.saveLayerAlpha(cx - gap - r * 2f, cy - big * 2f, cx + gap + r * 2f, cy + big * 2.2f, (255 * drop0).toInt()) else c.save()
+            disc(c, PREVIOUS, cx - gap, cy, r, soft, tiltX, tiltY); disc(c, PLAY, cx, cy, big, soft, tiltX, tiltY); disc(c, NEXT, cx + gap, cy, r, soft, tiltX, tiltY)
+            shine(c, PREVIOUS, cx - gap, cy, r); shine(c, PLAY, cx, cy, big); shine(c, NEXT, cx + gap, cy, r)
+            c.restoreToCount(keys)
+        }
+        // Bajo el dedo, una luz redonda.
+        if (k > 0f && push > 0f && pushed in PREVIOUS..NEXT) { flat.color = Color.WHITE; flat.alpha = (38 * push * k).toInt(); c.drawCircle(cx + (pushed - PLAY) * gap, cy, (27f + 5f * push) * d, flat) }
         icon.color = tone(240); icon.pathEffect = CornerPathEffect(ic * 0.10f)
-        skip(c, cx - gap, cy, ic, -1f, PREVIOUS); skip(c, cx + gap, cy, ic, 1f, NEXT); play(c, cx, cy, mid(17f, 33f) * d)
+        skip(c, cx - gap, cy, ic, -1f, PREVIOUS); skip(c, cx + gap, cy, ic, 1f, NEXT); play(c, cx, cy, mid(17f, 41f) * d)
         spot(PREVIOUS, cx - gap, cy); spot(PLAY, cx, cy); spot(NEXT, cx + gap, cy); reach = gap * 0.48f
         c.restoreToCount(layer)
     }
@@ -372,7 +417,8 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
 
     private fun picture(c: Canvas, v: Cover, r: Float, a: Float) {
         m.setScale(art.width() / v.art.width, art.height() / v.art.height); m.postTranslate(art.left, art.top); v.artShader.setLocalMatrix(m)
-        picture.shader = v.artShader; picture.alpha = (255 * a).toInt(); c.drawRoundRect(art, r, r, picture)
+        if (veil > 0f) { melt.setInputShader("art", v.artShader); picture.shader = melt } else picture.shader = v.artShader
+        picture.alpha = (255 * a).toInt(); if (veil >= 1f) c.drawRect(art, picture) else c.drawRoundRect(art, r, r, picture)
     }
 
     /** Sin imagen: una nota sobre cristal. */
@@ -475,6 +521,8 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
         const val SHEEN_RUN = 1100f
         const val SHEEN = 56f
         const val HIGH = 118f
+        /** Alto de la lámina del álbum. */
+        const val SHEET = 187f
         const val NONE = -1; const val PREVIOUS = 0; const val PLAY = 1; const val NEXT = 2; const val COVER = 3; const val BAR = 4; const val TITLE = 5; const val DOCK = 6
     }
 }
@@ -484,7 +532,7 @@ internal class MusicCard(private val d: Float, private val dark: Boolean, rich: 
  * barras, que bailan. Es una vista aparte y baja: al moverse solo se vuelve a pintar ella, no el reloj con su luz.
  * El ritmo es propio: el de la canción solo se podría oír con permiso de micrófono, y eso no lo pide un launcher.
  */
-internal class DockBeat(ctx: android.content.Context, private val d: Float) : android.view.View(ctx) {
+internal class DockBeat(ctx: android.content.Context, private val d: Float, /** Las del álbum: cinco, algo mayores y sin carátula. */ private val five: Boolean = false) : android.view.View(ctx) {
     private val at = Matrix()
     private var fade = 0f
     private val thumb = RectF()
@@ -507,7 +555,7 @@ internal class DockBeat(ctx: android.content.Context, private val d: Float) : an
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val m = Matrix()
     private val box = RectF()
-    private val lv = FloatArray(3)
+    private val lv = FloatArray(if (five) 5 else 3)
 
     init {
         isClickable = false; isFocusable = false
@@ -517,7 +565,7 @@ internal class DockBeat(ctx: android.content.Context, private val d: Float) : an
     }
 
     /** Alto de la vista: la píldora entera cabe con margen. */
-    val tall: Int get() = (72f * d).toInt()
+    val tall: Int get() = ((if (five) 28f else 72f) * d).toInt()
 
     fun show(frame: Matrix, alpha: Float, thumb: RectF, cover: Cover?, playing: Boolean, sound: Float, bx: Float, by: Float, ink: Int) {
         val changed = !shown || alpha != fade || at != frame || this.thumb != thumb || cover !== this.cover || playing != this.playing ||
@@ -555,7 +603,7 @@ internal class DockBeat(ctx: android.content.Context, private val d: Float) : an
             val dt = if (last == 0L) 0f else ((now - last) / 1000f).coerceAtMost(0.05f)
             last = now; clock += dt; turn = (turn + dt * 360f / SPIN_S * sound) % 360f
         }
-        for (i in 0..2) lv[i] = level(i)
+        for (i in lv.indices) lv[i] = level(i)
         val beat = (lv[0] + lv[1] + lv[2]) / 3f
         c.save()
         c.translate(0f, -translationY)
@@ -572,18 +620,69 @@ internal class DockBeat(ctx: android.content.Context, private val d: Float) : an
             c.save(); c.scale(k, k, cx, cy); c.drawOval(thumb, pic); c.restore()
         }
         bar.color = ink; bar.alpha = (Color.alpha(ink) * fade).toInt()
-        val bw = 2.6f * d
-        for (i in 0..2) {
-            val hgt = (if (i == 1) 14f else 9f) * d * (0.35f + 0.65f * sound * (0.3f + 0.7f * lv[i])); val x = bx + i * 4.6f * d
+        val bw = (if (five) 3.4f else 2.6f) * d; val step = (if (five) STEP else 4.6f) * d
+        for (i in lv.indices) {
+            val hgt = (if (five) TALL[i] else if (i == 1) 14f else 9f) * d * (0.35f + 0.65f * sound * (0.3f + 0.7f * lv[i])); val x = bx + i * step
             c.drawRoundRect(x - bw / 2f, by - hgt / 2f, x + bw / 2f, by + hgt / 2f, bw / 2f, bw / 2f, bar)
         }
         c.restore()
-        if (moving) postInvalidateOnAnimation()
+        // EMUI no siempre hace caso a los 60 Hz pedidos y subía a 120 solo por estas barritas: a unos 30 se ven igual.
+        if (moving) { if (five) postInvalidateDelayed(32L) else postInvalidateOnAnimation() }
+    }
+
+    companion object {
+        /** Paso entre las barras del álbum y alto de cada una, en dp. */
+        const val STEP = 6.2f
+        val TALL = floatArrayOf(11f, 19f, 14f, 21f, 12f)
+        private const val SPIN_S = 14f
+        private val F1 = floatArrayOf(1.9f, 2.6f, 2.2f, 2.4f, 1.7f)
+        private val F2 = floatArrayOf(3.7f, 4.4f, 5.1f, 3.9f, 4.7f)
+    }
+}
+
+/**
+ * El fondo del panel con el álbum abierto: los colores de lo de detrás sin sus formas (los iconos dejaban manchas) y un
+ * resplandor del color de la carátula alrededor de ella.
+ */
+internal class AlbumLight {
+    private val over = RuntimeShader(CODE); private val inside = RuntimeShader(CODE)
+    private val paint = Paint(Paint.DITHER_FLAG)
+    private var from: Shader? = null
+    private var calm: Shader? = null
+
+    /** Lo de detrás en unos pocos puntos y vuelto a suavizar. Se hace una vez por fondo. */
+    private fun calm(soft: Shader, w: Int, h: Int): Shader {
+        calm?.let { if (from === soft) return it }
+        val tw = 48; val th = tw * h / w
+        val b = Bitmap.createBitmap(tw * 2, th * 2, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply { scale(tw * 2f / w, th * 2f / h); drawPaint(Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = soft }) }
+        var s = b; for (k in intArrayOf(24, 12, 5)) s = Bitmap.createScaledBitmap(s, k, max(2, k * h / w), true)
+        val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888); val c = Canvas(out)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.25f) }) }
+        c.drawBitmap(s, null, RectF(0f, 0f, tw.toFloat(), th.toFloat()), p)
+        repeat(2) { LockMusic.soften(out, 7) }
+        // Encima se escribe en blanco: con un fondo claro, la sombra justa.
+        c.drawColor((255 * (0.42f * Wallpaper.lightness(out)).coerceIn(0f, 0.5f)).toInt() shl 24)
+        val m = Matrix().apply { setScale(w / tw.toFloat(), h / th.toFloat()) }
+        return android.graphics.BitmapShader(out, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = android.graphics.BitmapShader.FILTER_MODE_LINEAR; setLocalMatrix(m) }.also { calm = it; from = soft }
+    }
+
+    private fun set(s: RuntimeShader, below: Shader, calm: Shader, w: Int, h: Int, card: MusicCard, k: Float) {
+        s.setInputShader("below", below); s.setInputShader("calm", calm)
+        s.setFloatUniform("at", card.heartX, card.heartY, w * 0.60f, h * 0.33f); s.setColorUniform("hue", card.glow); s.setFloatUniform("k", k)
+    }
+
+    /** Pinta el fondo con fuerza [a] y devuelve lo que ve el cristal de encima. */
+    fun draw(c: Canvas, w: Int, h: Int, soft: Shader, lens: Shader, card: MusicCard, a: Float): Shader {
+        if (a <= 0f) return lens
+        return try {
+            val q = calm(soft, w, h)
+            set(over, soft, q, w, h, card, 1f); paint.shader = over; paint.alpha = (255 * a).toInt(); c.drawPaint(paint)
+            set(inside, lens, q, w, h, card, a); inside
+        } catch (_: Throwable) { lens }
     }
 
     private companion object {
-        const val SPIN_S = 14f
-        val F1 = floatArrayOf(1.9f, 2.6f, 2.2f)
-        val F2 = floatArrayOf(3.7f, 4.4f, 5.1f)
+        const val CODE = "uniform shader below; uniform shader calm; uniform float4 at; layout(color) uniform half4 hue; uniform float k; half4 main(float2 p) { float g = clamp(1.0 - length((p - at.xy) / at.zw), 0.0, 1.0); g = g * g * (3.0 - 2.0 * g); half3 b = mix(calm.eval(p).rgb, hue.rgb, half(0.58 * g)); return half4(mix(below.eval(p).rgb, b, half(k)), 1.0); }"
     }
 }

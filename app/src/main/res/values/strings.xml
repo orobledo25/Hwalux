@@ -25,6 +25,9 @@
     <string name="music_label">Music</string>
     <string name="music_widget_desc">What’s playing in any app, with its cover and controls.</string>
     <string name="music_open">Tap to open your music</string>
+    <string name="photo_label">Photo</string>
+    <string name="photo_widget_desc">A photo of yours in the shape you like: arch, pill, flower or pebble.</string>
+    <string name="photo_open">Choose it on the Hwalux home screen</string>
     <string name="notes_label">Notes</string>
     <string name="notes_widget_desc">Your notes and lists on the home screen. Tick items without opening them.</string>
     <string name="notes_open">Write them on the Hwalux home screen</string>

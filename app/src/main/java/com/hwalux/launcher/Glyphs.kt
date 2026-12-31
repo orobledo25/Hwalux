@@ -11,6 +11,9 @@ const val G_IMAGE = 6; const val G_SETTINGS = 7; const val G_THEME = 8; const va
 const val G_REMOVE = 11; const val G_OUT = 12; const val G_HOME = 13; const val G_BACK = 14; const val G_PHONE = 15; const val G_CONFIG = 16
 const val G_FLOAT = 17; const val G_SPLIT = 18; const val G_CHECK = 19; const val G_PAGES = 20; const val G_MUSIC = 21; const val G_SUN = 22
 const val G_SWIPE = 23; const val G_BARS = 24; const val G_KEY = 25; const val G_HEART = 26; const val G_LOCK = 27
+const val G_APART = 28
+/** Opciones que un menú enseña dibujadas. */
+const val LOOK_EVEN = 1; const val LOOK_NEST = 2
 
 
 /** Iconos de línea compartidos por los menús del escritorio y los Ajustes. */
@@ -112,6 +115,11 @@ object Glyphs {
                 c.drawLine(cx - h * 0.8f, cy + h * 0.8f, cx + h * 0.8f, cy - h * 0.8f, gp)
                 c.drawLine(cx + h * 0.8f, cy - h * 0.8f, cx + h * 0.15f, cy - h * 0.8f, gp); c.drawLine(cx + h * 0.8f, cy - h * 0.8f, cx + h * 0.8f, cy - h * 0.15f, gp)
                 c.drawLine(cx - h * 0.8f, cy + h * 0.8f, cx - h * 0.15f, cy + h * 0.8f, gp); c.drawLine(cx - h * 0.8f, cy + h * 0.8f, cx - h * 0.8f, cy + h * 0.15f, gp)
+            }
+            // Una carpeta que se deshace: sus cuatro apps, cada una por su lado.
+            G_APART -> for (k in 0..3) {
+                val x = cx + (if (k % 2 == 0) -1f else 1f) * h * 0.66f; val y = cy + (if (k < 2) -1f else 1f) * h * 0.66f
+                r.set(x - h * 0.31f, y - h * 0.31f, x + h * 0.31f, y + h * 0.31f); c.drawRoundRect(r, h * 0.2f, h * 0.2f, gp)
             }
             G_REMOVE -> { c.drawCircle(cx, cy, h, gp); c.drawLine(cx - h * 0.5f, cy, cx + h * 0.5f, cy, gp) }
             G_OUT -> {

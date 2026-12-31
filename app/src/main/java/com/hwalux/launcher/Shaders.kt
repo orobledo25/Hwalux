@@ -129,9 +129,10 @@ float3 horizon(float2 p) {
     float3 tone = mix(mix(iC1, iC3, smoothstep(0.0, 0.5, k)), iC2, smoothstep(0.45, 1.0, k));
     float cx = x / (a * 0.26);
     float3 core = mix(tone, iC4, exp(-cx * cx) * 0.55);
-    // Los cantos cogen la luz cerca del arco.
+    // Los cantos interiores cogen la luz de forma simétrica cerca del arco, sin iluminar los bordes exteriores de la pantalla.
     float ey = (p.y - 0.38) / 0.26; float right = (f + 0.5) / n * a; float left = (0.5 - f) / n * a;
-    float edge = i > 0.5 ? (exp(-right / 0.0012) * 0.75 + exp(-right / 0.010) * 0.28 + exp(-left / 0.006) * 0.14) * exp(-ey * ey) : 0.0;
+    float inL = i > 0.5 ? 1.0 : 0.0; float inR = i < n - 1.5 ? 1.0 : 0.0;
+    float edge = (inL * (exp(-right / 0.0012) * 0.65 + exp(-right / 0.010) * 0.22) + inR * (exp(-left / 0.0012) * 0.65 + exp(-left / 0.010) * 0.22)) * exp(-ey * ey);
     float hd = d / 0.0042; float h1 = x / (a * 0.20); float h2 = x / (a * 0.30);
     float hot = exp(-hd * hd - h1 * h1) + 0.35 * exp(-abs(d) / 0.018 - h2 * h2);
     if (iDark < 0.5) {
@@ -141,7 +142,7 @@ float3 horizon(float2 p) {
         // El centro se aclara: mezclado con el cuarto color, como de noche, dos tonos opuestos daban un verde sucio.
         day = mix(day, mix(tone, mix(tone / max(max(tone.r, tone.g), max(tone.b, 0.001)), float3(1.0), 0.40), exp(-cx * cx) * 0.75), clamp(ins * side * 0.90, 0.0, 1.0));
         day = mix(day, float3(1.0), clamp(hot * 0.80, 0.0, 1.0));
-        float seam = i > 0.5 ? exp(-left / 0.010) * 0.10 + exp(-left / 0.0025) * 0.10 : 0.0;
+        float seam = inL * (exp(-right / 0.010) * 0.08 + exp(-right / 0.0025) * 0.08) + inR * (exp(-left / 0.010) * 0.08 + exp(-left / 0.0025) * 0.08);
         day *= 1.0 - seam * (1.0 - tone * 0.5);
         return mix(day, float3(1.0), clamp(edge * 0.55, 0.0, 0.8));
     }

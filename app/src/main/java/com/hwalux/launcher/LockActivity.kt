@@ -827,6 +827,8 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
 
     /** La carátula que gira y las barras que bailan en la píldora: vista hija, para no repintar todo el reloj con ellas. */
     private val beat = DockBeat(ctx, d)
+    /** Las barritas del álbum abierto. */
+    private val pulse = DockBeat(ctx, d, true)
     private val charge = LockCharge(ctx, d)
     /** Cobertura, Wi‑Fi y batería con el dibujo de Hwalux, en el sitio de los del teléfono. */
     var marks = !editing && LockActivity.marksWanted(ctx)
@@ -847,6 +849,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         setWillNotDraw(false)
         addView(beat, LayoutParams(LayoutParams.MATCH_PARENT, beat.tall))
         music.beat = beat
+        addView(pulse, LayoutParams(LayoutParams.MATCH_PARENT, pulse.tall)); music.pulse = pulse
         addView(charge, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         charge.bare = { if (awake) invalidate() }
     }
@@ -893,7 +896,7 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
     }
     /** Vuelve de la cámara: ya estaba a la vista, sin volver a nacer ni enseñar la ayuda. */
     fun instant() { birth?.cancel(); born = 1f; waiting = false; awakeAt = SystemClock.uptimeMillis() - 6000L; invalidate() }
-    fun rest() { if (marks) phone.stop(); plugWatch(false); removeCallbacks(again); beat.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
+    fun rest() { if (marks) phone.stop(); plugWatch(false); removeCallbacks(again); beat.live = false; pulse.live = false; keys.stop(); removeCallbacks(keyHold); keyOn = LockKeys.NONE; awake = false; tilt.stop(); removeCallbacks(tick); removeCallbacks(half); birth?.cancel(); born = 0f; removeCallbacks(hold); removeCallbacks(calm); calm.run() }
     /** Sigue subiendo hasta desvanecerse. Desde el borde, el sistema corta el gesto a medias: sin esto se quedaba a la vista, parado, al salir el PIN. */
     private fun rise(v: Float) { quick(900L); back.start(lift, height * 0.36f, max(0f, -v), 0.34f, 1f, 0.5f) }
     /** No se desbloqueó: todo vuelve a su sitio. */
@@ -985,9 +988,15 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
             sceneRect.set(g.rect); veil = g.veil
             backdrop.photo(g.small, sceneRect, 16f * d, veil > 0.1f, g.moving)
         } else if (made != null) {
-            val sc = max(w / made.width.toFloat(), h / made.height.toFloat()) * (if (framed) 1f else 1.08f); val dw = made.width * sc; val dh = made.height * sc
-            // Uno de cristal, por el mismo sitio que en la primera página.
-            val left = if (framed) (w - dw) / 2f else min(0f, tilt.x * 6f * d); val up = -(dh - h) / 2f + (if (framed) 0f else tilt.y * 6f * d)
+            val centered = !framed && made.width * h <= made.height * w * 1.05f
+            val sc = max(w / made.width.toFloat(), h / made.height.toFloat()) * (if (framed) 1f else if (centered) 1.04f else 1.08f); val dw = made.width * sc; val dh = made.height * sc
+            // Horizonte va centrado en bloqueo y escritorio; los demás fondos de cristal arrancan como en la primera página.
+            val left = when {
+                framed -> (w - dw) / 2f
+                centered -> (-(dw - w) / 2f + tilt.x * 6f * d).coerceIn(min(0f, w - dw), 0f)
+                else -> min(0f, tilt.x * 6f * d)
+            }
+            val up = (-(dh - h) / 2f + if (framed) 0f else tilt.y * 6f * d).coerceIn(min(0f, h - dh), 0f)
             sceneRect.set(left, up, left + dw, up + dh)
             if (!hidden) { c.drawBitmap(made, null, sceneRect, scenePaint); if (veil > 0f) c.drawColor((veil * 255f).toInt() shl 24) }
             backdrop.photo(made, sceneRect, 16f * d, veil > 0.1f)
@@ -1093,15 +1102,15 @@ internal class LockView(ctx: Context, private val fast: FastRoll, private val ed
         val edge = if (scroll > 0.5f && full > 0f && album <= 0f) start else -h.toFloat()
         cards.top(c, all, w, start + 16f * d - scroll, listSeen * full * cards.under(start - scroll, edge, d * 0.6f), soft, tilt.x, tilt.y)
         cards.draw(c, all, w, start + above + song + 40f * d * album - scroll, h * (if (keysShown) 0.87f else 0.915f), h.toFloat(), listSeen, soft, tilt.x, tilt.y, listing || pulling, full, edge)
-        music.draw(c, w, h, start + above - scroll, shows, soft, tilt.x, tilt.y, cards.under(start + above - scroll, edge, d * 1.6f))
+        // La vista de la píldora y la de las barritas no están dentro de este lienzo: se les dice dónde quedan.
+        music.frame.setScale(s, s, w / 2f, h * 0.45f); music.frame.postTranslate(0f, -lift * 0.6f)
+        music.outer = seen; beat.live = awake && !saver; pulse.live = awake && !saver
+        music.draw(c, w, h, start + above - scroll, shows, soft, tilt.x, tilt.y, cards.under(start + above - scroll, edge, d * 1.6f), base + (if (tall || block) 6f else 44f) * d)
         listTall = above + song + cards.tall + 8f * d
         val keying = keysShown && keys.step()
         if (keysShown) { keys.place(w, h); keys.draw(c, soft, tilt.x, tilt.y, born.coerceIn(0f, 1f)) }
         music.tight = keysShown; music.calm = saver
         val side = if (keysShown) 97f * d else 40f * d
-        // La vista de la píldora no está dentro de este lienzo: se le dice dónde queda.
-        music.frame.setScale(s, s, w / 2f, h * 0.45f); music.frame.postTranslate(0f, -lift * 0.6f)
-        music.outer = seen; beat.live = awake && !saver
         music.dock(c, side, w - side, h - 58f * d, born.coerceIn(0f, 1f), soft, tilt.x, tilt.y)
         // La ayuda se enseña un momento y se va. Con los botones, debajo de ellos.
         val hintY = if (keysShown) h - 16f * d else h * 0.945f

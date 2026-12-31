@@ -15,6 +15,7 @@ El acceso a notificaciones es opcional y sirve para los números sobre los icono
 [bloqueo] El widget de música guarda por defecto solo la última canción y su carátula reducida en un archivo privado del teléfono, junto con el artista, la app y los tiempos de reproducción. Se excluye de las copias de seguridad. Desactiva «Recordar la última canción» para borrar el archivo. El widget y la cápsula eligen la música según la app que reproduce.
 [bloqueo] Si activas los banners de cristal, Hwalux muestra los avisos importantes mientras el teléfono está desbloqueado. El texto permanece en memoria mientras se muestra. Con tu permiso, desactiva los banners del sistema y restaura el ajuste anterior cuando apagas la opción.
 Si enciendes el panel de avisos (experimental), enseña el contenido de tus avisos con el teléfono desbloqueado. Se lee al abrirlo, queda solo en memoria y se olvida al cerrarlo. Si respondes desde ahí, el texto se entrega a la app del aviso, y a nadie más. Al abrirse toma una imagen de la pantalla para ponerla desenfocada detrás; no se guarda ni se envía. Para mover el brillo y fijar o soltar el giro, Android pide el permiso de modificar ajustes del sistema, que Hwalux usa solo para esas dos cosas.
+Si enciendes el botón para girar, Hwalux escucha el acelerómetro mientras usas una app con el giro bloqueado, solo para saber si el teléfono está de lado. Esas lecturas no se guardan ni se envían.
 La cápsula puede enseñar temporizadores, descargas y rutas. Lo lee de los avisos que esas apps mantienen fijos mientras duran; no lo guarda ni lo envía.
 Si tocas Grabar en el panel de controles, Android pide tu consentimiento en cada sesión. Hwalux graba solo vídeo (sin audio ni micrófono), lo guarda en Películas/Hwalux en tu teléfono y muestra un aviso y un cronómetro en la cápsula para detenerlo; no envía nada.
 
@@ -40,6 +41,7 @@ Las notas que escribes en Hwalux se guardan solo en tu teléfono y no se envían
 
 # Widgets de otras aplicaciones
 Los widgets que añadas pertenecen a sus aplicaciones y siguen sus propias políticas de privacidad.
+El widget Foto guarda dentro de la app una copia reducida de la foto que elijas. No pide permiso para ver las demás, no entra en las copias de seguridad, no se envía y se borra al quitar el widget.
 El de la Galería de Huawei funciona dentro de Hwalux y busca tus fotos con el permiso de Hwalux. Solo se pide si añades ese widget, y puedes negarte. Hwalux no mira, guarda ni envía esas fotos.
 
 # Medida de fluidez

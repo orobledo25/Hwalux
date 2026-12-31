@@ -181,7 +181,7 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
 
     /** Fila con título, subtítulo opcional y un control a la derecha. */
     fun row(title: String, sub: String?, trailing: View?, onClick: (() -> Unit)? = null, color: Int = text): LinearLayout {
-        val r = LinearLayout(ctx)
+        val r = if (trailing is Segments) SegmentRow(ctx, title, sub, trailing) else LinearLayout(ctx)
         r.orientation = LinearLayout.HORIZONTAL
         r.gravity = Gravity.CENTER_VERTICAL
         r.minimumHeight = px(56f)
@@ -228,7 +228,7 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
 
     /** Control segmentado tipo píldora. */
     fun segmented(options: List<String>, selected: Int, onChange: (Int) -> Unit): LinearLayout {
-        val box = LinearLayout(ctx)
+        val box = Segments(ctx)
         box.orientation = LinearLayout.HORIZONTAL
         val pad = px(3f)
         box.setPadding(pad, pad, pad, pad)
@@ -295,6 +295,67 @@ class GlassUi(private val ctx: Context, val dark: Boolean) {
             leftMargin = -px(10f); rightMargin = -px(10f)
         })
         return box
+    }
+}
+
+/** Ancho de un texto con la letra del teléfono, incluido el tamaño que haya elegido el usuario. */
+private fun wide(ctx: Context, t: String, sp: Float, weight: Int): Float = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, ctx.resources.displayMetrics)
+    typeface = Typeface.create(Typeface.DEFAULT, weight, false)
+}.measureText(t)
+
+/** Opciones en una fila. Sabe cuánto necesita para que ningún nombre se corte, ni siquiera el elegido, que va en negrita. */
+class Segments(context: Context) : LinearLayout(context) {
+    private val d = resources.displayMetrics.density
+    private fun names() = (0 until childCount).mapNotNull { (getChildAt(it) as? TextView)?.text?.toString() }
+    private fun size() = if (childCount > 4) 12.5f else 14f
+    private fun air() = if (childCount > 4) 3f else 10f
+
+    /** El ancho con todas las casillas iguales. */
+    fun wants(): Int = kotlin.math.ceil((names().maxOfOrNull { wide(context, it, size(), 600) } ?: 0f) + 2f * air() * d + 1f).toInt() * childCount + paddingLeft + paddingRight
+
+    override fun onMeasure(w: Int, h: Int) {
+        // Si ni a todo el ancho caben iguales, cada casilla según su nombre y con menos margen: antes que puntos suspensivos.
+        val tight = MeasureSpec.getMode(w) != MeasureSpec.UNSPECIFIED && MeasureSpec.getSize(w) < wants()
+        // Con la letra del teléfono muy grande puede no bastar: se encoge lo justo.
+        val sum = if (tight) names().sumOf { wide(context, it, size(), 600).toDouble() }.toFloat() else 0f
+        val fit = if (tight) ((MeasureSpec.getSize(w) - paddingLeft - paddingRight - 8f * d * childCount) / sum).coerceIn(0.6f, 1f) else 1f
+        val px = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, size(), resources.displayMetrics) * fit
+        for (i in 0 until childCount) {
+            val v = getChildAt(i) as? TextView ?: continue
+            if (kotlin.math.abs(v.textSize - px) > 0.5f) v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+            val side = ((if (tight) 3f else air()) * d).roundToInt()
+            if (v.paddingLeft != side) v.setPadding(side, v.paddingTop, side, v.paddingBottom)
+            (v.layoutParams as LayoutParams).weight = if (tight) wide(context, v.text.toString(), size(), 600) * fit + 8f * d else 1f
+        }
+        super.onMeasure(w, h)
+    }
+}
+
+/**
+ * Título y opciones en la misma línea solo si caben los dos con holgura. Si no, las opciones bajan a su propia línea, a todo el ancho:
+ * al lado de una explicación larga, el texto quedaba en una columna estrecha y los nombres, cortados.
+ */
+private class SegmentRow(context: Context, private val title: String, private val sub: String?, private val seg: Segments) : LinearLayout(context) {
+    private val d = resources.displayMetrics.density
+    private val fixed = seg.layoutParams?.width ?: 0
+
+    override fun onMeasure(w: Int, h: Int) {
+        val side = maxOf(fixed, seg.wants())
+        val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight - side - 14f * d
+        // La explicación, en dos líneas como mucho; el 1.8 deja sitio a los cortes de palabra.
+        val beside = wide(context, title, 16f, 400) <= room && (sub == null || wide(context, sub, 13f, 400) <= room * 1.8f)
+        val o = if (beside) HORIZONTAL else VERTICAL
+        if (orientation != o) orientation = o
+        for (i in 0 until childCount) {
+            val v = getChildAt(i); val p = v.layoutParams as LayoutParams
+            if (v === seg) {
+                p.width = if (beside) side else MATCH_PARENT
+                p.leftMargin = if (beside) (14f * d).roundToInt() else 0
+                p.topMargin = if (beside) 0 else (10f * d).roundToInt(); p.bottomMargin = if (beside) 0 else (4f * d).roundToInt()
+            } else { p.width = if (beside) 0 else MATCH_PARENT; p.weight = if (beside) 1f else 0f }
+        }
+        super.onMeasure(w, h)
     }
 }
 

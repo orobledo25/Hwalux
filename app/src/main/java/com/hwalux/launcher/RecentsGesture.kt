@@ -72,7 +72,7 @@ class RecentsGesture : AccessibilityService() {
                 return
             }
             if (intent.action == Safety.HOME_CHANGED) { Banners.sync(context); recentsMade = false; if (!Safety.isHome(context)) stepDown() }
-            else if (intent.action == Intent.ACTION_SCREEN_OFF) { Banners.hide(); overLock = null; abort(); dropIdle.run(); hide(); island?.update(); LockActivity.dimmed(); LockActivity.open(context) }
+            else if (intent.action == Intent.ACTION_SCREEN_OFF) { Banners.hide(); overLock = null; abort(); dropIdle.run(); hide(); island?.update(); turner?.asleep(); LockActivity.dimmed(); LockActivity.open(context) }
             else if (intent.action == Intent.ACTION_SCREEN_ON) LockActivity.lit(context)
         }
     }
@@ -88,7 +88,7 @@ class RecentsGesture : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             // El aviso puede llegar tarde, con el teléfono ya bloqueado otra vez: entonces no va con esta pantalla.
             if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) { LockSound.unlocked(); LockActivity.close() }
-            island?.update(); forgetOld()
+            island?.update(); turner?.awake(); forgetOld()
             show(false)
         }
     }
@@ -130,6 +130,7 @@ class RecentsGesture : AccessibilityService() {
         try { audio.addOnModeChangedListener(mainExecutor, calls) } catch (_: Throwable) { }
         shadeSet(Shade.wanted(this)); volumeSet(VolumeKeys.wanted(this))
         if (islandOn(this)) island = MusicIsland(this).also { it.start() }
+        turnSet(TurnButton.wanted(this))
         if (HomeActivity.current?.inFront == true) show(false)
         HomeActivity.current?.serviceChanged()
         // Hwalux acaba de arrancar (una actualización, un reinicio, el sistema lo cerró) con el teléfono ya bloqueado: el aviso de que se
@@ -161,6 +162,12 @@ class RecentsGesture : AccessibilityService() {
         if (on == (volume != null)) return
         if (on) volume = VolumeKeys(this) { shade }.also { it.start() } else { volume?.stop(); volume = null }
     }
+    /** El botón para girar con el giro bloqueado, si está encendido. */
+    private var turner: TurnButton? = null
+    private fun turnSet(on: Boolean) {
+        if (on == (turner != null)) return
+        if (on) turner = TurnButton(this).also { it.start() } else { turner?.stop(); turner = null }
+    }
     override fun onKeyEvent(e: android.view.KeyEvent): Boolean = volume?.key(e) ?: false
     private fun islandSet(on: Boolean) {
         if (on && island == null) island = MusicIsland(this).also { it.start() }
@@ -171,7 +178,7 @@ class RecentsGesture : AccessibilityService() {
         Banners.sync(this, leaving = true)
         // Lo apagó la persona (o él mismo, al dejar de hacer falta): no hay que avisar de nada.
         if (!closing) getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).edit().putBoolean(EXPECTED, false).apply()
-        abort(); dropIdle.run(); hide(); lockEdge(null); islandSet(false); volumeSet(false); shadeSet(false); forgetOld(true)
+        abort(); dropIdle.run(); hide(); lockEdge(null); islandSet(false); volumeSet(false); turnSet(false); shadeSet(false); forgetOld(true)
         if (instance === this) instance = null
         HomeActivity.current?.serviceChanged()
         main.removeCallbacks(hungUp); try { audio.removeOnModeChangedListener(calls) } catch (_: Throwable) { }
@@ -185,7 +192,7 @@ class RecentsGesture : AccessibilityService() {
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
         Banners.hide()
-        island?.update()
+        island?.update(); turner?.turned()
         if (c.orientation == Configuration.ORIENTATION_LANDSCAPE) { abort(); hide() }
         else if (strip == null) show(false)
     }
@@ -204,7 +211,7 @@ class RecentsGesture : AccessibilityService() {
         if (pkg != packageName && HomeActivity.current?.inFront != true && Pause.wants(this, pkg)) { Pause.rest(this); return }
         // Solo está pasando por detrás de la app que lleva el dedo: cuenta cuando se suelte hacia él.
         if (pkg == packageName && cls == HomeActivity::class.java.name && (NativeOpen.holding || handing)) { heldSeen = true; return }
-        island?.front = pkg; volume?.moved(pkg)
+        island?.front = pkg; volume?.moved(pkg); turner?.moved(ComponentName(pkg, cls))
         overLock = if (pkg == packageName) null else ComponentName(pkg, cls); overAt = SystemClock.uptimeMillis(); seen = overLock
         overLock?.let { if (!showsLocked(it) && !getSystemService(android.os.PowerManager::class.java).isInteractive && getSystemService(KeyguardManager::class.java).isKeyguardLocked) LockActivity.buried(this) }
         if (pkg != packageName) sheetArrived()
@@ -1268,7 +1275,7 @@ class RecentsGesture : AccessibilityService() {
 
     /** El escritorio se queda: lo que avisó mientras pasaba por detrás vale desde ahora. */
     private fun settleHeld() {
-        if (heldSeen) { heldSeen = false; island?.front = packageName; volume?.moved(packageName); overLock = null; overAt = SystemClock.uptimeMillis(); seen = null; Relay.away(); settleTrail() }
+        if (heldSeen) { heldSeen = false; island?.front = packageName; volume?.moved(packageName); turner?.moved(ComponentName(packageName, HomeActivity::class.java.name)); overLock = null; overAt = SystemClock.uptimeMillis(); seen = null; Relay.away(); settleTrail() }
         if (heldShown) { heldShown = false; homeShown(true) }
         if (heldDrawn) { heldDrawn = false; homeDrawn() }
     }
@@ -2153,7 +2160,7 @@ class RecentsGesture : AccessibilityService() {
     }
 
     companion object {
-        private const val EMUI_LAUNCHER = "com.huawei.android.launcher"
+        internal const val EMUI_LAUNCHER = "com.huawei.android.launcher"
         /** Estaba encendido y nadie lo apagó: si el teléfono lo apaga, el escritorio avisa. */
         const val EXPECTED = "service_expected"
         /** El gesto de abajo lo recoge Hwalux ahora mismo: la barra no hace falta para nada en el escritorio. */
@@ -2413,7 +2420,7 @@ class RecentsGesture : AccessibilityService() {
         fun tapLock(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("tap_lock", false)
 
         /** Algo más que el gesto necesita el servicio. */
-        private fun others(ctx: Context) = tapLock(ctx) || LockActivity.wanted(ctx) || islandOn(ctx) || Shade.wanted(ctx) || VolumeKeys.wanted(ctx) || Banners.wanted(ctx)
+        private fun others(ctx: Context) = tapLock(ctx) || LockActivity.wanted(ctx) || islandOn(ctx) || Shade.wanted(ctx) || VolumeKeys.wanted(ctx) || TurnButton.wanted(ctx) || Banners.wanted(ctx)
 
         /** La cápsula de música está pedida. */
         fun islandOn(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean("music_island", false)
@@ -2424,6 +2431,9 @@ class RecentsGesture : AccessibilityService() {
         fun lendShade(e: MotionEvent): Boolean = instance?.shade?.lend(e) ?: false
         fun shadeChanged(ctx: Context) { instance?.let { it.shadeSet(Shade.wanted(ctx)); it.shade?.renew() } }
         fun volumeChanged(ctx: Context) { instance?.volumeSet(VolumeKeys.wanted(ctx)) }
+        /** El escritorio asoma: ya no se pide la pantalla de lado. */
+        fun turnDone() { instance?.turner?.giveBack() }
+        fun turnChanged(ctx: Context) { instance?.turnSet(TurnButton.wanted(ctx)) }
         fun islandChanged(ctx: Context) { instance?.islandSet(islandOn(ctx)) }
         /** Cambió su forma: se quita y se vuelve a poner con la nueva. */
         fun islandRestyle(ctx: Context) { instance?.let { it.islandSet(false); it.islandSet(islandOn(ctx)) } }

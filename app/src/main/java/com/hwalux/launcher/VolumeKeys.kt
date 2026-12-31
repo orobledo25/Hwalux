@@ -34,7 +34,8 @@ import java.util.concurrent.Executors
  *
  * Android solo entrega esas teclas, antes que a nadie, a un servicio de accesibilidad que lo pida. Se piden solo con esto encendido, y de
  * todas las que lleguen se miran las dos de volumen: cualquier otra sigue su camino sin leerse. Tampoco se tocan cuando son para otra
- * cosa: el timbre, una alarma, la cámara (ahí disparan), el sonido que suena en otro aparato o el teléfono bloqueado. En una llamada
+ * cosa: el timbre, una alarma, la cámara (ahí disparan), el sonido que suena en otro aparato, WhatsApp con el teléfono en vibración (ahí
+ * devuelven el sonido a los estados) o el teléfono bloqueado. En una llamada
  * mueven su volumen y no el de la música.
  */
 internal class VolumeKeys(private val svc: AccessibilityService, private val panel: () -> Shade?) {
@@ -115,9 +116,14 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
     private fun ours(): Boolean = try {
         // En una videollamada la cámara también está en uso, pero ahí nadie dispara con las teclas.
         val m = audio.mode; val talk = m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION
-        !km.isKeyguardLocked && (m == AudioManager.MODE_NORMAL && lenses.isEmpty() || talk && "camera" !in app) &&
+        !km.isKeyguardLocked && (talk || !wakes()) && (m == AudioManager.MODE_NORMAL && lenses.isEmpty() || talk && "camera" !in app) &&
             audio.activePlaybackConfigurations.none { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM || it.audioAttributes.usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE } && (talk || !elsewhere())
     } catch (_: Throwable) { false }
+    /**
+     * En vibración o silencio, WhatsApp enseña los estados sin sonido hasta que recibe una de estas teclas. Quedárnosla los dejaba mudos,
+     * por mucho que subiera el volumen: ahí la tecla es suya, y sale el control del teléfono.
+     */
+    private fun wakes() = app in SILENT_APPS && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
     /** Lo que suena está en una tele o un altavoz con su propio volumen. */
     private fun elsewhere(): Boolean = try {
         svc.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(svc, BadgeService::class.java)).firstOrNull()?.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
@@ -345,6 +351,7 @@ internal class VolumeKeys(private val svc: AccessibilityService, private val pan
         private const val TAG = "HwaluxPanel"
         /** Encendido por la persona en Ajustes → Avisos. */
         const val ON = "volume_keys"
+        private val SILENT_APPS = setOf("com.whatsapp", "com.whatsapp.w4b")
         fun wanted(ctx: Context) = ctx.getSharedPreferences(HomeSettings.FILE, Context.MODE_PRIVATE).getBoolean(ON, false)
         /** Alrededor de la barra, para su sombra y para cuando se hincha. */
         private const val EDGE = 24f

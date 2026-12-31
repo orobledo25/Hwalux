@@ -251,14 +251,16 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
     private var born = 1f
     private val wall = RectF()
     private val body = Path(); private val neck = Path()
+    /** Más finas y juntas, para el panel de lado. */
+    var slim = false
     /** [solo], de 0 a 1: la elegida va al centro y se ensancha; la otra se aparta y desaparece. */
     /** [home]: el centro de la pareja en reposo; al quedarse sola una, va al de la pantalla. [clear]: cuánto se ha destapado lo de detrás. */
     fun draw(c: Canvas, w: Int, bottom: Float, soft: Shader, alpha: Float, solo: Float, near: Shader?, home: Float = w / 2f, clear: Float = solo) {
         val s = solo.coerceIn(0f, 1f); bared = clear.coerceIn(0f, 1f); sharp = if (bared > 0f) near else null; val other = if (chosen === light) sound else light
-        val apart = (WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
-        seat(chosen, w / 2f * s + (home + apart) * (1f - s), (WIDE + (ALONE - WIDE) * s) * d, bottom)
+        val one = if (slim) SLIM else WIDE; val apart = (if (slim) PAIR - SLIM else WIDE + 18f) / 2f * d * (if (chosen === light) -1f else 1f)
+        seat(chosen, w / 2f * s + (home + apart) * (1f - s), (one + (ALONE - one) * s) * d, bottom)
         val left = (1f - 1.7f * s).coerceIn(0f, 1f); val far = home - apart * (1f + 0.5f * s)
-        seat(other, far, WIDE * d * (0.8f + 0.2f * left), bottom)
+        seat(other, far, one * d * (0.8f + 0.2f * left), bottom)
         if (alpha > 0f) { if (left > 0f) bar(c, other, soft, alpha * left); bar(c, chosen, soft, alpha) }
         // Escondida no se puede tocar.
         if (left < 1f) other.box.setEmpty()
@@ -423,6 +425,9 @@ internal class Levels(private val ctx: Context, private val d: Float, private va
         const val HIGH = 176f
         /** Ancho de cada una, en dp. */
         private const val WIDE = 64f
+        private const val SLIM = 50f
+        /** Lo que ocupan las dos finas, en dp. */
+        const val PAIR = 112f
         /** Y de la que se está moviendo, sola en el centro. */
         private const val ALONE = 84f
         private const val PAUSED = "bright_auto_paused"

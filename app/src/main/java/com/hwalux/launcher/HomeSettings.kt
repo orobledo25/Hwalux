@@ -16,6 +16,8 @@ class HomeSettings(
     val tintPct: Int,
     val saver: Boolean,
     val dockGlass: Boolean,
+    /** Cómo es el fondo del dock: 0 cristal, 1 repisa, 2 horizonte. */
+    val dockStyle: Int,
     val widgetGlass: Boolean,
     val drawer: Boolean,
     /** Hora, fecha y temperatura con letras de cristal. */
@@ -42,6 +44,7 @@ class HomeSettings(
                 tintPct = p.getInt("tint_pct", 14).coerceIn(0, 60),
                 saver = p.getBoolean("saver", false),
                 dockGlass = p.getBoolean("dock_glass", true),
+                dockStyle = p.getInt("dock_style", 0).coerceIn(0, 2),
                 widgetGlass = p.getBoolean("widget_glass", true),
                 drawer = p.getBoolean("drawer_mode", false),
                 holdMs = when (p.getInt("hold", 1)) { 0 -> 400L; 2 -> 1000L; else -> 700L },

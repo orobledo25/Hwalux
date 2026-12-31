@@ -157,7 +157,7 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     val switches = Switches(ctx) { redraw() }
     /** Lo que se mueve en la tarjeta de música; aquí solo se dibuja su cristal. */
     val face = SongFace(ctx, d, dark)
-    private inner class Tile(val id: Switches.Id, val round: Boolean) {
+    private inner class Tile(val id: Switches.Id, var round: Boolean) {
         val box = RectF(); var lit = -1f; var push = 0f
         val glow = Spring { v -> lit = v; redraw() }; val squash = Spring { v -> push = v; redraw() }
         /** Al cambiar tiembla como gelatina: se ensancha mientras se achata y al revés, cada vez menos. */
@@ -224,6 +224,27 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
         }
         val ky = song.bottom - KEYS * d; for (i in 0..2) { keys[i * 2] = song.centerX() + (i - 1) * 46f * d; keys[i * 2 + 1] = ky }
     }
+
+    /**
+     * Con el teléfono de lado, desde [x]: música, conexiones y barras en una fila, y debajo los accesos, grandes. Primero los que se usan viendo
+     * algo; los demás asoman por abajo y se llega a ellos deslizando ([top] sube con el dedo): todos a la vez se veían apretados.
+     * [face]: el ancho de la tarjeta de música, el mismo que de pie.
+     */
+    fun placeWide(x: Float, face: Float, top: Float) {
+        val g = GAP * d; val high = Levels.HIGH * d; val tall = (high - g) / 2f; val x2 = x + face + g; val w2 = PILL * d
+        song.set(x, top, x + face, top + high)
+        wide[0].box.set(x2, top, x2 + w2, top + tall); wide[1].box.set(x2, top + tall + g, x2 + w2, top + high)
+        barsX = x2 + w2 + g + Levels.PAIR * d / 2f; barsFoot = top + high
+        wide[2].round = true; wide[3].round = true; right = x + span(face, d)
+        val cell = (right - x) / LYING.size; val s = minOf(ROUND * d, cell - 7f * d); val y = barsFoot + 26f * d
+        for ((i, t) in lying.withIndex()) { val cx = x + cell * (i % LYING.size + 0.5f); val at = y + (i / LYING.size) * ROW * d; t.box.set(cx - s / 2f, at, cx + s / 2f, at + s) }
+        foot = lying.last().box.bottom + 24f * d
+        val ky = song.bottom - KEYS * d; for (i in 0..2) { keys[i * 2] = song.centerX() + (i - 1) * 46f * d; keys[i * 2 + 1] = ky }
+    }
+    var right = 0f; private set
+    /** Dónde acaba el último nombre, de lado. */
+    var foot = 0f; private set
+    private val lying by lazy { LYING.map { k -> tiles.first { it.id == k } } + small.filter { it.id !in LYING } }
 
     /** Cada pieza entra un poco después que la anterior. [k]: de 0 a 1, cuánto se ve la página. */
     private fun part(k: Float, i: Int): Float { val q = (k * 1.45f - i * 0.028f).coerceIn(0f, 1f); return q * q * (3f - 2f * q) }
@@ -369,7 +390,12 @@ internal class ControlDeck(ctx: Context, private val d: Float, private val dark:
     /** 0 anterior, 1 pausa, 2 siguiente, 3 la tarjeta; -1, ninguno. */
     fun key(x: Float, y: Float): Int { for (i in 0..2) if (hypot(x - keys[i * 2], y - keys[i * 2 + 1]) < 22f * d) return i; return if (song.contains(x, y)) 3 else -1 }
 
-    companion object { const val SIDE = 20f; const val GAP = 12f; const val KEYS = 28f; private const val ROUND = 60f; private const val ROW = 88f
+    companion object {
+        private const val PILL = 146f
+        private val LYING = listOf(Switches.Id.DATA, Switches.Id.DND, Switches.Id.TORCH, Switches.Id.SOUND, Switches.Id.ROTATE, Switches.Id.RECORD)
+        /** El ancho de los controles con el teléfono de lado. */
+        fun span(face: Float, d: Float) = face + (2 * GAP + PILL + Levels.PAIR) * d
+        const val SIDE = 20f; const val GAP = 12f; const val KEYS = 28f; private const val ROUND = 60f; private const val ROW = 88f
         /** Hasta dónde llega la luz del dedo, en dp. */
         private const val REACH = 128f
         /** Los mismos dos tonos que [hueOf], con el frente un poco más claro mientras avanza. */

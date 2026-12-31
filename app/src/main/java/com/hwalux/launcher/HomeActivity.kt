@@ -472,6 +472,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
 
     override fun onStart() {
         super.onStart()
+        RecentsGesture.turnDone()
         // Con «atrás» es la app la que se va, y el sistema mete el escritorio de lado sin que se le pueda pedir otra cosa: se veían su
         // animación y, a la vez, la ventana volviendo a su icono. El escenario enseña solo la segunda, desde antes de que empiece la otra.
         val calm = !home.held && isHome && !RecentsGesture.openingNotice && !RecentsGesture.browsing && !LockActivity.present && systemMoves
@@ -682,9 +683,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
     }
     /** El escritorio nace: con la huella, desde el lector y con su luz; si no, de arriba abajo con el recorrido de siempre. */
     private fun enter() {
-        val drop = LockActivity.byTouch && getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("unlock_touch", 0) == 1
+        val style = if (LockActivity.byTouch) getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getInt("unlock_touch", 0) else 0
+        // «Ninguna»: con la huella, el escritorio aparece ya en su sitio. El recorrido de luz tiene su propio interruptor.
+        if (style == 2) { home.endRise(); if (waveOn) home.playWave(); return }
+        val drop = style == 1
         val touch = drop || waveOn && LockActivity.byTouch
-        home.playRise(touch, drop); if (waveOn && !touch) home.playWave()
+        home.playRise(touch, drop)
+        // La Onda ya trae su luz desde el lector. La Gota no, y sin esto el recorrido no salía nunca con la huella.
+        if (waveOn && (drop || !touch)) home.playWave()
     }
     private val waveOn: Boolean get() = getSharedPreferences(HomeSettings.FILE, MODE_PRIVATE).getBoolean("unlock_wave", true)
 
@@ -1012,11 +1018,11 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
     }
 
-    private fun pickPhoto() {
+    private fun pickPhoto(code: Int = REQ_PHOTO) {
         val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
         try {
             @Suppress("DEPRECATION")
-            startActivityForResult(Intent.createChooser(i, L("Elige una foto", "Choose a photo")), REQ_PHOTO)
+            startActivityForResult(Intent.createChooser(i, L("Elige una foto", "Choose a photo")), code)
         } catch (_: Throwable) { toast(L("No hay galería disponible", "No gallery available")) }
     }
 
@@ -1502,24 +1508,46 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         } catch (_: Throwable) { emptyList() }
     }
 
+    /** Los iconos de los accesos llegan aparte: pedirlos al abrir el menú retrasaba su salida. */
+    private fun shortcutPics(sc: List<android.content.pm.ShortcutInfo>, own: List<HomeView.MenuEntry>) {
+        val side = (24f * resources.displayMetrics.density).toInt()
+        Thread {
+            val la = getSystemService(android.content.pm.LauncherApps::class.java)
+            val pics = sc.map { s ->
+                try {
+                    la.getShortcutIconDrawable(s, resources.displayMetrics.densityDpi)?.let { dr ->
+                        val b = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                        dr.setBounds(0, 0, side, side); dr.draw(android.graphics.Canvas(b)); b.prepareToDraw(); b
+                    }
+                } catch (_: Throwable) { null }
+            }
+            runOnUiThread { for (i in own.indices) own[i].pic = pics[i]; home.invalidate() }
+        }.start()
+    }
+
     override fun longPressApp(app: AppInfo, x: Float, y: Float) {
         val m = model ?: return
         val inFolder = m.folderOf(app)
         val list = ArrayList<HomeView.MenuEntry>()
         val pin = app.shortcut != null
+        // Primero lo que coloca la app, luego cómo abrirla y, al final, lo que la quita.
         if (!pin) list.add(tile(5, L("Información", "Info"), G_INFO))
         if (m.isInDock(app)) list.add(tile(1, L("Quitar dock", "Off dock"), G_DOCK)) else list.add(tile(2, L("Al dock", "To dock"), G_DOCK))
         list.add(tile(3, L("Carpeta", "Folder"), G_FOLDER))
-        if (pin) list.add(tile(10, L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
-        if (Edition.huawei) { list.add(e(8, L("Ventana flotante", "Floating window"), false, G_FLOAT)); list.add(e(9, L("Pantalla dividida", "Split screen"), false, G_SPLIT)) }
-        if (!pin && app.user == null && hasWidgets(app)) list.add(e(11, "Widgets", false, G_WIDGET))
+        if (inFolder != null) list.add(tile(4, L("Sacar", "Take out"), G_OUT))
+        if (!pin && app.user == null && hasWidgets(app)) list.add(tile(11, "Widgets", G_WIDGET))
+        if (Edition.huawei) { list.add(tile(8, L("Flotante", "Floating"), G_FLOAT)); list.add(tile(9, L("Dividir", "Split"), G_SPLIT)) }
+        // Con cajón de apps, quitarla del escritorio no la desinstala.
+        if (drawerMode) list.add(tile(7, L("Quitar", "Remove"), G_REMOVE, true))
+        if (pin) list.add(tile(10, if (drawerMode) L("Borrar", "Delete") else L("Quitar", "Remove"), G_TRASH, true)) else if (removable(app)) list.add(tile(6, L("Desinstalar", "Uninstall"), G_TRASH, true))
+        // Los accesos de la propia app, con sus iconos.
+        val sc = if (pin) emptyList() else shortcutsOf(app)
+        val own = sc.mapIndexed { i, s -> HomeView.MenuEntry(100 + i, (s.shortLabel ?: s.longLabel ?: "").toString(), own = true) }
+        list.addAll(own)
+        if (own.isNotEmpty()) shortcutPics(sc, own)
         // Solo en las de bancos y en las ya elegidas: en las demás estorbaría.
         val rests = app.component.packageName in Pause.apps(this)
         if (!pin && Pause.ready(this) && (rests || Pause.looksLikeBank(app))) list.add(e(12, if (rests) L("No pausar Hwalux aquí", "Don’t pause Hwalux here") else L("Pausar Hwalux aquí", "Pause Hwalux here"), false, G_KEY))
-        val sc = if (pin) emptyList() else shortcutsOf(app)
-        for (i in sc.indices) list.add(e(100 + i, (sc[i].shortLabel ?: sc[i].longLabel ?: "").toString(), false, G_OUT))
-        if (inFolder != null) list.add(e(4, L("Sacar de la carpeta", "Remove from folder"), false, G_OUT))
-        if (drawerMode) list.add(e(7, L("Quitar del escritorio", "Remove from home screen"), false, G_REMOVE))
         menu(x, y, app.label, list) { id ->
             if (id == 10) { removePin(app); return@menu }
             if (id == 11) { pickWidget(from = app); return@menu }
@@ -1554,9 +1582,15 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         if (folder.big) list.add(tile(4, L("Abrir", "Open"), G_FOLDER))
         list.add(tile(1, L("Renombrar", "Rename"), G_EDIT))
         list.add(tile(3, L("Tamaño", "Size"), G_RESIZE))
-        list.add(tile(2, L("Deshacer", "Ungroup"), G_REMOVE, true))
+        list.add(tile(2, L("Deshacer", "Ungroup"), G_APART, true))
+        // Los dos estilos, a la vista: se elige mirando.
+        if (folder.canNest) {
+            list.add(HomeView.MenuEntry(5, L("Iguales", "Same size"), look = LOOK_EVEN, on = !folder.nested))
+            list.add(HomeView.MenuEntry(6, L("Grandes y 4", "Large and 4"), look = LOOK_NEST, on = folder.nested))
+        }
         menu(x, y, folder.name, list) { id ->
             when (id) {
+                5, 6 -> { home.restyle(folder, id == 6); m.save(); return@menu }
                 1 -> { renameFolder(folder); return@menu }
                 2 -> m.dissolveFolder(folder)
                 3 -> home.startResize(folder)
@@ -1749,6 +1783,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         list.add(tile(4, L("Apilar", "Stack"), G_WIDGET))
         if (info?.configure != null) list.add(tile(3, L("Configurar", "Configure"), G_CONFIG))
         if (info?.provider?.className == ClockWidget::class.java.name) list.add(tile(6, L("Estilo", "Style"), G_CONFIG))
+        if (info?.provider?.className == PhotoWidget::class.java.name) list.add(tile(8, L("Foto", "Photo"), G_IMAGE))
         if (info?.provider?.className in WidgetTint.WEARERS) list.add(tile(7, "Color", G_THEME))
         list.add(tile(2, L("Quitar", "Remove"), G_REMOVE, true))
         if (widget.stackSize > 1) list.add(e(5, L("Quitar toda la pila (${widget.stackSize})", "Remove the whole stack (${widget.stackSize})"), true, G_TRASH))
@@ -1779,6 +1814,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
                 }
                 6 -> { clockStyle(); return@menu }
                 7 -> { widgetColor(); return@menu }
+                8 -> { photoStyle(widget.widgetId); return@menu }
                 3 -> {
                     val go = {
                         try { widgetHost.startAppWidgetConfigureActivityForResult(this, widget.widgetId, 0, REQ_RECONFIG, null) }
@@ -1798,6 +1834,26 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             box.addView(WidgetTint.picker(this, ui) { home.refresh() }, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.px(10f) })
         }
     }
+
+    /** Forma y foto de un widget de foto. Sin desenfocar: la forma se ve cambiar en él. */
+    private fun photoStyle(id: Int) {
+        val ui = GlassUi(this, home.dark)
+        fun lp(top: Float) = LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.px(top); rightMargin = ui.px(10f) }
+        var sheet: android.app.Dialog? = null
+        sheet = PalettePicker.sheet(this, ui, home.dark, L("Foto", "Photo"), L("La forma se adapta al tamaño del widget", "The shape adapts to the widget’s size"), blurDp = 0f) { box ->
+            box.addView(ui.segmented(PhotoWidget.SHAPES, PhotoView.shapeOf(this, id)) { i -> PhotoWidget.setShape(this, id, i); home.invalidate() }, lp(0f))
+            box.addView(ui.row(L("Elegir otra foto", "Choose another photo"), L("Hwalux guarda una copia reducida solo para este widget", "Hwalux keeps a smaller copy just for this widget"), null, { sheet?.dismiss(); pickFor(id) }), lp(12f))
+        }
+    }
+
+    /** Toque en el widget de foto: sin foto, la pide; con ella abre la galería. En el panel no hay menú, así que ahí abre sus opciones. */
+    fun photoTapped(id: Int, has: Boolean) {
+        if (!has) { pickFor(id); return }
+        if (model?.widgets()?.any { id in it.allIds() } != true) { photoStyle(id); return }
+        try { startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) { photoStyle(id) }
+    }
+
+    private fun pickFor(id: Int) { PhotoWidget.wait(this, id); pickPhoto(REQ_SHAPED) }
 
     /** Forma, cristal y grosor del reloj del escritorio. La hoja no desenfoca nada: cada cambio se ve en el propio reloj. */
     private fun clockStyle() {
@@ -1958,7 +2014,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         val cells = Triple(home.gridSpec, home.cellWidthPx, home.cellHeightPx)
         // Con la hoja encima, el escritorio deja de animarse.
         home.paused = true
-        WidgetPickerSheet(this, home.dark, from != null, { if (from != null) widgetsOf(from) else awm.installedProviders }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
+        WidgetPickerSheet(this, home.dark, from != null, { if (from != null) widgetsOf(from) else awm.installedProviders.filter { it.provider.packageName != packageName } }, { p -> spansFor(p, cells) }, { p, sx, sy -> pickedSpan = Pair(sx, sy); beginAddWidget(p) }, {
             home.paused = !resumedNow; home.invalidate()
         }, if (toSide) L("Toca uno para añadirlo al panel", "Tap one to add it to the panel") else null).show()
     }
@@ -2049,6 +2105,7 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         }
         createWidgetView(w)
         home.refresh()
+        if (info.provider.className == PhotoWidget::class.java.name) home.post { pickFor(id) }
         if (w.page != home.currentPageIndex) home.goToPage(w.page)
         // Con la página llena, el icono del que salió no cabe a su lado: se dice dónde queda.
         if (b != null) (m.items.firstOrNull { it is AppItem && it.app.key == b.key } as? AppItem)?.let {
@@ -2105,6 +2162,14 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
             REQ_PHOTO -> {
                 val uri = data?.data
                 if (resultCode == RESULT_OK && uri != null) FramingActivity.start(this, uri, REQ_FRAME)
+            }
+            REQ_SHAPED -> {
+                val uri = data?.data; val id = PhotoWidget.waiting(this)
+                PhotoWidget.wait(this, -1)
+                if (resultCode == RESULT_OK && uri != null && id >= 0) Thread {
+                    val ok = PhotoWidget.save(applicationContext, id, uri)
+                    runOnUiThread { if (ok) PhotoView.reload(id) else toast(L("No se pudo usar esa imagen", "Couldn’t use that image")) }
+                }.start()
             }
             REQ_FRAME -> if (resultCode == RESULT_OK) {
                 syncWallpaper()
@@ -2215,5 +2280,6 @@ class HomeActivity : Activity(), HomeView.Host, AppDrawer.Host, SidePanel.Host {
         private const val REQ_MEDIA = 47
         private const val REQ_PHOTO = 45
         private const val REQ_FRAME = 46
+        private const val REQ_SHAPED = 48
     }
 }

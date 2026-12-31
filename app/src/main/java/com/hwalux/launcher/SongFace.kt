@@ -71,7 +71,7 @@ internal class SongFace(ctx: Context, private val d: Float, private val dark: Bo
         alpha = 0f; PowerSave.read(ctx)
     }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(((MeasureSpec.getSize(w) - (2 * ControlDeck.SIDE + ControlDeck.GAP) * d) / 2f).toInt(), (Levels.HIGH * d).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(((minOf(MeasureSpec.getSize(w), MeasureSpec.getSize(h)) - (2 * ControlDeck.SIDE + ControlDeck.GAP) * d) / 2f).toInt(), (Levels.HIGH * d).toInt())
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { card.set(0f, 0f, w.toFloat(), h.toFloat()); art.set(14f * d, 14f * d, 72f * d, 72f * d); pivotX = w / 2f; pivotY = h / 2f }
     override fun hasOverlappingRendering() = true
 

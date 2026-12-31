@@ -15,6 +15,7 @@ Notification access is optional and is used for the numbers on the icons. The ap
 [bloqueo] By default the music widget stores just the latest song, a reduced cover image, artist, app and playback times in a private file on your phone, excluded from backups. Turn off “Remember the last song” to delete the file. The widget and capsule select music by player app.
 [bloqueo] If you enable glass banners, Hwalux displays important notifications while the phone is unlocked. The text stays in memory while displayed. With your permission, Hwalux turns off system banners and restores the previous setting when you disable this feature.
 If you turn on the notification panel (experimental), it shows what your notifications say while the phone is unlocked. They are read when it opens, stay only in memory and are forgotten when it closes. If you reply from it, the text goes to the app that sent the notification and to nobody else. When it opens it takes an image of the screen to show it blurred behind; it is neither saved nor sent. To change brightness and to lock or unlock rotation, Android asks for the permission to modify system settings, which Hwalux uses only for those two things.
+If you turn on the rotate button, Hwalux listens to the accelerometer while you use an app with rotation locked, only to know whether the phone is sideways. Those readings are neither saved nor sent.
 The capsule can show timers, downloads and routes. It reads them from the notifications those apps keep up while they last; it neither saves nor sends them.
 If you tap Record in the controls panel, Android asks for your consent each session. Hwalux records video only (no audio or microphone), saves it locally in Movies/Hwalux and shows a notification and capsule timer to stop it; nothing is sent.
 
@@ -40,6 +41,7 @@ The notes you write in Hwalux are kept only on your phone and are not sent to an
 
 # Widgets from other apps
 Widgets you add belong to their apps and follow those apps' own privacy policies.
+The Photo widget keeps a smaller copy of the photo you choose inside the app. It asks for no permission to see the others, is left out of backups, is not sent, and is deleted when you remove the widget.
 Huawei's Gallery widget runs inside Hwalux and looks for your photos with Hwalux's permission. It is only requested if you add that widget, and you can say no. Hwalux doesn't look at, save or send those photos.
 
 # Smoothness measurement

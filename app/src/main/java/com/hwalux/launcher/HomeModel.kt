@@ -56,15 +56,23 @@ class FolderItem(var name: String, val apps: MutableList<AppInfo>, private var s
     override fun setSpan(x: Int, y: Int) { sx = x.coerceIn(1, maxX); sy = y.coerceIn(1, maxY) }
 
     val big: Boolean get() = sx > 1 || sy > 1
-    companion object { const val MAX_X = 5 }
+    companion object { const val MAX_X = 5; const val CLUSTER = 4 }
     /** Ancha y con pocas apps: dos filas de iconos más grandes en vez de tres con huecos. */
     private val roomy: Boolean get() = sx >= 3 && sy == 2 && apps.size <= 2 * (sx + 1)
+    /** Estilo «grandes + 4»: una app por celda y, si no caben todas, la última casilla se parte en cuatro pequeñas. Solo con dos filas. */
+    var nested = false
+    val canNest: Boolean get() = sx > 1 && sy == 2
+    private val nests: Boolean get() = nested && canNest
+    /** La última casilla lleva el grupo de pequeñas. Al tocarla se abre la carpeta: a ese tamaño no se acierta con una sola. */
+    val cluster: Boolean get() = nests && apps.size > sx * 2
     /** Casillas a la vista en una carpeta grande: 3 por cada 2 celdas. */
-    val slotCols: Int get() = when { sx == 1 -> 1; roomy -> if (apps.size <= 2 * sx) sx else sx + 1; else -> sx * 3 / 2 }
-    val slotRows: Int get() = if (sy == 1) 1 else if (roomy) 2 else 3
-    val slots: Int get() = slotCols * slotRows
-    /** Apps que se ven y se tocan directamente; las demás, al abrirla. */
-    val directApps: Int get() = minOf(apps.size, slots)
+    val slotCols: Int get() = when { sx == 1 -> 1; nests -> sx; roomy -> if (apps.size <= 2 * sx) sx else sx + 1; else -> sx * 3 / 2 }
+    val slotRows: Int get() = if (sy == 1) 1 else if (nests || roomy) 2 else 3
+    val slots: Int get() = slotCols * slotRows + if (cluster) CLUSTER - 1 else 0
+    /** Apps que se ven sin abrirla. */
+    val shownApps: Int get() = minOf(apps.size, slots)
+    /** Las que además se abren desde fuera; las demás, al abrirla. */
+    val directApps: Int get() = if (cluster) slotCols * slotRows - 1 else shownApps
 }
 
 class WidgetItem(var widgetId: Int, var provider: ComponentName, var sx: Int, var sy: Int) : HomeItem() {
@@ -223,7 +231,7 @@ class HomeModel(private val context: Context) {
                         item = when {
                             list.isEmpty() -> null
                             list.size == 1 -> AppItem(list[0])
-                            else -> FolderItem(p[1], list, fx, fy)
+                            else -> FolderItem(p[1], list, fx, fy).apply { nested = p.getOrNull(8) == "1" }
                         }
                         posAt = 3
                     }
@@ -470,7 +478,7 @@ class HomeModel(private val context: Context) {
             }
             sb.append('\t').append(it.page).append('\t').append(it.col).append('\t').append(it.row)
             when (it) {
-                is FolderItem -> sb.append('\t').append(it.spanX).append('\t').append(it.spanY)
+                is FolderItem -> { sb.append('\t').append(it.spanX).append('\t').append(it.spanY); if (it.nested) sb.append("\t1") }
                 is WidgetItem -> {
                     sb.append('\t').append(it.sx).append('\t').append(it.sy).append('\t')
                     for (k in it.stack.indices) { if (k > 0) sb.append(','); sb.append(it.stack[k].first).append('|').append(it.stack[k].second.flattenToString()) }

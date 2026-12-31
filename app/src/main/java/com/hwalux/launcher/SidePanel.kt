@@ -106,7 +106,32 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
 
     private val board = Board()
     private val list = LinearLayout(context)
-    private val scroll = ScrollView(context)
+    /** Cede el gesto vertical al widget debajo cuando su lista aún tiene recorrido, igual que HomeView. */
+    private val scroll = object : ScrollView(context) {
+        private var sx = 0f; private var sy = 0f
+        private var childTakes = false
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            if (editing) return super.onInterceptTouchEvent(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y; childTakes = false }
+                MotionEvent.ACTION_MOVE -> {
+                    if (childTakes) return false
+                    val dx = e.x - sx; val dy = e.y - sy
+                    val s = slotAt(sx + left, sy + top)
+                    val v = s?.view as? SafeWidgetView
+                    if (v != null && (v.live?.holding == true || (abs(dy) > slop * 0.5f && abs(dy) >= abs(dx) && widgetScrolls(s, v, sx + left, sy + top, if (dy < 0f) 1 else -1)))) {
+                        childTakes = true; return false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> childTakes = false
+            }
+            return super.onInterceptTouchEvent(e)
+        }
+    }
+    private fun widgetScrolls(s: Slot, v: SafeWidgetView, px: Float, py: Float, dir: Int): Boolean {
+        val k = max(s.k, 0.1f)
+        return try { v.canScrollAt((boardX(px) - s.left) / k, (boardY(py) - s.top) / k, dir) } catch (_: Throwable) { false }
+    }
     private val title = TextView(context)
     private val empty = TextView(context)
     private val buttons = LinearLayout(context)
@@ -123,9 +148,10 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
         isClickable = true
         clipChildren = false
         setAccessibilityPaneTitle(L("Panel de widgets", "Widget panel"))
-        title.text = "Widgets"; title.textSize = 30f
-        title.typeface = Typeface.create(Typeface.DEFAULT, 700, false)
-        title.setPadding(px(22f), px(14f), px(22f), px(10f))
+        // La fecha, pequeña y tenue: qué es este panel ya lo dicen los propios widgets.
+        title.textSize = 15f; title.gravity = Gravity.CENTER_VERTICAL
+        title.typeface = Typeface.create(Typeface.DEFAULT, 500, false)
+        title.setPadding(px(22f), 0, px(76f), 0)
         empty.text = L("Aquí van los widgets que tú elijas, aparte de los del escritorio.", "The widgets you choose go here, separate from the home screen ones.")
         empty.textSize = 16f; empty.setPadding(px(22f), px(4f), px(22f), px(10f)); empty.setLineSpacing(0f, 1.12f)
         buttons.gravity = Gravity.CENTER
@@ -134,7 +160,7 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
         buttons.addView(addButton)
         doneButton.text = L("Listo", "Done"); doneButton.setPadding(px(18f), px(8f), px(18f), px(8f))
         val head = FrameLayout(context); head.clipChildren = false
-        head.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        head.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, px(48f)))
         head.addView(more, LayoutParams(px(48f), px(48f), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(10f) })
         head.addView(doneButton, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = px(20f) })
         list.orientation = LinearLayout.VERTICAL; list.clipChildren = false
@@ -164,7 +190,7 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
 
     private fun restyle() {
         val fg = if (dark) Color.WHITE else 0xFF16181D.toInt()
-        title.setTextColor(fg); empty.setTextColor(if (dark) 0xCCFFFFFF.toInt() else 0xB3000000.toInt())
+        title.setTextColor(if (dark) 0xA6FFFFFF.toInt() else 0x8C000000.toInt()); empty.setTextColor(if (dark) 0xCCFFFFFF.toInt() else 0xB3000000.toInt())
         more.color = if (dark) 0x8CFFFFFF.toInt() else 0x73000000
         for (b in arrayOf(addButton, doneButton)) {
             b.setTextColor(fg)
@@ -275,6 +301,7 @@ class SidePanel(context: Context, private val host: Host) : FrameLayout(context)
     private fun reveal() {
         // Se cerró con una app de aquí abierta: nada puede quedar escondido ni encogido.
         window(-1, 1f, false)
+        title.text = Lang.longDate().format(java.util.Date()).replaceFirstChar { it.titlecase(java.util.Locale.getDefault()) }
         build(); visibility = VISIBLE
         scroll.scrollTo(0, 0); refreshChrome(); dress()
     }

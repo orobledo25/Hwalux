@@ -41,7 +41,11 @@ object WidgetTint {
     fun index(ctx: Context) = prefs(ctx).getInt(KEY, 0).coerceIn(0, SET.size - 1)
 
     /** El líquido de la batería: con una paleta rojiza parecería que se acaba, así que ahí se queda el de siempre. */
-    val liquid: Tone get() { val h = FloatArray(3); Color.colorToHSV(now.day.a, h); return if (h[1] > 0.3f && (h[0] < 17f || h[0] > 338f)) HWALUX.day else now.day }
+    val liquid: Tone get() = if (reddish) HWALUX.day else now.day
+    private val reddish: Boolean get() { val h = FloatArray(3); Color.colorToHSV(now.day.a, h); return h[1] > 0.3f && (h[0] < 17f || h[0] > 338f) }
+
+    /** El de los menús del escritorio y la luz de lo elegido. Nunca rojo: ahí parecería un aviso. */
+    fun menu(dark: Boolean): Int = (if (reddish) HWALUX else now).let { if (dark) it.night.ink else it.day.ink }
 
     /** Vuelve a mirar el ajuste y el fondo. */
     fun sync(ctx: Context) {

@@ -196,6 +196,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     var underWindow = false
         set(v) { if (field == v) return; field = v; if (!v) { lightClock.stir(); invalidate() } }
     private var dockGlass = true
+    private var dockStyle = 0
     private var widgetGlass = true
     var iconPx = (54 * d).roundToInt()
         private set
@@ -208,7 +209,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         showLabels = s.labels; showFolderLabels = s.folderLabels; showClock = s.clock
         blurDp = s.blurDp.toFloat(); refractDp = s.refractDp.toFloat(); tint = s.tintPct / 100f
         ownSaver = s.saver; holdMs = s.holdMs
-        dockGlass = s.dockGlass
+        dockGlass = s.dockGlass; dockStyle = s.dockStyle
         widgetGlass = s.widgetGlass
         clampScroll(); sceneRev++
         invalidate()
@@ -824,7 +825,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (it is AppItem && it.app.key == app.key) { found = it.app; targetRect(it, r); r.offset(-scrollX0, 0f); break }
                 if (it !is FolderItem) continue
                 val k = it.apps.indexOfFirst { a -> a.key == app.key }
-                if (k < 0 || k >= (if (it.big) it.directApps else 9)) continue
+                if (k < 0 || k >= (if (it.big) it.shownApps else 9)) continue
                 found = it.apps[k]; miniSlot(it, targetRect(it, RectF()), k, r); r.offset(-scrollX0, 0f); break
             }
         }
@@ -1756,7 +1757,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val f = v.folder
         val r = RectF(anim[f] ?: targetRect(f, RectF())); r.offset(-scrollX0, 0f)
         val k = f.apps.indexOf(v.apps[i])
-        if (k >= 0 && k < (if (f.big) f.directApps else 9)) { miniSlot(f, r, k, out); return true }
+        if (k >= 0 && k < (if (f.big) f.shownApps else 9)) { miniSlot(f, r, k, out); return true }
         miniSlot(f, r, if (f.big) f.slots - 1 else 8, out)
         return false
     }
@@ -1809,7 +1810,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val f = m.folderOf(app)
         if (f != null) {
             val k = f.apps.indexOf(app)
-            if (k >= (if (f.big) f.directApps else 9)) return
+            if (k >= (if (f.big) f.shownApps else 9)) return
             if (addDissolve(app.icon, miniSlot(f, targetRect(f, RectF()), k, RectF()), false, null, crush)) openHole(f, k)
             return
         }
@@ -2577,7 +2578,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                     pinchFrom = 0f
                     performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     pinchBack.start(pinchAmt, 0f, 0f, 0.34f * speed, 0.8f, 0.004f)
-                    host.longPressEmpty((e.getX(0) + e.getX(1)) / 2f, (e.getY(0) + e.getY(1)) / 2f)
+                    menuHit = HitEmpty; host.longPressEmpty((e.getX(0) + e.getX(1)) / 2f, (e.getY(0) + e.getY(1)) / 2f)
                 }
                 invalidate()
             }
@@ -3296,8 +3297,19 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         invalidate()
     }
 
-    /** Casilla k de una carpeta grande [f] dibujada en [r]: 3×3 en la de 2×2, 6×3 en la de 4×2 y 7×3 en la de 5×2. */
+    /** Casilla k de una carpeta grande [f] dibujada en [r]: 3×3 en la de 2×2, 6×3 en la de 4×2 y 7×3 en la de 5×2; o una de las cuatro pequeñas del final. */
     private fun bigSlot(f: FolderItem, r: RectF, k: Int, out: RectF): RectF {
+        val j = k - f.directApps
+        if (!f.cluster || j < 0) return wholeSlot(f, r, k, out)
+        wholeSlot(f, r, f.directApps, out)
+        val s = out.width() * 0.45f
+        val x = if (j % 2 == 0) out.left else out.right - s; val y = if (j < 2) out.top else out.bottom - s
+        out.set(x, y, x + s, y + s)
+        return out
+    }
+
+    /** Las casillas enteras: el grupo de pequeñas cuenta como una. */
+    private fun wholeSlot(f: FolderItem, r: RectF, k: Int, out: RectF): RectF {
         val nx = f.slotCols; val ny = f.slotRows
         val u = min(r.width() / nx, r.height() / ny)
         // Con dos filas, márgenes y huecos iguales.
@@ -3367,6 +3379,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private fun recordScene(w: Int, h: Int, t: Float) {
         settling = false; rectsSettling = false
         if (dive != null) settling = true
+        stepRestyle()
         if (pulseT >= 0f) {
             pulseT += frames60 / 60f / speed
             if (pulseT >= PULSE_S) pulseT = -1f
@@ -3405,11 +3418,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             bc.drawRenderNode(lightNode)
             bc.restore()
         } else {
-            // Una foto se encuadra en la pantalla y no se mueve, salvo que se pida. Un fondo de cristal se desplaza un poco con las páginas.
+            // Una foto se encuadra en la pantalla y no se mueve, salvo que se pida. Horizonte va siempre centrado; los demás fondos de cristal se desplazan con las páginas.
+            val centered = made && ph.width * h <= ph.height * w * 1.05f
             val moves = made || roam
-            val sc = max(w / ph.width.toFloat(), h / ph.height.toFloat()) * (if (moves) 1.08f else 1f)
+            val sc = max(w / ph.width.toFloat(), h / ph.height.toFloat()) * (if (centered) 1.04f else if (moves) 1.08f else 1f)
             val dw = ph.width * sc; val dh = ph.height * sc
-            val pf = if (moves && pages > 1) (scrollX0 / ((pages - 1) * w)).coerceIn(0f, 1f) else 0.5f
+            val pf = if (moves && !centered && pages > 1) (scrollX0 / ((pages - 1) * w)).coerceIn(0f, 1f) else 0.5f
             // En la primera página y en la última no sobra imagen por ese lado: sin tope, al inclinar se separaba del borde y por esa franja
             // se veía lo de detrás (la app que se está cerrando). El reloj del bloqueo tiene el mismo tope: al desbloquear, encajan.
             val left = (-(dw - w) * pf + if (moves) tilt.x * 6f * d else 0f).coerceIn(min(0f, w - dw), 0f)
@@ -3458,7 +3472,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             clockRect.set(marginX + 4 * d - scrollX0, gridTop + 4 * d, w - marginX - 4 * d - scrollX0, gridTop + 2 * cellH - 8 * d)
             clockRect.offset(tideAt(clockRect.centerX(), clockRect.centerY()), 0f)
         } else clockRect.setEmpty()
-        if (dockGlass) { glassRects.add(RectF(dockRect)); glassRadii.add(30f * d); glassPages.add(LOOSE) }
+        if (dockGlass && dockStyle == 0) { glassRects.add(RectF(dockRect)); glassRadii.add(30f * d); glassPages.add(LOOSE) }
         if (m != null) {
             val minGlassPage = max(0, floor(scrollX0 / w).toInt() - 1)
             val maxGlassPage = ceil((scrollX0 + w) / w).toInt()
@@ -4030,7 +4044,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     /** Hay más apps de las que se ven: tres puntos diminutos en el borde derecho de la carpeta. */
     private fun drawMore(c: Canvas, f: FolderItem, r: RectF, alpha: Float) {
-        if (f.apps.size <= f.slots || alpha <= 0.01f) return
+        if (f.cluster || f.apps.size <= f.slots || alpha <= 0.01f) return
         morePaint.alpha = (215 * alpha).roundToInt()
         val x = moreX(f, r)
         for (k in -1..1) c.drawCircle(x, r.centerY() + k * 5f * d, 1.4f * d, morePaint)
@@ -4039,13 +4053,27 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     /** A media distancia entre la última app y el borde. */
     private fun moreX(f: FolderItem, r: RectF): Float = (bigSlot(f, r, f.slotCols - 1, RectF()).right + r.right) / 2f
 
+    /** De dónde salen al abrir, y adónde vuelven, las que no se ven: los tres puntos o el centro del grupo de pequeñas. */
+    private fun moreBox(f: FolderItem, r: RectF, out: RectF) {
+        val x: Float; val y: Float
+        if (f.cluster) { wholeSlot(f, r, f.directApps, out); x = out.centerX(); y = out.centerY() } else { x = moreX(f, r); y = r.centerY() }
+        out.set(x - 4f * d, y - 4f * d, x + 4f * d, y + 4f * d)
+    }
+
     /** Carpeta grande: sus apps se abren desde aquí. */
     private fun drawBigFolder(c: Canvas, f: FolderItem, r: RectF) {
         val slot = RectF(); val next = RectF()
         val gap = holeIn(f)
-        drawMore(c, f, r, 1f)
-        for (k in 0 until min(f.slots, f.apps.size)) {
-            bigSlot(f, r, k, slot)
+        val n = f.shownApps
+        // Dónde estaban con el otro estilo, mientras cambia.
+        var was: Array<RectF>? = null
+        if (f === restyled) { f.nested = !f.nested; was = Array(f.shownApps) { bigSlot(f, r, it, RectF()) }; f.nested = !f.nested }
+        val e = if (was == null) 1f else menuEase.getInterpolation(restyleT)
+        val full = bmpPaint.alpha
+        drawMore(c, f, r, e)
+        for (k in 0 until max(n, was?.size ?: 0)) {
+            if (k < n) bigSlot(f, r, k, slot) else slot.set(was!![k])
+            if (was != null) { if (k < n && k < was.size) mix(slot, was[k], 1f - e); bmpPaint.alpha = (full * (if (k >= n) 1f - e else if (k >= was.size) e else 1f)).toInt() }
             if (gap in 0..k && k + 1 < f.slots) mix(slot, bigSlot(f, r, k + 1, next), holeSize())
             if (!isHidden(f.apps[k]) && !diving(f, f.apps[k])) {
                 // El icono tocado se hunde: se ve qué se va a abrir antes de soltar.
@@ -4054,6 +4082,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 c.drawBitmap(f.apps[k].icon, null, slot, bmpPaint)
             }
         }
+        bmpPaint.alpha = full
     }
 
     /** Nombres ya recortados por ancho: medir el texto en cada cuadro sale caro. */
@@ -4127,7 +4156,82 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         }
     }
 
+    // ---------------- Fondos del dock ----------------
+
+    private val dockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val dockPath = Path()
+    private var dockVeil: Shader? = null
+    private var dockThread: Shader? = null
+    private var dockKey = 0
+    /** El reflejo de cada icono, ya girado y desvanecido: hacerlo en cada cuadro pediría una capa por icono. */
+    private val mirrors = java.util.WeakHashMap<android.graphics.Bitmap, android.graphics.Bitmap>()
+    private val MIRROR = 0.40f
+    private fun mirrorOf(icon: android.graphics.Bitmap): android.graphics.Bitmap? = mirrors[icon] ?: try {
+        val src = if (icon.config == android.graphics.Bitmap.Config.HARDWARE) icon.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else icon
+        val b = android.graphics.Bitmap.createBitmap(src.width, (src.height * MIRROR).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.save(); c.translate(0f, src.height.toFloat()); c.scale(1f, -1f); c.drawBitmap(src, 0f, 0f, null); c.restore()
+        c.drawRect(0f, 0f, b.width.toFloat(), b.height.toFloat(), Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, b.height.toFloat(), 0x66000000, 0, Shader.TileMode.CLAMP)
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        })
+        b.prepareToDraw(); mirrors[icon] = b; b
+    } catch (_: Throwable) { null }
+
+    /** Los colores del hilo de luz y del velo, según el fondo. */
+    private fun tuneDock(): Int {
+        val tone = WidgetTint.menu(dark)
+        val key = java.util.Arrays.hashCode(intArrayOf(tone, width, height, dockStyle, dockRect.top.toInt(), iconPx, if (darkInk) 1 else 0))
+        if (key == dockKey && dockThread != null) return tone
+        dockKey = key
+        fun of(c: Int, a: Int) = (c and 0xFFFFFF) or (a shl 24)
+        // Sobre un fondo claro, un hilo blanco no se ve: ahí lleva el tono.
+        val hot = if (darkInk) tone else WidgetTint.blend(Color.WHITE, tone, 0.18f)
+        val l = if (dockStyle == 1) dockRect.left else 0f; val r = if (dockStyle == 1) dockRect.right else width.toFloat()
+        dockThread = LinearGradient(l, 0f, r, 0f, intArrayOf(of(hot, 0), of(hot, 120), of(hot, 230), of(hot, 120), of(hot, 0)), floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f), Shader.TileMode.CLAMP)
+        val body = WidgetTint.blend(Color.WHITE, tone, if (darkInk) 0.06f else 0.30f)
+        dockVeil = LinearGradient(0f, dockRect.top - 4f * d, 0f, height.toFloat(), of(body, if (darkInk) 120 else 62), of(body, if (darkInk) 40 else 12), Shader.TileMode.CLAMP)
+        return tone
+    }
+
+    /** Un hilo de luz con un resplandor corto alrededor, por [dockPath]. */
+    private fun drawThread(c: Canvas) {
+        dockPaint.style = Paint.Style.STROKE; dockPaint.strokeCap = Paint.Cap.ROUND; dockPaint.shader = dockThread
+        dockPaint.alpha = 20; dockPaint.strokeWidth = 9f * d; c.drawPath(dockPath, dockPaint)
+        dockPaint.alpha = 40; dockPaint.strokeWidth = 4f * d; c.drawPath(dockPath, dockPaint)
+        dockPaint.alpha = 255; dockPaint.strokeWidth = 1.2f * d; c.drawPath(dockPath, dockPaint)
+        dockPaint.shader = null; dockPaint.style = Paint.Style.FILL
+    }
+
+    /** Repisa: los iconos se apoyan en un canto de luz y se reflejan debajo. */
+    private fun drawShelf(c: Canvas, m: HomeModel, rects: List<RectF>) {
+        tuneDock()
+        val foot = dockRect.centerY() + iconPx / 2f; val y = foot + 3f * d; val r = RectF()
+        for (i in m.dock.indices) {
+            if (isHidden(m.dock[i])) continue
+            val s = rects[i]
+            // Al levantarlo, el reflejo se apaga.
+            val near = 1f - abs(s.bottom - foot) / (22f * d); if (near <= 0.02f) continue
+            val b = mirrorOf(m.dock[i].icon) ?: continue
+            r.set(s.left, y + 1.5f * d, s.right, y + 1.5f * d + s.height() * MIRROR)
+            bmpPaint.alpha = (255 * near).toInt(); c.drawBitmap(b, null, r, bmpPaint)
+        }
+        bmpPaint.alpha = 255
+        dockPath.rewind(); dockPath.moveTo(dockRect.left, y); dockPath.lineTo(dockRect.right, y); drawThread(c)
+    }
+
+    /** Horizonte: un velo de cristal que sube desde el borde de la pantalla y acaba en una curva muy abierta. */
+    private fun drawHorizon(c: Canvas) {
+        tuneDock()
+        val w = width.toFloat(); val top = dockRect.top - 4f * d; val side = dockRect.top + 12f * d
+        dockPath.rewind(); dockPath.moveTo(0f, side); dockPath.quadTo(w / 2f, 2f * top - side, w, side)
+        dockPath.lineTo(w, height.toFloat()); dockPath.lineTo(0f, height.toFloat()); dockPath.close()
+        dockPaint.shader = dockVeil; dockPaint.alpha = 255; c.drawPath(dockPath, dockPaint)
+        dockPath.rewind(); dockPath.moveTo(0f, side); dockPath.quadTo(w / 2f, 2f * top - side, w, side); drawThread(c)
+    }
+
     private fun drawDock(c: Canvas, m: HomeModel, rects: List<RectF>) {
+        if (dockGlass) when (dockStyle) { 1 -> drawShelf(c, m, rects); 2 -> drawHorizon(c) }
         val r = RectF()
         for (i in m.dock.indices) {
             if (isHidden(m.dock[i])) continue
@@ -4306,7 +4410,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         // desvanecido se quedan un instante en pantalla cuando la carpeta ya es un icono.
         val textA = (255 * ((min(folderFade, p) - 0.7f) / 0.3f).coerceIn(0f, 1f)).toInt()
         val pw = max(target.width(), 1f)
-        val nMini = if (f.big) f.directApps else min(9, f.apps.size)
+        val nMini = if (f.big) f.shownApps else min(9, f.apps.size)
         labelPaint.alpha = textA
         val r = RectF()
         val mini = RectF()
@@ -4348,7 +4452,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (k !in 0 until queue) continue
                 // Adónde va: su miniatura; si no cabe en el icono, los tres puntos; desde otra página, el centro.
                 if (morph) miniSlot(f, from, i, mini)
-                else if (f.big && !folderAway) { val mx = moreX(f, from); mini.set(mx - 4f * d, from.centerY() - 4f * d, mx + 4f * d, from.centerY() + 4f * d) }
+                else if (f.big && !folderAway) moreBox(f, from, mini)
                 else { val s = from.width() * 0.24f; mini.set(from.centerX() - s / 2f, from.centerY() - s / 2f, from.centerX() + s / 2f, from.centerY() + s / 2f) }
                 // Mientras le llega el turno viaja dentro del panel que se encoge, ya con el tamaño camino del de su
                 // sitio: si se encogiera con el panel quedaría más pequeña que su hueco y crecería al llegar (una estela).
@@ -4368,7 +4472,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 bmpPaint.alpha = 255
             } else if (f.big && i < panelPerPage && !folderAway) {
                 // Las demás salen de los tres puntos y vuelven a ellos.
-                val mx = moreX(f, from); mini.set(mx - 4f * d, from.centerY() - 4f * d, mx + 4f * d, from.centerY() + 4f * d)
+                moreBox(f, from, mini)
                 r.set(lerp(mini.left, r.left, p), lerp(mini.top, r.top, p), lerp(mini.right, r.right, p), lerp(mini.bottom, r.bottom, p))
                 val a = (p * 1.8f).coerceIn(0f, 1f)
                 bmpPaint.alpha = (255 * a * a).toInt()
@@ -4508,7 +4612,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     // ---------------- Menú de cristal (pulsación larga) ----------------
 
-    class MenuEntry(val id: Int, val label: String, val danger: Boolean = false, val icon: Int = 0, val tile: Boolean = false, val fx: Int = -1)
+    /** [look]: una opción que se ve dibujada (LOOK_…); [on]: es la que está puesta. [own]: un acceso de la propia app, con su icono [pic]. */
+    class MenuEntry(val id: Int, val label: String, val danger: Boolean = false, val icon: Int = 0, val tile: Boolean = false, val fx: Int = -1, val look: Int = 0, var on: Boolean = false, val own: Boolean = false) {
+        var pic: android.graphics.Bitmap? = null
+        /** Una fila de texto, a todo lo ancho. */
+        val row: Boolean get() = !tile && look == 0 && !own
+    }
 
     private var menuEntries: List<MenuEntry>? = null
     private var menuTitle: String? = null
@@ -4523,63 +4632,123 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     private var menuAnchorY = 0f
     private val menuNode = RenderNode("hg-menu")
     private val menuGlass = GlassMaterial(GlassMaterial.ONE)
-    private val menuText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16f * d }
+    private val menuText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15.5f * d }
     private val menuTileText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; textAlign = Paint.Align.CENTER }
     private val menuTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 13f * d; typeface = Typeface.create(Typeface.DEFAULT, 600, false)
     }
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val menuRowH get() = 48f * d
-    private val menuTileH get() = (if (menuFx) 124f else 74f) * d
+    private val menuRowH get() = 46f * d
+    private val menuTileH get() = (if (menuFx) 124f else 62f) * d
+    private val menuLookH get() = 84f * d
+    private val MENU_OWN = 45f
     /** El menú enseña transiciones en movimiento. */
     private val menuFx: Boolean get() = menuEntries?.any { it.fx >= 0 } == true
-    private val menuTitleH get() = if (menuTitle != null) 38f * d else 0f
+    private val menuTitleH get() = if (menuTitle != null) 34f * d else 0f
     private val menuEase = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     val isMenuOpen: Boolean get() = menuEntries != null
 
+    // De dónde sale: lo que se mantuvo pulsado, o nada si fue en un hueco.
+    private var menuHit: Hit? = null
+    private val menuSource = RectF()
+    /** El menú queda a un lado de lo elegido, sin pisarlo: puede ir unido a ello. */
+    private var menuTied = false
+    /** Forma de la que nace: una gota en el borde de lo elegido, o el menú anterior si este lo sustituye. */
+    private val menuSeed = RectF()
+    private var menuSwap = false
+    private val menuNow = RectF()
+    /** El orden del escritorio al abrirlo: si cambia, lo elegido ya no está donde estaba. */
+    private var menuRev = 0
+
+    private fun hitRect(h: Hit?): RectF? = when (h) {
+        is HitItem -> h.rect; is HitBigFolderApp -> h.rect; is HitDockApp -> h.rect; is HitPanelApp -> h.rect; else -> null
+    }
+    /** El nombre que ya se lee debajo de lo elegido: el menú no lo repite. */
+    private fun shownName(h: Hit?): String? = when (h) {
+        is HitItem -> when (val i = h.item) { is AppItem -> if (showLabels) i.app.label else null; is FolderItem -> if (showFolderLabels) i.name else null; else -> null }
+        is HitPanelApp -> if (showLabels) h.app.label else null
+        else -> null
+    }
+
     fun showMenu(x: Float, y: Float, title: String?, entries: List<MenuEntry>, onPick: (Int) -> Unit) {
         if (entries.isEmpty()) return
-        menuEntries = entries; menuTitle = title; menuPick = onPick; menuPressed = -1
-        var tiles = 0; for (e in entries) if (e.tile) tiles++
-        val rows = entries.size - tiles
-        val mw = max(240f * d, tiles * (if (menuFx) 88f else 68f) * d + 12f * d)
-        val mh = menuTitleH + (if (tiles > 0) menuTileH + 6f * d else 0f) + rows * menuRowH + (if (rows > 0) 8f * d else 6f * d) + 6f * d
+        val was = if (menuEntries != null && menuP > 0.5f && !menuNow.isEmpty) RectF(menuNow) else null
+        val name = shownName(menuHit)
+        menuEntries = entries; menuTitle = if (title == name) null else title; menuPick = onPick; menuPressed = -1
+        menuRev = HomeModel.revision
+        var tiles = 0; var looks = 0; var owns = 0; for (e in entries) if (e.tile) tiles++ else if (e.look != 0) looks++ else if (e.own) owns++
+        val rows = entries.size - tiles - looks - owns
+        // Muchos botones, en dos filas parejas: en una lista el menú no cabía junto al icono.
+        val across = if (tiles <= 5 || menuFx) tiles else (tiles + 1) / 2
+        val tileRows = if (tiles == 0) 0 else (tiles + across - 1) / across
+        val ownRows = (owns + 1) / 2
+        val pad = 8f * d
+        val mw = max(236f * d, across * (if (menuFx) 88f else 63f) * d + 2f * pad)
+        val mh = 2f * pad + menuTitleH + tileRows * menuTileH + (if (owns > 0) ownRows * MENU_OWN * d + 8f * d else 0f) + (if (looks > 0) menuLookH + 2f * d else 0f) + rows * menuRowH + (if (rows > 0 && entries.size > rows) 6f * d else 0f)
         val margin = 14f * d
-        var left = (x - mw / 2f).coerceIn(margin, width - margin - mw)
-        var top = y + 28f * d
-        var above = y - 28f * d
-        // El arco de la esquina del icono queda libre, fuera del menú.
-        budItem?.let { val r = targetRect(it, RectF()); top = max(top, r.bottom + 14f * d); above = min(above, r.top - 10f * d) }
+        val from = hitRect(menuHit)
+        // Sin pisar el nombre, que se sigue leyendo entre lo elegido y el menú.
+        var top = if (from != null) from.bottom + (if (name != null) 30f else 14f) * d else y + 20f * d
+        val above = if (from != null) from.top - 14f * d else y - 20f * d
         if (top + mh > height - insetBottom - margin) top = above - mh
         top = top.coerceIn(insetTop + margin, max(insetTop + margin, height - insetBottom - margin - mh))
-        if (left < margin) left = margin
+        val left = max(margin, min((from?.centerX() ?: x) - mw / 2f, width - margin - mw))
         menuRect.set(left, top, left + mw, top + mh)
-        // Celdas: primero los botones con icono (una fila), luego las filas de texto.
+        // Celdas: una fila de botones, luego las opciones dibujadas y después las filas de texto.
         val cells = Array(entries.size) { RectF() }
-        var yy = top + 6f * d + menuTitleH
+        var yy = top + pad + menuTitleH
         if (tiles > 0) {
-            val tw = (mw - 12f * d) / tiles
+            val tw = (mw - 2f * pad) / across
             var k = 0
-            for (i in entries.indices) if (entries[i].tile) {
-                cells[i].set(left + 6f * d + k * tw, yy, left + 6f * d + (k + 1) * tw, yy + menuTileH); k++
+            for (i in entries.indices) if (entries[i].tile) { val x = left + pad + (k % across) * tw; val y0 = yy + (k / across) * menuTileH; cells[i].set(x, y0, x + tw, y0 + menuTileH); k++ }
+            yy += tileRows * menuTileH
+        }
+        if (looks > 0) {
+            val gap = 8f * d; val lw = (mw - 2f * pad - gap * (looks - 1)) / looks
+            var k = 0
+            yy += 2f * d
+            for (i in entries.indices) if (entries[i].look != 0) { cells[i].set(left + pad + k * (lw + gap), yy, left + pad + k * (lw + gap) + lw, yy + menuLookH); k++ }
+            yy += menuLookH
+        }
+        if (owns > 0) {
+            val gap = 6f * d; val ow = (mw - 2f * pad - gap) / 2f; val oh = MENU_OWN * d
+            var k = 0
+            yy += 6f * d
+            for (i in entries.indices) if (entries[i].own) {
+                val x = left + pad + (k % 2) * (ow + gap); val y0 = yy + (k / 2) * oh
+                // El último, si va solo, ocupa la fila.
+                cells[i].set(x, y0, if (k == owns - 1 && k % 2 == 0) left + mw - pad else x + ow, y0 + oh - 5f * d); k++
             }
-            yy += menuTileH + 6f * d
+            yy += ownRows * oh + 2f * d
         }
+        if (rows > 0 && entries.size > rows) yy += 6f * d
         menuTileBottom = yy
-        for (i in entries.indices) if (!entries[i].tile) {
-            cells[i].set(left + 6f * d, yy, left + mw - 6f * d, yy + menuRowH); yy += menuRowH
-        }
+        for (i in entries.indices) if (entries[i].row) { cells[i].set(left + pad, yy, left + mw - pad, yy + menuRowH); yy += menuRowH }
         menuCells = cells
-        menuAnchorX = x.coerceIn(menuRect.left, menuRect.right)
-        menuAnchorY = if (top > y) menuRect.top else menuRect.bottom
+        menuSource.setEmpty(); if (from != null) menuSource.set(from)
+        menuTied = from != null && !RectF.intersects(menuRect, from)
+        menuAnchorX = (from?.centerX() ?: x).coerceIn(left + 40f * d, left + mw - 40f * d)
+        menuAnchorY = if (top + mh / 2f > (from?.centerY() ?: y)) top else top + mh
+        menuSwap = was != null
+        if (was != null) { menuSeed.set(was); menuP = 0f } else seedMenu(x, y)
         animateMenu(true)
-        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        if (resizing == null) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK) // por la esquina ya vibró
+    }
+
+    /** La gota de la que nace, y a la que vuelve. */
+    private fun seedMenu(x: Float, y: Float) {
+        if (!menuTied) { menuSeed.set(x - 10f * d, y - 10f * d, x + 10f * d, y + 10f * d); menuSeed.offset(menuAnchorX - x, if (menuSource.isEmpty) 0f else menuAnchorY - y); return }
+        val half = min(menuSource.width() * 0.3f, 34f * d)
+        val edge = if (menuAnchorY >= menuSource.bottom) menuSource.bottom - 7f * d else menuSource.top + 7f * d
+        menuSeed.set(menuAnchorX - half, edge - 6f * d, menuAnchorX + half, edge + 6f * d)
     }
 
     fun dismissMenu(animate: Boolean = true) {
         if (menuEntries == null) return
-        if (!animate) { menuAnim?.cancel(); menuEntries = null; menuP = 0f; invalidate(); return }
+        if (!animate) { menuAnim?.cancel(); menuEntries = null; menuP = 0f; menuNow.setEmpty(); invalidate(); return }
+        // Aunque sustituyera a otro, al cerrar vuelve a lo elegido.
+        if (menuSwap) { menuSwap = false; seedMenu(menuAnchorX, menuAnchorY) }
         animateMenu(false)
     }
 
@@ -4587,12 +4756,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         menuAnim?.cancel()
         val from = menuP
         val a = ValueAnimator.ofFloat(0f, 1f)
-        a.duration = dur(if (open) 260 else 180)
+        a.duration = dur(if (open) 380 else 240)
         a.interpolator = LinearInterpolator()
         a.addUpdateListener { v ->
             val t = v.animatedValue as Float
             menuP = lerp(from, if (open) 1f else 0f, menuEase.getInterpolation(t))
-            if (!open && t >= 1f) { menuEntries = null; menuP = 0f }
+            if (!open && t >= 1f) { menuEntries = null; menuP = 0f; menuNow.setEmpty() }
             invalidate()
         }
         a.start()
@@ -4633,97 +4802,194 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
 
     private fun pickMenu(e: MenuEntry) {
         val pick = menuPick
+        if (e.look != 0) {
+            // Se ve al momento y el menú sigue: así se comparan.
+            for (o in menuEntries ?: return) if (o.look != 0) o.on = o === e
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            pick?.invoke(e.id); menuRev = HomeModel.revision
+            invalidate(); return
+        }
         dismissMenu()
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         pick?.invoke(e.id)
     }
 
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val haloSpot = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** El color con el que está hecho [haloSpot]: solo se rehace al cambiar de fondo o de color. */
+    private var haloTone = 0
+    private fun haloOf(tone: Int) {
+        if (tone == haloTone) return
+        haloTone = tone; val c = tone and 0xFFFFFF
+        haloSpot.shader = android.graphics.RadialGradient(0f, 0f, 1f, intArrayOf(0xB0000000.toInt() or c, 0x6A000000 or c, c), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val litPath = Path()
+    private val menuShape = Path()
+    private val ownBox = RectF()
+    private val menuOwnText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13f * d }
+
     private fun drawMenu(canvas: Canvas) {
         val es = menuEntries ?: return
         val p = menuP
-        if (p <= 0.001f) return
-        val w = width; val h = height
-        dimPaint.color = Color.argb((p * 40).toInt(), 0, 0, 0)
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dimPaint)
-        // El menú nace desde el punto pulsado.
-        val sc = lerp(0.82f, 1f, p)
-        val r = RectF(
-            menuAnchorX + (menuRect.left - menuAnchorX) * sc, menuAnchorY + (menuRect.top - menuAnchorY) * sc,
-            menuAnchorX + (menuRect.right - menuAnchorX) * sc, menuAnchorY + (menuRect.bottom - menuAnchorY) * sc,
-        )
+        if (p <= 0.001f && !menuSwap) return
+        val shade = if (menuSwap) 1f else p
+        // El color sale del fondo, como el del reloj: un lavanda fijo desentonaba con los demás.
+        val brand = WidgetTint.menu(dark); haloOf(brand)
+        // Lo elegido sigue encendido mientras esté en su sitio: no si se arrastra, se movió o se abrió encima.
+        val hit = menuHit
+        val lit = !menuSource.isEmpty && !isDragging && panelApp == null && pulled == null && menuRev == HomeModel.revision && !(hit is HitItem && openFolder != null)
+        val app = when (hit) { is HitItem -> (hit.item as? AppItem)?.takeIf { !it.stretched }?.app; is HitBigFolderApp -> hit.app; is HitDockApp -> hit.app; is HitPanelApp -> hit.app; else -> null }
+        val item = if (app == null) (hit as? HitItem)?.item else null
+        val hole = lit && item != null
+        canvas.save()
+        if (hole) {
+            val cr = radiusOf(item!!, menuSource)
+            litPath.reset(); litPath.addRoundRect(menuSource, cr, cr, Path.Direction.CW); canvas.clipOutPath(litPath)
+        }
+        dimPaint.color = Color.argb((shade * 62).toInt(), 4, 4, 20)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
+        if (lit) {
+            val bare = item is WidgetItem && (widgetViews[item.widgetId] as? SafeWidgetView)?.bare == true
+            if (app != null) {
+                val k = menuSource.width() * 0.86f
+                haloSpot.alpha = (255 * shade).toInt()
+                canvas.save(); canvas.translate(menuSource.centerX(), menuSource.centerY()); canvas.scale(k, k); canvas.drawCircle(0f, 0f, 1f, haloSpot); canvas.restore()
+            } else if (item != null && !bare) {
+                val cr = radiusOf(item, menuSource)
+                haloPaint.color = brand; haloPaint.setShadowLayer(13f * d, 0f, 0f, (brand and 0xFFFFFF) or ((165 * shade).toInt() shl 24))
+                canvas.drawRoundRect(menuSource, cr, cr, haloPaint)
+            }
+        }
+        if (hole && !menuTied) { canvas.restore(); canvas.save() } // sin sitio a un lado, el menú va por encima
+
+        // La gota crece desde el borde de lo elegido hasta ser el menú. El cuello aguanta hasta casi el final y se suelta.
+        val r = menuNow; r.set(menuSeed); mix(r, menuRect, p)
+        val round = lerp(min(menuSeed.width(), menuSeed.height()) / 2f, 26f * d, min(1f, p * 1.4f))
+        val neck = if (menuTied && !menuSwap && lit) 1f - ((p - 0.74f) / 0.24f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) } else 0f
+        val gap = max(0f, if (menuAnchorY >= menuSource.bottom) r.top - menuSource.bottom else menuSource.top - r.bottom)
         menuGlass.dark = dark
         menuGlass.refractPx = (refractDp + 6f) * d
         menuGlass.bezelPx = 16f * d
         menuGlass.tint = if (dark) tint + 0.12f else tint + 0.32f
         menuGlass.chroma = 0.06f
-        menuGlass.shadow = p
-        drawGlass(canvas, menuNode, menuSoft, menuGlass, r, 24f * d, 28f * d, p)
+        menuGlass.shadow = shade
+        // Dos formas se unen cuando la mezcla pasa del doble de lo que las separa.
+        menuGlass.mergePx = if (neck > 0.001f) (8f * d + gap * 2.7f) * neck else 0f
+        drawGlass(canvas, menuNode, menuSoft, menuGlass, r, round, 28f * d, if (menuSwap) 1f else min(1f, p * 4f), also = if (neck > 0.001f) menuSeed else null, alsoRadius = 6f * d)
+        canvas.restore()
+        if (lit) {
+            // Encima de la gota, que nace por debajo.
+            if (app != null) { if (menuTied) canvas.drawBitmap(app.icon, null, menuSource, bmpPaint); if (menuTied) drawBadge(canvas, menuSource, badgeCount(app)) }
+            else if (item is FolderItem) drawBadge(canvas, menuSource, badgeCount(item.apps), radiusOf(item, menuSource))
+        }
 
-        val a = (255 * ((p - 0.3f) / 0.7f).coerceIn(0f, 1f)).toInt()
+        val seen = ((p - 0.42f) / 0.5f).coerceIn(0f, 1f)
+        val a = (255 * seen).toInt()
         if (a == 0) return
-        canvas.save()
-        canvas.translate(menuAnchorX, menuAnchorY); canvas.scale(sc, sc); canvas.translate(-menuAnchorX, -menuAnchorY)
         val fg = if (dark) Color.WHITE else 0xFF16181D.toInt()
-        val fg2 = if (dark) 0x99FFFFFF.toInt() else 0x8A000000.toInt()
-        val danger = 0xFFE84026.toInt()
+        val soft = if (dark) WidgetTint.blend(0xFFC6C9DA.toInt(), brand, 0.34f) else WidgetTint.blend(0xFF5E6276.toInt(), brand, 0.26f)
+        fun wash(alpha: Int) = (brand and 0xFFFFFF) or (alpha shl 24)
+        val hair = if (dark) 0x24FFFFFF else 0x16000000
+        fun ink(color: Int, k: Float = 1f): Int = (color and 0xFFFFFF) or ((Color.alpha(color) * seen * k).toInt() shl 24)
+        canvas.save()
+        menuShape.reset(); menuShape.addRoundRect(r, round, round, Path.Direction.CW); canvas.clipPath(menuShape)
+        // Un velo del mismo tono, apenas: más oscuro de noche, para que las letras blancas se lean.
+        fallbackPaint.color = ink(if (dark) (WidgetTint.blend(brand, 0xFF0A0E2C.toInt(), 0.45f) and 0xFFFFFF) or 0x34000000 else wash(0x14)); canvas.drawRect(r, fallbackPaint)
+        val sc = lerp(0.94f, 1f, p)
+        canvas.scale(sc, sc, menuAnchorX, menuAnchorY)
         val t = menuTitle
         if (t != null) {
-            menuTitlePaint.color = fg2; menuTitlePaint.alpha = a * Color.alpha(fg2) / 255
+            menuTitlePaint.color = ink(soft)
             val tt = TextUtils.ellipsize(t, menuTitlePaint, menuRect.width() - 36f * d, TextUtils.TruncateAt.END)
-            canvas.drawText(tt, 0, tt.length, menuRect.left + 18f * d, menuRect.top + 6f * d + menuTitleH * 0.62f, menuTitlePaint)
+            canvas.drawText(tt, 0, tt.length, menuRect.left + 18f * d, menuRect.top + 8f * d + menuTitleH * 0.62f, menuTitlePaint)
         }
-        var firstRow = true
+        var before: MenuEntry? = null
         for (i in es.indices) {
-            val cell = menuCells[i]
-            val col = if (es[i].danger) danger else fg
-            if (es[i].tile) {
-                if (i == menuPressed) {
-                    fallbackPaint.color = if (dark) 0x26FFFFFF else 0x1A000000
-                    canvas.drawRoundRect(cell, 16f * d, 16f * d, fallbackPaint)
-                }
-                if (es[i].fx >= 0) {
+            val e = es[i]; val cell = menuCells[i]; val last = before; before = e
+            val col = if (e.danger) soft else fg
+            if (e.look != 0) { drawLook(canvas, e, cell, i == menuPressed, ::ink, soft, fg, brand); continue }
+            if (e.own) {
+                fallbackPaint.color = ink(if (dark) (if (i == menuPressed) wash(0x4A) else 0x17FFFFFF) else wash(if (i == menuPressed) 0x2E else 0x12))
+                canvas.drawRoundRect(cell, 14f * d, 14f * d, fallbackPaint)
+                val s = 22f * d; val x = cell.left + 9f * d; val pic = e.pic
+                if (pic != null) { bmpPaint.alpha = a; ownBox.set(x, cell.centerY() - s / 2f, x + s, cell.centerY() + s / 2f); canvas.drawBitmap(pic, null, ownBox, bmpPaint); bmpPaint.alpha = 255 }
+                else drawGlyph(canvas, G_OUT, x + s / 2f, cell.centerY(), 16f * d, soft, a)
+                menuOwnText.color = ink(fg)
+                val lt = TextUtils.ellipsize(e.label, menuOwnText, cell.right - 8f * d - (x + s + 8f * d), TextUtils.TruncateAt.END)
+                canvas.drawText(lt, 0, lt.length, x + s + 8f * d, cell.centerY() + menuOwnText.textSize * 0.35f, menuOwnText)
+                continue
+            }
+            if (i == menuPressed) { fallbackPaint.color = ink(wash(if (dark) 0x38 else 0x1E)); canvas.drawRoundRect(cell, 18f * d, 18f * d, fallbackPaint) }
+            if (e.tile) {
+                if (e.fx >= 0) {
                     val box = RectF(cell.centerX() - 30f * d, cell.top + 6f * d, cell.centerX() + 30f * d, cell.top + 96f * d)
-                    PagePreview.draw(canvas, box, es[i].fx, dark, a)
-                    if (es[i].icon == G_CHECK) {
+                    PagePreview.draw(canvas, box, e.fx, dark, a)
+                    if (e.icon == G_CHECK) {
                         box.inset(-3f * d, -3f * d)
-                        glyphPaint.color = 0xFF8E8FFF.toInt(); glyphPaint.alpha = a; glyphPaint.strokeWidth = 2f * d
+                        glyphPaint.color = brand; glyphPaint.alpha = a; glyphPaint.strokeWidth = 2f * d
                         canvas.drawRoundRect(box, 14f * d, 14f * d, glyphPaint)
                     }
-                    menuTileText.color = col; menuTileText.alpha = a
-                    canvas.drawText(es[i].label, cell.centerX(), cell.top + 115f * d, menuTileText)
+                    menuTileText.color = ink(col)
+                    canvas.drawText(e.label, cell.centerX(), cell.top + 115f * d, menuTileText)
                     postInvalidateOnAnimation()
                     continue
                 }
-                // Círculo de cristal claro con el icono, y el nombre debajo.
-                val cx = cell.centerX(); val cy = cell.top + 26f * d
-                fallbackPaint.color = if (es[i].danger) 0x24E84026 else if (dark) 0x22FFFFFF else 0x14000000
-                canvas.drawCircle(cx, cy, 20f * d, fallbackPaint)
-                drawGlyph(canvas, es[i].icon, cx, cy, 20f * d, col, a)
-                menuTileText.color = col; menuTileText.alpha = a
-                val lt = TextUtils.ellipsize(es[i].label, menuTileText, cell.width() - 4f * d, TextUtils.TruncateAt.END)
-                canvas.drawText(lt, 0, lt.length, cx, cell.top + 62f * d, menuTileText)
+                // Lo que quita algo va aparte, tras una línea.
+                if (e.danger && last != null && !last.danger && cell.left > menuRect.left + 20f * d) { fallbackPaint.color = ink(hair); canvas.drawRect(cell.left - 0.4f * d, cell.top + 12f * d, cell.left + 0.4f * d, cell.bottom - 10f * d, fallbackPaint) }
+                drawGlyph(canvas, e.icon, cell.centerX(), cell.top + 23f * d, 23f * d, col, a)
+                menuTileText.color = ink(col)
+                val lt = TextUtils.ellipsize(e.label, menuTileText, cell.width() - 3f * d, TextUtils.TruncateAt.END)
+                canvas.drawText(lt, 0, lt.length, cell.centerX(), cell.top + 51f * d, menuTileText)
                 continue
             }
-            if (i == menuPressed) {
-                fallbackPaint.color = if (dark) 0x26FFFFFF else 0x1A000000
-                canvas.drawRoundRect(cell, 16f * d, 16f * d, fallbackPaint)
-            }
-            if (!firstRow || t != null || cell.top > menuTileBottom - 1f) {
-                fallbackPaint.color = if (dark) 0x1FFFFFFF else 0x14000000
-                canvas.drawRect(menuRect.left + 18f * d, cell.top, menuRect.right - 18f * d, cell.top + max(1f, 0.7f * d), fallbackPaint)
-            }
-            firstRow = false
-            var tx = menuRect.left + 18f * d
-            if (es[i].icon != 0) {
-                drawGlyph(canvas, es[i].icon, tx + 10f * d, cell.centerY(), 18f * d, col, a)
-                tx += 34f * d
-            }
-            menuText.color = col
-            menuText.alpha = a
-            val lt = TextUtils.ellipsize(es[i].label, menuText, menuRect.right - 18f * d - tx, TextUtils.TruncateAt.END)
+            // Una sola línea entre grupos, no una por fila.
+            if (last != null && (!last.row || e.danger && !last.danger)) { fallbackPaint.color = ink(hair); canvas.drawRect(menuRect.left + 18f * d, cell.top - (if (!last.row) 3f else 0f) * d, menuRect.right - 18f * d, cell.top + (if (!last.row) -2.2f else 0.8f) * d, fallbackPaint) }
+            var tx = menuRect.left + 20f * d
+            val chosen = e.icon == G_CHECK
+            if (e.icon != 0) { drawGlyph(canvas, e.icon, tx + 10f * d, cell.centerY(), 19f * d, if (chosen) brand else col, a); tx += 34f * d }
+            menuText.color = ink(if (chosen) brand else col)
+            val lt = TextUtils.ellipsize(e.label, menuText, menuRect.right - 18f * d - tx, TextUtils.TruncateAt.END)
             canvas.drawText(lt, 0, lt.length, tx, cell.centerY() + menuText.textSize * 0.35f, menuText)
         }
         canvas.restore()
+    }
+
+    /** Una opción dibujada: la carpeta con sus apps todas iguales, o las grandes con cuatro pequeñas. */
+    private fun drawLook(c: Canvas, e: MenuEntry, cell: RectF, pressed: Boolean, ink: (Int, Float) -> Int, soft: Int, fg: Int, brand: Int) {
+        val strong = if (e.on) 1f else 0.62f
+        fallbackPaint.color = ink(if (dark) 0xFFFFFFFF.toInt() else brand, if (pressed) 0.2f else if (e.on) 0.14f else 0.05f)
+        c.drawRoundRect(cell, 18f * d, 18f * d, fallbackPaint)
+        if (e.on) {
+            glyphPaint.color = ink(brand, 1f); glyphPaint.strokeWidth = 1.6f * d
+            val i = 0.8f * d; c.drawRoundRect(cell.left + i, cell.top + i, cell.right - i, cell.bottom - i, 17.2f * d, 17.2f * d, glyphPaint)
+        }
+        val s = 46f * d; val x = cell.centerX() - s / 2f; val y = cell.top + 9f * d
+        fallbackPaint.color = ink(fg, 0.13f * strong); c.drawRoundRect(x, y, x + s, y + s, 11f * d, 11f * d, fallbackPaint)
+        fun dot(l: Float, t: Float, q: Float, color: Int) { fallbackPaint.color = ink(color, strong); c.drawRoundRect(l, t, l + q, t + q, q * 0.27f, q * 0.27f, fallbackPaint) }
+        val n = if (e.look == LOOK_EVEN) 3 else 2
+        val q = (if (n == 3) 9.8f else 16f) * d; val g = (s - n * q) / (n + 1)
+        for (k in 0 until n * n) {
+            val l = x + g + (k % n) * (q + g); val t = y + g + (k / n) * (q + g)
+            if (n == 3 || k < 3) dot(l, t, q, fg)
+            else { val m = 7f * d; for (j in 0..3) dot(l + (j % 2) * (q - m), t + (j / 2) * (q - m), m, brand) }
+        }
+        menuTileText.color = ink(if (e.on) fg else soft, 1f)
+        c.drawText(e.label, cell.centerX(), cell.bottom - 10f * d, menuTileText)
+    }
+
+    // Cambio de estilo de una carpeta: cada icono va de su sitio de antes al nuevo.
+    private var restyled: FolderItem? = null
+    private var restyledAt = 0L
+    private var restyleT = 1f
+    fun restyle(f: FolderItem, nested: Boolean) {
+        if (f.nested == nested) return
+        f.nested = nested; restyled = f; restyledAt = SystemClock.uptimeMillis(); restyleT = 0f
+        sceneRev++; invalidate()
+    }
+    private fun stepRestyle() {
+        if (restyled == null) return
+        restyleT = ((SystemClock.uptimeMillis() - restyledAt) / max(dur(280), 1L).toFloat()).coerceIn(0f, 1f)
+        if (restyleT >= 1f) { restyled = null; sceneRev++ } else settling = true
     }
 
     private fun drawGlyph(c: Canvas, id: Int, cx: Float, cy: Float, s: Float, color: Int, alpha: Int) {
@@ -4757,8 +5023,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         computeGeometry()
         val es = menuEntries
         if (es != null) {
-            menuTitle?.let { out.add(Spot("menu", it, RectF(menuRect.left, menuRect.top, menuRect.right, menuRect.top + 6f * d + menuTitleH), heading = true)) }
-            for (i in es.indices) if (i in menuCells.indices) out.add(Spot("menu$i ${es[i].label}", es[i].label, menuCells[i], tap = { pickMenu(es[i]) }))
+            menuTitle?.let { out.add(Spot("menu", it, RectF(menuRect.left, menuRect.top, menuRect.right, menuRect.top + 8f * d + menuTitleH), heading = true)) }
+            for (i in es.indices) if (i in menuCells.indices) out.add(Spot("menu$i ${es[i].label}", es[i].label, menuCells[i], selected = es[i].on, tap = { pickMenu(es[i]) }))
             return
         }
         if (resizing != null) {
@@ -4801,7 +5067,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                     if (it.big) for (k in 0 until it.directApps) {
                         val s = bigSlot(it, r, k, RectF()); val a = it.apps[k]
                         out.add(Spot("en ${it.page}.${it.col}.${it.row} ${a.key}", a.label + notices(badgeCount(a)), RectF(s), L("Abrir", "Open"), L("Más opciones", "More options"),
-                            hold = { downX = s.centerX(); downY = s.centerY(); host.longPressApp(a, downX, downY); invalidate() }, tap = { act(HitBigFolderApp(it, a, s)) }))
+                            hold = { downX = s.centerX(); downY = s.centerY(); showLongPressMenu(HitBigFolderApp(it, a, s)); invalidate() }, tap = { act(HitBigFolderApp(it, a, s)) }))
                     }
                     val name = it.name.ifEmpty { L("Sin nombre", "Unnamed") }
                     val whole = spot("carpeta ${it.page}.${it.col}.${it.row}", L("Carpeta $name, ", "Folder $name, ") + apps(it.apps.size) + notices(badgeCount(it.apps)), r, if (showFolderLabels) 24f * d else 6f * d, true, HitItem(it, r))
@@ -4815,7 +5081,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         out.add(Spot("paginas", L("Escritorio, página ${here + 1} de $n", "Home screen, page ${here + 1} of $n"), RectF(0f, y, width.toFloat(), dockRect.top - 2f * d),
             tapLabel = if (hasDrawer) L("Abrir el cajón de apps", "Open the app drawer") else L("Página siguiente", "Next page"), holdLabel = L("Menú del escritorio", "Home screen menu"),
             next = if (here < n - 1) ({ goToPage(here + 1) }) else null, back = if (here > 0) ({ goToPage(here - 1) }) else if (hasSide) ({ host.openSide() }) else null,
-            hold = { host.longPressEmpty(width / 2f, y); invalidate() }, tap = if (hasDrawer) ({ host.openDrawer() }) else if (n > 1) ({ goToPage((here + 1) % n) }) else null))
+            hold = { menuHit = HitEmpty; host.longPressEmpty(width / 2f, y); invalidate() }, tap = if (hasDrawer) ({ host.openDrawer() }) else if (n > 1) ({ goToPage((here + 1) % n) }) else null))
         for (i in m.dock.indices) {
             val r = dockIcon(i, max(m.dock.size, 1), RectF()); val a = m.dock[i]
             out.add(spot("dock ${a.key}", a.label + notices(badgeCount(a)), r, 6f * d, false, HitDockApp(a, i, r)))
@@ -4890,9 +5156,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (rim.contains(x, y)) {
                     val slot = RectF(); var best = 0; var bestD = Float.MAX_VALUE
                     // El borde de los tres puntos abre la carpeta.
-                    if (it.apps.size > it.slots && x > bigSlot(it, r, it.slotCols - 1, slot).right) return HitItem(it, RectF(r))
-                    for (k in 0 until it.slots) {
-                        bigSlot(it, r, k, slot)
+                    if (!it.cluster && it.apps.size > it.slots && x > bigSlot(it, r, it.slotCols - 1, slot).right) return HitItem(it, RectF(r))
+                    for (k in 0 until it.slotCols * it.slotRows) {
+                        wholeSlot(it, r, k, slot)
                         val dist = hypot(slot.centerX() - x, slot.centerY() - y)
                         if (dist < bestD) { bestD = dist; best = k }
                     }
@@ -5048,6 +5314,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             removeCallbacks(longPress)
             // Dedo parado sobre un icono y luego hacia arriba: lo está levantando, aunque aún
             // faltara un poco para la pulsación larga. Abrir el cajón ahí era un accidente.
+            // Lo mismo por la esquina: ya la tenía agarrada, así que se estira en vez de moverse.
+            if (lifted && held != null && cornerResize(held, menu = false)) { invalidate(); return }
             if (lifted && held != null && startDrag(held)) {
                 longFired = true
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -5239,7 +5507,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         val it = budItem ?: return false
         if (menuEntries == null || menuRect.contains(e.x, e.y)) return false
         val r = targetRect(it, RectF()); r.offset(-scrollX0, 0f)
-        if (hypot(e.x - (if (quickRight) r.right else r.left), e.y - (if (quickBottom) r.bottom else r.top)) > 28f * d) return false
+        if (hypot(e.x - (if (quickRight) r.right else r.left), e.y - (if (quickBottom) r.bottom else r.top)) > 38f * d) return false
         downX = e.x; downY = e.y
         dismissMenu(); startBud(it)
         return true
@@ -5259,7 +5527,10 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 val dx = e.x - downX; val dy = e.y - downY
                 budX = (if (quickRight) budFrom.right else budFrom.left) + dx; budY = (if (quickBottom) budFrom.bottom else budFrom.top) + dy
                 if (resizeEdge < 0) {
-                    if (abs(dx) < slop && abs(dy) < slop) return
+                    // Con el menú abierto, un temblor del dedo no lo cierra.
+                    val need = if (menuEntries != null) slop * 1.5f else slop
+                    if (abs(dx) < need && abs(dy) < need) return
+                    dismissMenu()
                     resizeEdge = if (quickRight) 2 else 0
                     startPull(w, e.x, e.y); sceneRev++
                 }
@@ -5284,7 +5555,7 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (e.actionMasked == MotionEvent.ACTION_UP && to != null) host.sprout(w, to)
                 // Sin widget (no cupo, o el sistema aún tiene que preguntar): vuelve a ser un icono, con su rebote.
                 foldSprout(w)
-                if (still && e.actionMasked == MotionEvent.ACTION_UP) { readyBud(w); host.longPressApp(w.app, downX, downY) }
+                if (still && e.actionMasked == MotionEvent.ACTION_UP) { readyBud(w); if (menuEntries == null) showLongPressMenu(HitItem(w, onScreen(w))) }
                 else if (full && e.actionMasked == MotionEvent.ACTION_UP) host.noRoom()
                 invalidate()
             }
@@ -5371,7 +5642,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                 if (quickResize && resizeEdge < 0) {
                     // Por la esquina: el lado que se agarra es hacia donde va primero el dedo; el otro también le sigue.
                     val dx = e.x - downX; val dy = e.y - downY
-                    if (abs(dx) < slop && abs(dy) < slop) return
+                    val need = if (menuEntries != null) slop * 1.5f else slop
+                    if (abs(dx) < need && abs(dy) < need) return
+                    dismissMenu()
                     resizeEdge = if (abs(dx) > abs(dy)) (if (quickRight) 2 else 0) else (if (quickBottom) 3 else 1)
                     resizeBase = m.places(); startPull(w, e.x, e.y)
                 }
@@ -5422,7 +5695,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
                     quickResize = false
                     val f = w as? FolderItem
                     stopResize()
-                    if (still && e.actionMasked == MotionEvent.ACTION_UP && f != null) host.longPressFolder(f, downX, downY)
+                    // Terminar guarda el orden, pero nada se ha movido: lo elegido sigue encendido.
+                    if (still && menuEntries != null) menuRev = HomeModel.revision
+                    else if (still && e.actionMasked == MotionEvent.ACTION_UP && f != null) showLongPressMenu(HitItem(f, onScreen(f)))
                 }
                 invalidate()
             }
@@ -5487,12 +5762,12 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         invalidate()
     }
 
-    /** Carpeta agarrada por una esquina: cambia de tamaño al arrastrar, sin menú ni tiradores. Sin arrastrar, sale su menú al soltar. */
+    /** Carpeta agarrada por una esquina: cambia de tamaño al arrastrar, sin tiradores. Su menú sale igual que en el centro, y se va si se tira. */
     private var quickResize = false
     private var quickRight = true
     private var quickBottom = true
     private val quickFrom = RectF()
-    private fun cornerResize(h: Hit): Boolean {
+    private fun cornerResize(h: Hit, menu: Boolean = true): Boolean {
         val own = (h as? HitItem)?.item
         if (openFolder != null || isDragging || resizing != null) return false
         if (own is AppItem) {
@@ -5500,18 +5775,20 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
             if (!readyBud(own)) return false
             val r = targetRect(own, RectF()); r.offset(-scrollX0, 0f)
             val inX = if (quickRight) downX - r.right else r.left - downX; val inY = if (quickBottom) downY - r.bottom else r.top - downY
-            if (inX < -9f * d || inY < -9f * d) return false
+            if (inX < -12f * d || inY < -12f * d) return false
             longFired = false; startBud(own)
+            if (menu) { menuGesture = true; showLongPressMenu(h) }
             return true
         }
         val f = own as? FolderItem ?: return false
         val r = targetRect(f, RectF()); r.offset(-scrollX0, 0f)
-        val zone = (min(r.width(), r.height()) * 0.24f).coerceIn(14f * d, 36f * d)
+        val zone = (min(r.width(), r.height()) * 0.28f).coerceIn(17f * d, 44f * d)
         val dl = abs(downX - r.left); val dr = abs(downX - r.right); val dt = abs(downY - r.top); val db = abs(downY - r.bottom)
         if (min(dl, dr) > zone || min(dt, db) > zone) return false
         quickRight = dr <= dl; quickBottom = db <= dt; quickFrom.set(r)
         longFired = false; pressHit = null
         startResize(f); quickResize = true
+        if (menu) { menuGesture = true; showLongPressMenu(h) }
         return true
     }
 
@@ -5527,7 +5804,9 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
     }
 
     /** El menú sale al levantar el dedo si no se arrastró (así el arrastre nunca compite con el menú). */
+    private fun onScreen(i: HomeItem) = targetRect(i, RectF()).apply { offset(-scrollX0, 0f) }
     private fun showLongPressMenu(hit: Hit) {
+        menuHit = hit
         when (hit) {
             is HitItem -> when (val it = hit.item) {
                 is AppItem -> host.longPressApp(it.app, downX, downY)
@@ -5673,7 +5952,8 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         when {
             merge != null && dg is AppItem -> when (merge) {
                 is FolderItem -> {
-                    merge.apps.add(dropIndex(merge, dropRect), dg.app)
+                    // Siempre al final: las que ya estaban no se mueven de su sitio.
+                    merge.apps.add(dg.app)
                     into = Dive(merge, listOf(dg.app), listOf(shown))
                 }
                 is AppItem -> {
@@ -5706,20 +5986,6 @@ class HomeView(context: Context, private val tilt: TiltSensor, private val host:
         } else carried = null
         if (into != null) playDive(into) else performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
         goToPage(currentPage)
-    }
-
-    /** En una carpeta grande, la casilla sobre la que se suelta; en las demás, al final. */
-    private fun dropIndex(f: FolderItem, dropRect: RectF): Int {
-        val n = f.apps.size
-        if (!f.big) return n
-        val r = targetRect(f, RectF()); r.offset(-scrollX0, 0f)
-        val slot = RectF(); var best = 0; var bestD = Float.MAX_VALUE
-        for (k in 0 until f.slots) {
-            bigSlot(f, r, k, slot)
-            val dist = abs(slot.centerX() - dropRect.centerX()) + abs(slot.centerY() - dropRect.centerY())
-            if (dist < bestD) { bestD = dist; best = k }
-        }
-        return min(best, n)
     }
 
     /** Suelta [dg] en la celda; lo que estorba se aparta como se enseñó al arrastrar. */

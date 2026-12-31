@@ -536,9 +536,27 @@ internal object LockMusic {
         return LockTrack(title, artist, cover(ctx, b, null), 214_000L, true, 72_000L, SystemClock.elapsedRealtime(), 1f, true, null)
     }
 
+    /**
+     * Lo que miden las franjas negras de arriba y abajo. YouTube mete la miniatura, que es ancha, en un cuadrado con ellas, y con el álbum
+     * a toda la pantalla se veía un corte en seco. Solo cuentan si son iguales, acaban de golpe y dejan una imagen ancha: un disco de
+     * portada negra se queda como es.
+     */
+    private fun bars(b: Bitmap): Int {
+        val w = b.width; val h = b.height; val row = IntArray(w); val most = (h * 0.3f).toInt()
+        fun lit(y: Int): Float { b.getPixels(row, 0, w, 0, y, w, 1); return row.count { max(it shr 16 and 255, max(it shr 8 and 255, it and 255)) > 26 } / w.toFloat() }
+        var top = 0; while (top < most && lit(top) < 0.01f) top++
+        if (top < h * 0.04f || top >= most) return 0
+        var low = 0; while (low < most && lit(h - 1 - low) < 0.01f) low++
+        if (low >= most || kotlin.math.abs(top - low) > h * 0.03f) return 0
+        // Un par de filas más: al comprimir la imagen, el borde queda sucio.
+        val cut = max(top, low) + 2
+        if (max(lit(cut + 1), lit(h - cut - 2)) < 0.35f || w / (h - 2f * cut) !in 1.25f..2.6f) return 0
+        return cut
+    }
+
     private fun cover(ctx: Context, from: Bitmap, old: Cover?): Cover {
         val src = if (from.config == Bitmap.Config.HARDWARE) from.copy(Bitmap.Config.ARGB_8888, false) else from
-        val side = min(src.width, src.height); val size = min(side, MAX_PX)
+        val high = src.height - 2 * bars(src); val side = min(src.width, high); val size = min(side, MAX_PX)
         val px = IntArray(144); Bitmap.createScaledBitmap(src, 12, 12, true).getPixels(px, 0, 12, 0, 0, 12, 12)
         val print = px.contentHashCode()
         // Otra canción del mismo disco: no cambia nada en pantalla.
@@ -588,8 +606,8 @@ internal object LockMusic {
         Canvas(soft).drawBitmap(tiny, null, RectF((w - h) / 2f, 0f, (w + h) / 2f, h.toFloat()), p)
         repeat(3) { soften(soft, 9) }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(out)
-        p.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.35f) }); c.drawBitmap(soft, 0f, 0f, p); p.colorFilter = null
-        val shade = 0.16f + 0.34f * Wallpaper.lightness(soft)
+        p.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) }); c.drawBitmap(soft, 0f, 0f, p); p.colorFilter = null
+        val shade = 0.16f + 0.42f * Wallpaper.lightness(soft)
         fun black(a: Float) = (a.coerceIn(0f, 1f) * 255).toInt() shl 24
         p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(black(shade), black(shade * 0.55f), black(shade + 0.10f)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP); c.drawPaint(p)
         p.shader = RadialGradient(w * 0.18f, h * 0.04f, h * 0.5f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP); c.drawPaint(p)
@@ -598,7 +616,7 @@ internal object LockMusic {
     }
 
     /** Desenfoque de caja en las dos direcciones; repetido tres veces parece gaussiano. */
-    private fun soften(b: Bitmap, r: Int) {
+    internal fun soften(b: Bitmap, r: Int) {
         val w = b.width; val h = b.height; val a = IntArray(w * h); val o = IntArray(w * h)
         b.getPixels(a, 0, w, 0, 0, w, h)
         pass(a, o, w, h, 1, w, r); pass(o, a, h, w, w, 1, r)
